@@ -1,6 +1,8 @@
 require 'spec_helper'
 
-describe SIPURI do
+include RSIP::Message
+
+describe RSIP::Message::SIPURI do
   it "can be built" do
     SIPURI.new({}).should be_an_instance_of(SIPURI)
   end

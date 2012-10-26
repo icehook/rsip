@@ -9,7 +9,7 @@ module RSIP
 
     def postprocess
       if @message && @message.is_a?(Hash)
-        @message = Message.from_hash @message
+        @message = Message::Message.from_hash @message
       end
     end
 
@@ -23,7 +23,7 @@ module RSIP
     end
 
     def request_uri
-      Parser.value_to_sip_uri @attributes['uri']
+      Message::Parser.value_to_sip_uri @attributes['uri']
     end
 
     def headers
@@ -58,7 +58,7 @@ module RSIP
       ['p-charge-info', 'p-preferred-identity', 'p-asserted-identity', 'from'].each do |k|
         header = self.headers(k)
         if header && header['parts'] && header['parts']['uri']
-          uri = Parser.value_to_sip_uri(header['parts']['uri'])
+          uri = Message::Parser.value_to_sip_uri(header['parts']['uri'])
           if uri.user
             return uri.user.dialcode(regexp)
           end

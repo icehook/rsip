@@ -9,7 +9,7 @@ module RSIP
 
     def postprocess
       if @message && @message.is_a?(Hash)
-        @message = Message.from_hash @message
+        @message = Message::Message.from_hash @message
       end
     end
 
@@ -40,7 +40,7 @@ module RSIP
 
     def self.build(attributes)
       data = "SIP/#{attributes['version']} #{attributes['status']} #{attributes['reason']}\r\n#{self.build_headers(attributes['headers'])}\r\n\r\n"
-      message = Message.new(data)
+      message = Message::Message.new(data)
       SIPResponse.new(message, attributes)
     end
 

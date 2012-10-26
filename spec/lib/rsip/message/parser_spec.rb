@@ -1,6 +1,8 @@
 require 'spec_helper'
 
-describe Parser do
+include RSIP::Message
+
+describe RSIP::Message::Parser do
   it "can parse sip and returns a Hash" do
     r = Parser.parse_message Message.new(INVITE)
     r.should be_an_instance_of(Hash)

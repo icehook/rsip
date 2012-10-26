@@ -3,16 +3,16 @@ require "rsip/version"
 require 'resolv'
 require 'storable'
 require 'rsip/exceptions'
-require 'rsip/sip_uri'
+require 'rsip/message/sip_uri'
 require 'rsip/builder'
-require 'rsip/message'
-require 'rsip/parser'
+require 'rsip/message/message'
+require 'rsip/message/parser'
 require 'rsip/sip_request'
 require 'rsip/sip_response'
 
 module RSIP
 
-  def compact_sip_format
+    def sip_format
     {
         :i => 'call-id',
         :m => 'contact',
@@ -24,6 +24,21 @@ module RSIP
         :k => 'supported',
         :t => 'to',
         :v => 'via'
+    }
+  end
+
+  def compact_sip_format
+    {
+        'i' => 'call-id',
+        'm' => 'contact',
+        'e' => 'contact-encoding',
+        'l' => 'content-length',
+        'c' => 'content-type',
+        'f' => 'from',
+        's' => 'subject',
+        'k' => 'supported',
+        't' => 'to',
+        'v' => 'via'
     }
   end
 

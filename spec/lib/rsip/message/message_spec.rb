@@ -1,6 +1,8 @@
 require 'spec_helper'
 
-describe Message do
+include RSIP::Message
+
+describe RSIP::Message::Message do
   it "can be instantiated" do
     Message.new('testing').should be_an_instance_of(Message)
   end

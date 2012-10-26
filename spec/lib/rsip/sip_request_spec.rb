@@ -1,6 +1,6 @@
 require 'spec_helper'
 
-describe SIPRequest do
+describe RSIP::SIPRequest do
   it "can be instantiated" do
     SIPRequest.new(nil, nil).should be_an_instance_of(SIPRequest)
   end
@@ -37,7 +37,7 @@ describe SIPRequest do
 
   it "can return call_id" do
     sip_request = Message.new(INVITE).parse
-    sip_request.call_id.should == '8052373-3546475198-453386@ny75_msc1.mygentel.net'
+    sip_request.call_id.should == '8052373-3546475198-453386@ny75_msc1.example.net'
   end
 
   it "can serialize as json" do
