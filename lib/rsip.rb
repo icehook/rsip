@@ -9,13 +9,13 @@ require 'rsip/message/headers/parsed_value'
 require 'rsip/message/headers/generic_header'
 require 'rsip/message/headers/header'
 require 'rsip/message/sip_uri'
-require 'rsip/message/builder'
 require 'rsip/message/parser'
 require 'rsip/message'
 require 'rsip/message/sip_request'
 require 'rsip/message/sip_response'
 
 module RSIP
+  extend self
 
   def response_codes
     {
@@ -75,7 +75,7 @@ module RSIP
     }
   end
 
-  def self.fqdn_to_ip(fqdn)
+  def fqdn_to_ip(fqdn)
     if Resolv::AddressRegex =~ fqdn
       fqdn
     else
@@ -83,7 +83,7 @@ module RSIP
     end
   end
 
-  def self.fqdn_to_ips(fqdn)
+  def fqdn_to_ips(fqdn)
     if Resolv::AddressRegex =~ fqdn
       fqdn
     else
@@ -91,7 +91,7 @@ module RSIP
     end
   end
 
-  def self.ip_to_fqdn(ip)
+  def ip_to_fqdn(ip)
     if Resolv::AddressRegex =~ ip
       Resolv.getname(ip)
     else

@@ -4,17 +4,20 @@ module RSIP
 
     def parse(data)
       heading, headers = {}, []
-      data.partition("\r\n\r\n")[0].split("\r\n").each_with_index do |line, i|
+      self.encode(data).partition("\r\n\r\n")[0].split("\r\n").each_with_index do |line, i|
+        next if line.blank?
+
         if i == 0
-          (heading['request'] = Parser.parse_request_line(line)) || (heading['response'] = self.parse_response_line(line))
+          (heading['request'] = Parser.parse_request_line(line)) || (heading['response'] = Parser.parse_response_line(line))
         else
-          headers << Header.parse_line(line, 'line_number' => i)
+          header = Header.parse_line(line, 'line_number' => i)
+          headers << header if header
         end
       end
 
-      if heading.has_key?('request')
+      if heading['request']
         SIPRequest.new data, heading['request'], headers
-      elsif heading.has_key?('response')
+      elsif heading['response']
         SIPResponse.new data, heading['response'], headers
       else
         raise SIPError.new 'Bad Message Type'

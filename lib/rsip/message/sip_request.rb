@@ -1,14 +1,13 @@
 module RSIP
   module Message
     class SIPRequest < Storable
-      extend Message::Builder
 
       field :data => String
       field :heading => Hash
       field :headers => Array
       field :attributes => Hash
 
-      def initialize(data = nil, heading = nil, headers = nil)
+      def initialize(data = nil, heading = {}, headers = [])
         @data = data
         @heading = heading
         @headers = headers
@@ -20,7 +19,8 @@ module RSIP
 
           @headers_map = HashWithIndifferentAccess.new
           @headers.each do |header|
-            key = header.key.downcase
+            header = header.parse
+            key = (header.format == 'compact') ? header.default_name.downcase : header.key.downcase
 
             if !@headers_map.has_key?(key)
               @headers_map[key] = [header]
@@ -40,8 +40,8 @@ module RSIP
         Parser.value_to_sip_uri @heading['uri']
       end
 
-      def headers(key)
-        @headers_map[key] if @headers_map
+      def headers_by_key(key)
+        @headers_map && @headers_map.has_key?(key) ? @headers_map[key] : []
       end
 
       def prefix(regexp = /^(.+\W{1})/)
@@ -61,23 +61,29 @@ module RSIP
       end
 
       def call_id
-        self.headers('call-id')
+        if header = self.headers_by_key('call-id')[0]
+          header.parsed_value.object
+        end
       end
 
       def ani(regexp = /(.*)/)
         ['p-charge-info', 'p-preferred-identity', 'p-asserted-identity', 'from'].each do |k|
-          header = self.headers(k)
-          if header && header['parts'] && header['parts']['uri']
-            uri = Message::Parser.value_to_sip_uri(header['parts']['uri'])
-            if uri.user
+          self.headers_by_key(k).each do |header|
+            o = header.parsed_value.object
+            uri = Message::Parser.value_to_sip_uri(o)
+            if uri && uri.user
               return uri.user.dialcode(regexp)
             end
           end
         end
       end
 
-      def build_sip_response(status_code, options = Builder.default_sip_response_options)
-        Builder.build_sip_response self, status_code, options
+      def build_sip_response(status_code, additional_headers = [], options = {})
+        base_headers = @headers_map.values_at(*SIPResponse::BASE_HEADER_KEYS).flatten.compact
+        headers = Header.order_by_line_number base_headers
+        headers += additional_headers
+
+        SIPResponse.build('2.0', status_code, headers, options)
       end
 
     end
