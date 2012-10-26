@@ -22,4 +22,5 @@ Gem::Specification.new do |gem|
   gem.add_development_dependency 'ffaker', ['>= 1.13.0']
   gem.add_runtime_dependency 'storable',  ['>= 0.8.9']
   gem.add_runtime_dependency 'multi_json',  ['~> 1.3.6']
+  gem.add_runtime_dependency 'activesupport', ['~> 3.0.0']
 end

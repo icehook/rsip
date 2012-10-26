@@ -1,5 +1,7 @@
 $:.push File.dirname(__FILE__)
-require "rsip/version"
+require 'rsip/version'
+require 'active_support/core_ext/hash'
+require 'active_support/core_ext/hash/indifferent_access'
 require 'resolv'
 require 'storable'
 require 'rsip/exceptions'
@@ -7,40 +9,13 @@ require 'rsip/message/sip_uri'
 require 'rsip/builder'
 require 'rsip/message/message'
 require 'rsip/message/parser'
+require 'rsip/message/headers/parsed_value'
+require 'rsip/message/headers/generic_header'
+require 'rsip/message/headers/header'
 require 'rsip/sip_request'
 require 'rsip/sip_response'
 
 module RSIP
-
-    def sip_format
-    {
-        :i => 'call-id',
-        :m => 'contact',
-        :e => 'contact-encoding',
-        :l => 'content-length',
-        :c => 'content-type',
-        :f => 'from',
-        :s => 'subject',
-        :k => 'supported',
-        :t => 'to',
-        :v => 'via'
-    }
-  end
-
-  def compact_sip_format
-    {
-        'i' => 'call-id',
-        'm' => 'contact',
-        'e' => 'contact-encoding',
-        'l' => 'content-length',
-        'c' => 'content-type',
-        'f' => 'from',
-        's' => 'subject',
-        'k' => 'supported',
-        't' => 'to',
-        'v' => 'via'
-    }
-  end
 
   def response_codes
     {

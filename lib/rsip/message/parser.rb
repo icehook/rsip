@@ -103,35 +103,11 @@ module RSIP
           end
         end
 
-        def parse_header_line(data)
-          m = data.match /^([\S]*?)\s*:\s*([\s\S]*)$/ if data
-
-          if m
-            {'name' => m[1], 'data' => m[2]}
-          end
-        end
-
         def parse_address_of_record(data)
           m = data.match /((?:[\w\-.!%*_+`'~]+)(?:\s+[\w\-.!%*_+`'~]+)*|"[^"\\]*(?:\\.[^"\\]*)*")?\s*\<\s*([^>]*)\s*\>|((?:[^\s@"<]@)?[^\s;]+)/ if data
 
           if m
-            {'name' => m[1], 'uri' => parse_uri(m[2] || m[3])}
-          end
-        end
-
-        def parse_via(data)
-          m = data.match /SIP\s*\/\s*(\d+\.\d+)\s*\/\s*([\S]+)\s+([^\s;:]+)(?:\s*:\s*(\d+))?/ if data
-
-          if m
-            {'version' => m[1], 'protocol' => m[2], 'host' => m[3], 'port' => (m[4].to_i unless m[4].nil? || m[4].empty?)}
-          end
-        end
-
-        def parse_cseq(data)
-          m = data.match /(\d+)\s*([\S]+)/ if data
-
-          if m
-            {'seq' => (m[1].to_i if m[1]), 'method' => m[2]}
+            parse_uri(m[2] || m[3])
           end
         end
 
