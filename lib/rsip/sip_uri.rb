@@ -1,0 +1,105 @@
+module RSIP
+  class SIPURI < Storable
+
+    field :attributes => Hash
+
+    def initialize(attributes = {})
+      @attributes = attributes
+    end
+
+    def full
+      @attributes['full']
+    end
+
+    def schema
+      @attributes['schema']
+    end
+
+    def user
+      if @attributes.has_key?('user') && @attributes['user'].is_a?(SIPUser)
+        @attributes['user']
+      elsif @attributes.has_key?('user') && @attributes['user'].is_a?(Hash)
+        SIPUser.from_hash @attributes['user']
+      end
+    end
+
+    def password
+      @attributes['password']
+    end
+
+    def host
+      @attributes['host']
+    end
+
+    def port
+      @attributes['port'] && !@attributes['port'].empty? ? @attributes['port'].to_i : nil
+    end
+
+    def params
+      @attributes['params'] || {}
+    end
+
+    def headers
+      @attributes['headers'] || {}
+    end
+
+    def host_as_fqdn
+      RSIP.ip_to_fqdn self.host
+    end
+
+    def host_as_ip
+      RSIP.fqdn_to_ip self.host
+    end
+
+    def rn
+      self.params['rn'] || (self.user ? self.user.rn : nil)
+    end
+
+    def npdi
+      (self.params.has_key?('npdi') && self.params['npdi'] != 'no') || (self.user ? self.user.npdi : nil)
+    end
+
+    class SIPUser < Storable
+
+      field :attributes => Hash
+
+      def initialize(attributes = {})
+        @attributes = attributes
+      end
+
+      def full
+        @attributes['full']
+      end
+
+      def user
+        @attributes['user']
+      end
+
+      def params
+        @attributes['params'] || {}
+      end
+
+      def prefix(regexp = /^(.+\W{1})/)
+        m = self.user.match regexp
+
+        m[1] if m
+      end
+
+      def dialcode(regexp = /([\s\-\+a-zA-Z0-9]*)$/)
+        m = self.user.match regexp
+
+        m[1] if m
+      end
+
+      def rn
+        self.params['rn']
+      end
+
+      def npdi
+        self.params.has_key?('npdi') && self.params['npdi'] != 'no'
+      end
+
+    end
+
+  end
+end

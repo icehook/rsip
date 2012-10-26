@@ -1,0 +1,57 @@
+require 'spec_helper'
+
+describe SIPRequest do
+  it "can be instantiated" do
+    SIPRequest.new(nil, nil).should be_an_instance_of(SIPRequest)
+  end
+
+  it "can be instantiated from message" do
+    sip_request = Message.new(INVITE).parse
+    sip_request.should be_an_instance_of(SIPRequest)
+  end
+
+  it "can return method" do
+    sip_request = Message.new(INVITE).parse
+    sip_request.method.should == 'INVITE'
+  end
+
+  it "can return request_uri" do
+    sip_request = Message.new(INVITE).parse
+    sip_request.request_uri.should be_an_instance_of(SIPURI)
+  end
+
+  it "can return dialcode" do
+    sip_request = Message.new(INVITE).parse
+    sip_request.dialcode.should == "50246380762"
+  end
+
+  it "can return ani" do
+    sip_request = Message.new(INVITE).parse
+    sip_request.ani.should == "4783979336"
+  end
+
+  it "can return rn" do
+    sip_request = Message.new(INVITE).parse
+    sip_request.rn.should == "2123334545"
+  end
+
+  it "can return call_id" do
+    sip_request = Message.new(INVITE).parse
+    sip_request.call_id.should == '8052373-3546475198-453386@ny75_msc1.mygentel.net'
+  end
+
+  it "can serialize as json" do
+    sip_request = Message.new(INVITE).parse
+    sip_request.to_json.should be_an_instance_of(String)
+  end
+
+  it "can instantiate from json" do
+    sip_request = Message.new(INVITE).parse
+    SIPRequest.from_json(sip_request.to_json).should be_an_instance_of(SIPRequest)
+  end
+
+  it "can build sip_response" do
+    sip_request = Message.new(INVITE).parse
+    sip_request.build_sip_response(503).should be_an_instance_of(SIPResponse)
+  end
+end
