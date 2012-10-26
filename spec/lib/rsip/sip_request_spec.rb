@@ -1,12 +1,12 @@
 require 'spec_helper'
 
-describe RSIP::SIPRequest do
+describe RSIP::Message::SIPRequest do
   it "can be instantiated" do
-    SIPRequest.new(nil, nil).should be_an_instance_of(SIPRequest)
+    SIPRequest.new(nil, nil, nil).should be_an_instance_of(SIPRequest)
   end
 
   it "can be instantiated from message" do
-    sip_request = Message.new(INVITE).parse
+    sip_request = Message.parse(INVITE)
     sip_request.should be_an_instance_of(SIPRequest)
   end
 

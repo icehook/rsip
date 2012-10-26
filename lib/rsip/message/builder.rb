@@ -1,4 +1,5 @@
 module RSIP
+  module Message
     module Builder
 
       class << self
@@ -48,5 +49,6 @@ module RSIP
         a.join("\r\n")
       end
 
+    end
   end
 end

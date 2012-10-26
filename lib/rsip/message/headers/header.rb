@@ -235,10 +235,11 @@ module RSIP
       }
 
       def parse_line(line, options = {})
+        line_number = options['line_number']
         m = line.match /^([\S]*?)\s*:\s*([\s\S]*)$/ if line
 
         if m
-          GenericHeader.new m[1], m[2]
+          GenericHeader.new m[1], m[2], nil, 'line_number' => line_number
         end
       end
 

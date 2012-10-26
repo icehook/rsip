@@ -31,6 +31,7 @@
         field :value => String
         field :format => String
         field :value => String
+        field :line_Number => Integer
         field :parsed_value do |parsed_value|
           parsed_value.to_hash if parsed_value
         end
@@ -42,13 +43,14 @@
         end
 
         def initialize(key, value = nil, parsed_value = nil, options = {})
-          @key = key.downcase
+          @key = key
           @value = value
           @parsed_value = parsed_value
+          @line_number = options['line_number']
 
-          if options['format'] == 'standard' || STANDARD_FORMAT.keys.include?(key)
+          if options['format'] == 'standard' || (@key && STANDARD_FORMAT.keys.include?(@key.downcase))
             @format = 'standard'
-          elsif options['format'] == 'compact' || COMPACT_FORMAT.keys.include?(key)
+          elsif options['format'] == 'compact' || (@key && COMPACT_FORMAT.keys.include?(@key.downcase))
             @format = 'compact'
           else
             @format = 'standard'
@@ -56,7 +58,7 @@
         end
 
         def parse
-          klass = STANDARD_FORMAT[key]
+          klass = STANDARD_FORMAT[key.downcase]
 
           if klass
             parsed_value = klass.send(:parse_value, @value)
