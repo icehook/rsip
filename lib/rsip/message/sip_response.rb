@@ -47,6 +47,7 @@ module RSIP
       end
 
       def headers_by_key(key)
+        key.downcase!
         @headers_map && @headers_map.has_key?(key) ? @headers_map[key] : []
       end
 
