@@ -52,8 +52,11 @@ module RSIP
       end
 
       def self.build(version, status_code, headers = [], options = {})
-        heading = "SIP/#{version} #{status_code} #{options['reason'] || RSIP.response_codes[status_code.to_i]}"
-        lines = [heading]
+        heading = { 'version' => version, 'status_code' => status_code, 'reason' => (options['reason'] || RSIP.response_codes[status_code.to_i) }
+
+        top = "SIP/#{heading['version']} #{heading['status_code'} #{heading['reason']}"
+
+        lines = [top]
 
         headers.each do |header|
           lines << header.serialize if header
