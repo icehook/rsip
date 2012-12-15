@@ -39,7 +39,11 @@ module RSIP
       end
 
       def status
-        @heading['status'].to_i if @heading['status']
+        self.status_code
+      end
+
+      def status_code
+        @heading['status_code'].to_i if @heading['status_code']
       end
 
       def reason
@@ -52,7 +56,7 @@ module RSIP
       end
 
       def self.build(version, status_code, headers = [], options = {})
-        heading = { 'version' => version, 'status_code' => status_code, 'reason' => (options['reason'] || RSIP.response_codes[status_code.to_i) }
+        heading = { 'version' => version, 'status_code' => status_code, 'reason' => (options['reason'] || RSIP.response_codes[status_code.to_i]) }
 
         top = "SIP/#{heading['version']} #{heading['status_code']} #{heading['reason']}"
 
