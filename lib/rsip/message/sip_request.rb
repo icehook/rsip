@@ -92,6 +92,8 @@ module RSIP
             end
           end
         end
+
+        nil
       end
 
       def ani=(ani)
