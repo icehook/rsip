@@ -47,15 +47,27 @@ module RSIP
       end
 
       def prefix(regexp = /^(.+\W{1})/)
-        self.request_uri.user.prefix(regexp)
+        @prefix || self.request_uri.user.prefix(regexp)
+      end
+
+      def prefix=(prefix)
+        @prefix = prefix
       end
 
       def dialcode(regexp = /([\s\-\+a-zA-Z0-9]*)$/)
-        self.request_uri.user.dialcode(regexp)
+        @dialcode || self.request_uri.user.dialcode(regexp)
+      end
+
+      def dialcode=(dialcode)
+        @dialcode = dialcode
       end
 
       def rn
-        self.request_uri.rn
+        @rn || self.request_uri.rn
+      end
+
+      def rn=(rn)
+        @rn = rn
       end
 
       def npdi
@@ -69,6 +81,8 @@ module RSIP
       end
 
       def ani(regexp = /(.*)/)
+        return @ani if @ani
+
         ['p-charge-info', 'p-preferred-identity', 'p-asserted-identity', 'from'].each do |k|
           self.headers_by_key(k).each do |header|
             o = header.parsed_value.object
@@ -78,6 +92,10 @@ module RSIP
             end
           end
         end
+      end
+
+      def ani=(ani)
+        @ani = ani
       end
 
       def build_sip_response(status_code, additional_headers = [], options = {})
