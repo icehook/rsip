@@ -70,7 +70,7 @@ module RSIP
         @rn = rn
       end
 
-      def npdi
+      def npdi?
         self.request_uri.npdi
       end
 
