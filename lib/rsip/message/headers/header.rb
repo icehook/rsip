@@ -186,7 +186,7 @@ module RSIP
         'max-forwards' => MaxForwardsHeader,
         'content-length' => ContentLengthHeader,
         'content-type' => ContentTypeHeader
-      }
+      }.with_indifferent_access
 
       COMPACT_FORMAT = {
         'i' => CallIDHeader,
@@ -198,7 +198,7 @@ module RSIP
         'k' => SupportedHeader,
         't' => ToHeader,
         'v' => ViaHeader
-      }
+      }.with_indifferent_access
 
       def parse_line(line, options = {})
         line_number = options['line_number']

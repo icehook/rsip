@@ -24,7 +24,7 @@ module RSIP
         m = data.match /^([\w\-.!%*_+`'~]+)\s([^\s]+)\sSIP\s*\/\s*(\d+\.\d+)/ if data
 
         if m
-          {'method' => m[1], 'uri' => parse_uri(m[2]), 'version' => m[3]}
+          {'method' => m[1], 'uri' => parse_uri(m[2]), 'version' => m[3]}.with_indifferent_access
         end
       end
 
@@ -32,7 +32,7 @@ module RSIP
         m = data.match /^SIP\/(\d+\.\d+)\s+(\d+)\s*(.*)\s*$/ if data
 
         if m
-          {'version' => m[1], 'status' => m[2], 'reason' => m[3]}
+          {'version' => m[1], 'status' => m[2], 'reason' => m[3]}.with_indifferent_access
         end
       end
 
@@ -74,14 +74,14 @@ module RSIP
       end
 
       def explode_string(code)
-        code.length.times.to_a.collect {|i| code[0,i+1]}
+        code.length.times.to_a.collect { |i| code[0,i+1] }
       end
 
       def value_to_sip_uri(value)
         if value && value.is_a?(SIPURI)
           value
         elsif value && value.is_a?(Hash)
-          SIPURI.from_hash value
+          SIPURI.new(value)
         end
       end
 

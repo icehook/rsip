@@ -8,7 +8,7 @@ module RSIP
 
       def initialize(data = nil, heading = {}, headers = [])
         @data = data
-        @heading = heading
+        @heading = (heading || {}).with_indifferent_access
         @headers = headers
         init_headers_map
       end
@@ -16,7 +16,7 @@ module RSIP
       def init_headers_map
         if @headers
 
-          @headers_map = HashWithIndifferentAccess.new
+          @headers_map = {}.with_indifferent_access
           @headers.each do |header|
             key = (header.format == 'compact') ? header.default_name.downcase : header.key.downcase
             header = header.parse
@@ -53,7 +53,7 @@ module RSIP
       end
 
       def self.build(version, status_code, headers = [], options = {})
-        heading = { 'version' => version, 'status_code' => status_code, 'reason' => (options['reason'] || RSIP.response_codes[status_code.to_i]) }
+        heading = { 'version' => version, 'status_code' => status_code, 'reason' => (options['reason'] || RSIP.response_codes[status_code.to_i]) }.with_indifferent_access
 
         top = "SIP/#{heading['version']} #{heading['status_code']} #{heading['reason']}"
 

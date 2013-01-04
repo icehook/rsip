@@ -5,7 +5,7 @@ module RSIP
       attr_accessor :attributes
 
       def initialize(attributes = {})
-        @attributes = attributes
+        @attributes = attributes.with_indifferent_access
       end
 
       def full
@@ -63,7 +63,7 @@ module RSIP
       class SIPUser
 
         def initialize(attributes = {})
-          @attributes = attributes
+          @attributes = attributes.with_indifferent_access
         end
 
         def full

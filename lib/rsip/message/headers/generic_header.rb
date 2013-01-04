@@ -6,6 +6,7 @@
         attr_accessor :key, :value, :parsed_value, :line_number, :parsed, :format
 
         def initialize(key, value = nil, parsed_value = nil, options = {})
+          options = options.with_indifferent_access
           @key = key
           @value = value
           @parsed_value = parsed_value

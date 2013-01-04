@@ -3,7 +3,7 @@ module RSIP
     extend self
 
     def parse(data)
-      heading, headers = {}, []
+      heading, headers = {}.with_indifferent_access, []
       self.encode(data).partition("\r\n\r\n")[0].split("\r\n").each_with_index do |line, i|
         next if line.blank?
 

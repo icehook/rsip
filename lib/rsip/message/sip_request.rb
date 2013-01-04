@@ -6,7 +6,7 @@ module RSIP
 
       def initialize(data = nil, heading = {}, headers = [])
         @data = data
-        @heading = heading
+        @heading = (heading || {}).with_indifferent_access
         @headers = headers
         init_headers_map
       end
@@ -14,7 +14,7 @@ module RSIP
       def init_headers_map
         if @headers
 
-          @headers_map = HashWithIndifferentAccess.new
+          @headers_map = {}.with_indifferent_access
           @headers.each do |header|
             header = header.parse
             key = (header.format == 'compact') ? header.default_name.downcase : header.key.downcase
