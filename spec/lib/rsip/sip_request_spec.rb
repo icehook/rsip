@@ -42,14 +42,10 @@ describe RSIP::Message::SIPRequest do
     sip_request.call_id.should == '8052373-3546475198-453386@ny75_msc1.example.net'
   end
 
-  it "can serialize as json" do
+  it "can serialize and deserialize" do
     sip_request = Message.parse(INVITE)
-    sip_request.to_json.should be_an_instance_of(String)
-  end
-
-  it "can instantiate from json" do
-    sip_request = Message.parse(INVITE)
-    SIPRequest.from_json(sip_request.to_json).should be_an_instance_of(SIPRequest)
+    d = Marshal.dump(sip_request)
+    Marshal.load(d).should be_an_instance_of(SIPRequest)
   end
 
   it "can build sip_response" do

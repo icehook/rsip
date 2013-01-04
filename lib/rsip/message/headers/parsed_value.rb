@@ -2,8 +2,9 @@
   module Message
     module Header
 
-      class ParsedValue < Storable
-        field :object => Object
+      class ParsedValue
+
+        attr_accessor :object
 
         def initialize(object)
           @object = object

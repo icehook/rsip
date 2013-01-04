@@ -1,8 +1,8 @@
 module RSIP
   module Message
-    class SIPURI < Storable
+    class SIPURI
 
-      field :attributes => Hash
+      attr_accessor :attributes
 
       def initialize(attributes = {})
         @attributes = attributes
@@ -60,9 +60,7 @@ module RSIP
         (self.params.has_key?('npdi') && %w(no false).include?(self.params['npdi'])) || (self.user ? self.user.npdi : nil)
       end
 
-      class SIPUser < Storable
-
-        field :attributes => Hash
+      class SIPUser
 
         def initialize(attributes = {})
           @attributes = attributes

@@ -1,12 +1,8 @@
-require 'pp'
-
 module RSIP
   module Message
-    class SIPRequest < Storable
+    class SIPRequest
 
-      field :data => String
-      field :heading => Hash
-      field :headers => Array
+      attr_accessor :data, :heading, :headers
 
       def initialize(data = nil, heading = {}, headers = [])
         @data = data

@@ -1,23 +1,9 @@
  module RSIP
   module Message
     module Header
-      class GenericHeader < Storable
+      class GenericHeader
 
-        field :key => String
-        field :value => String
-        field :format => String
-        field :value => String
-        field :line_number => Integer
-        field :parsed => Boolean
-        field :parsed_value do |parsed_value|
-          parsed_value.to_hash if parsed_value
-        end
-
-        def postprocess
-          if @parsed_value && @parsed_value.is_a?(Hash)
-            @parsed_value = ParsedValue.from_hash @parsed_value
-          end
-        end
+        attr_accessor :key, :value, :parsed_value, :line_number, :parsed, :format
 
         def initialize(key, value = nil, parsed_value = nil, options = {})
           @key = key

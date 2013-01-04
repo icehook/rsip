@@ -1,9 +1,9 @@
 $:.push File.dirname(__FILE__)
+require 'pp'
 require 'rsip/version'
 require 'active_support/core_ext/hash'
 require 'active_support/core_ext/hash/indifferent_access'
 require 'resolv'
-require 'storable'
 require 'rsip/exceptions'
 require 'rsip/message/headers/parsed_value'
 require 'rsip/message/headers/generic_header'

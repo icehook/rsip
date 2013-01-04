@@ -1,13 +1,10 @@
 module RSIP
   module Message
-    class SIPResponse < Storable
+    class SIPResponse
 
       BASE_HEADER_KEYS = ['to', 'from', 'call-id', 'cseq', 'via', 'max-forwards']
 
-      field :data => String
-      field :heading => Hash
-      field :headers => Array
-      field :attributes => Hash
+      attr_accessor :data, :heading, :headers
 
       def initialize(data = nil, heading = {}, headers = [])
         @data = data
