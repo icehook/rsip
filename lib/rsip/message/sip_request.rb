@@ -58,8 +58,8 @@ module RSIP
         @dialcode = dialcode
       end
 
-      def rn
-        @rn || self.request_uri.rn
+      def rn(regexp = nil)
+        @rn || self.request_uri.rn(regexp)
       end
 
       def rn=(rn)

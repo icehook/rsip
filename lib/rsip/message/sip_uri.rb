@@ -52,12 +52,16 @@ module RSIP
         RSIP.fqdn_to_ip self.host
       end
 
-      def rn(regexp = /([\s\-\+a-zA-Z0-9]*)$/)
+      def rn(regexp = nil)
         rn = self.params['rn'] || (self.user ? self.user.rn : nil)
 
-        m = rn regexp if rn
+        if rn && regexp
+          m = rn.match(regexp) if rn
 
-        m[1] if m
+          m[1] if m
+        else
+          rn
+        end
       end
 
       def npdi
@@ -94,8 +98,16 @@ module RSIP
           m[1] if m
         end
 
-        def rn
-          self.params['rn']
+        def rn(regexp = nil)
+          rn = self.params['rn']
+
+          if rn && regexp
+            m = rn.match(regexp)
+
+            m[1] if m
+          else
+            rn
+          end
         end
 
         def npdi
