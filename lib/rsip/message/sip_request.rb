@@ -70,6 +70,14 @@ module RSIP
         self.request_uri.npdi
       end
 
+      def npdi
+        @npdi || self.request_uri.npdi
+      end
+
+      def npdi=(npdi)
+        @npdi = npdi
+      end
+
       def call_id
         if header = self.headers_by_key('call-id')[0]
           header.parsed_value.object
