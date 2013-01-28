@@ -70,6 +70,8 @@ module RSIP
 
       class SIPUser
 
+        attr_accessor :attributes
+
         def initialize(attributes = {})
           @attributes = attributes.with_indifferent_access
         end
