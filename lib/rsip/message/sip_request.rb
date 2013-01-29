@@ -42,6 +42,18 @@ module RSIP
         @headers_map && @headers_map.has_key?(key) ? @headers_map[key] : []
       end
 
+      def sip_uris_by_key(key)
+        uris = []
+
+        headers_by_key(key).each do |h|
+          uris += h.parsed_value.to_sip_uris
+        end
+
+        uris.compact!
+
+        uris
+      end
+
       def prefix(regexp = /^(.+\W{1})/)
         @prefix || self.request_uri.user.prefix(regexp)
       end
@@ -89,10 +101,11 @@ module RSIP
 
         ['p-charge-info', 'p-preferred-identity', 'p-asserted-identity', 'from'].each do |k|
           self.headers_by_key(k).each do |header|
-            o = header.parsed_value.object
-            uri = Message::Parser.value_to_sip_uri(o)
-            if uri && uri.user
-              return uri.user.dialcode(regexp)
+            uris = header.parsed_value.to_sip_uris
+            uris.each do |uri|
+              if uri && uri.user
+                return uri.user.dialcode(regexp)
+              end
             end
           end
         end

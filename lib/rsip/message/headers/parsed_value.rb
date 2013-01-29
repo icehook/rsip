@@ -10,8 +10,19 @@
           @object = object
         end
 
-        #o = header.parsed_value.object
-        #uri = Message::Parser.value_to_sip_uri(o)
+        def to_sip_uris
+          uris = []
+
+          if @object && @object.respond_to?(:each)
+            @object.each { |o| uris << Message::Parser.value_to_sip_uri(o) }
+          elsif @object
+            uris << Message::Parser.value_to_sip_uri(@object)
+          end
+
+          uris.compact!
+
+          uris
+        end
 
       end
 

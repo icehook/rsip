@@ -14,4 +14,12 @@ describe RSIP::Message::SIPRequest do
     sip_request.headers_by_key('from').length.should == 1
   end
 
+  it "can return sip_uris by key" do
+    sip_request = Message.parse(INVITE)
+    sip_request.sip_uris_by_key('from').length.should == 1
+    contacts = sip_request.sip_uris_by_key('contact')
+    contacts.length.should == 2
+    contacts.each { |c| c.should be_an_instance_of(RSIP::Message::SIPURI) }
+  end
+
 end

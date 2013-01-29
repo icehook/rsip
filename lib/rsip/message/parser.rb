@@ -79,10 +79,16 @@ module RSIP
       end
 
       def value_to_sip_uri(value)
-        if value && value.is_a?(SIPURI)
-          value
-        elsif value && value.is_a?(Hash)
-          SIPURI.new(value)
+        if !value
+          return nil
+        elsif value.is_a?(SIPURI)
+          return value
+        elsif value.is_a?(Hash)
+          return SIPURI.new(value)
+        elsif value.is_a?(String)
+          return parse_uri(value)
+        else
+          return nil
         end
       end
 
