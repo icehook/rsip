@@ -22,7 +22,7 @@ Gem::Specification.new do |gem|
   gem.add_development_dependency 'ffaker', '>= 1.13.0'
   gem.add_runtime_dependency 'multi_json',  '~> 1.3.7'
   gem.add_runtime_dependency 'oj', '~> 1.4.7'
-  gem.add_runtime_dependency 'hashie', '~> 1.2.0'
+  gem.add_runtime_dependency 'hashie', '~> 2.0.2'
   gem.add_runtime_dependency 'i18n'
   gem.add_runtime_dependency 'activesupport', '>= 3.0.0'
   gem.add_runtime_dependency 'yajl-ruby', '~> 1.1.0'
