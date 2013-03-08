@@ -64,8 +64,12 @@ module RSIP
         end
       end
 
+      def npdi?
+        %w(yes true).include?(self.npdi)
+      end
+
       def npdi
-        (self.params.has_key?('npdi') && %w(no false).include?(self.params['npdi'])) || (self.user ? self.user.npdi : nil)
+        self.params['npdi'] ||  self.user.npdi
       end
 
       class SIPUser
@@ -112,8 +116,12 @@ module RSIP
           end
         end
 
+        def npdi?
+          self.npdi && self.npdi != 'no'
+        end
+
         def npdi
-          self.params.has_key?('npdi') && self.params['npdi'] != 'no'
+          self.params['npdi'] if self.params.has_key?('npdi')
         end
 
       end
