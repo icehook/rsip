@@ -30,5 +30,15 @@ describe RSIP::Message::SIPURI do
     SIPURI.new({'user' => Parser.parse_user('222#2123334444')}).user.dialcode.should == '2123334444'
   end
 
+  it "can return user npdi" do
+    SIPURI.new({'user' => Parser.parse_user('222#2123334444;npdi=yes')}).user.npdi.should == 'yes'
+    SIPURI.new({'user' => Parser.parse_user('222#2123334444;npdi=no')}).user.npdi.should == 'no'
+  end
+
+  it "can return user npdi?" do
+    SIPURI.new({'user' => Parser.parse_user('222#2123334444;npdi=yes')}).user.npdi?.should be_true
+    SIPURI.new({'user' => Parser.parse_user('222#2123334444;npdi=no')}).user.npdi?.should be_false
+    SIPURI.new({'user' => Parser.parse_user('222#2123334444')}).user.npdi?.should be_false
+  end
 
 end
