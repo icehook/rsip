@@ -15,4 +15,9 @@ describe RSIP::Message::Parser do
     sip_uri.user.prefix.should == 'prefix#'
   end
 
+  it "can parse a non-utf-8 string" do
+    sip_uri = RSIP::Message::Parser.parse_uri("sip:%a7npanxxxxxx@host:5060;user=phone")
+    sip_uri.should be_an_instance_of SIPURI
+  end
+
 end

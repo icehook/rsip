@@ -57,7 +57,8 @@ module RSIP
       end
 
       def parse_uri(s = '')
-        s = URI.decode s
+        s = URI.decode(s)
+        s.encode!('UTF-8', :invalid => :replace, :undef => :replace)
         m = s.match /^(sips?):(?:([^\s>:@]+)(?::([^\s@>]+))?@)?([\w\-\.]+)(?::(\d+))?((?:;[^\s=\?>;]+(?:=[^\s?\;]+)?)*)(\?([^\s&=>]+=[^\s&=>]+)(&[^\s&=>]+=[^\s&=>]+)*)?$/
 
         if m
