@@ -70,6 +70,10 @@ module RSIP
         @dialcode = dialcode
       end
 
+      def user
+        self.request_uri.user
+      end
+
       def rn(regexp = nil)
         @rn || self.request_uri.rn(regexp)
       end
