@@ -26,5 +26,6 @@ Gem::Specification.new do |gem|
   gem.add_runtime_dependency 'i18n'
   gem.add_runtime_dependency 'activesupport', '>= 3.0.0'
   gem.add_runtime_dependency 'yajl-ruby', '~> 1.1.0'
+  gem.add_runtime_dependency 'iconv', '~> 1.0.2'
 end
 
