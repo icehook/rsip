@@ -41,4 +41,9 @@ describe RSIP::Message::SIPURI do
     SIPURI.new({'user' => Parser.parse_user('222#2123334444')}).user.npdi?.should be_false
   end
 
+  it "can return user rn" do
+    SIPURI.new({'user' => Parser.parse_user('222#2123334444;npdi=yes;rn=+12123332222')}).user.rn == '+12123332222'
+    SIPURI.new({'user' => Parser.parse_user('222#2123334444;npdi=yes;rn=+12123332222')}).user.rn(/([\s\-\+a-zA-Z0-9]*)$/) == '2123332222'
+  end
+
 end
