@@ -13,10 +13,7 @@ module RSIP
       end
 
       def parse_full!
-        original = self.full
-        s = Parser.parse_uri_from_address_of_record(original)
-        uri = Parser.parse_uri(s)
-        uri.attributes[:full] = original
+        uri = Parser.parse_uri(self.full)
         @attributes = uri.attributes
       end
 
