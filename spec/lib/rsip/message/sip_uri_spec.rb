@@ -46,26 +46,19 @@ describe RSIP::Message::SIPURI do
     SIPURI.new({'user' => Parser.parse_user('222#2123334444;npdi=yes;rn=+12123332222')}).user.rn(/([\s\-\+a-zA-Z0-9]*)$/) == '2123332222'
   end
 
-  context "without uri enclosures" do
-    it "can parse_full!" do
-      sip_uri = SIPURI.new(:full => 'sip:999#50246380762@cp108.routengn.net;otg=3;npdi=yes;rn=2123334545')
-      sip_uri.should be_an_instance_of(SIPURI)
-      sip_uri.parse_full!
-      sip_uri.should be_an_instance_of(SIPURI)
-      sip_uri.host.should == 'cp108.routengn.net'
-      sip_uri.full.should == 'sip:999#50246380762@cp108.routengn.net;otg=3;npdi=yes;rn=2123334545'
-    end
+  it "can parse_full!" do
+    sip_uri = SIPURI.new(:full => 'sip:999#50246380762@cp108.routengn.net;otg=3;npdi=yes;rn=2123334545')
+    sip_uri.should be_an_instance_of(SIPURI)
+    sip_uri.parse_full!
+    sip_uri.should be_an_instance_of(SIPURI)
+    sip_uri.host.should == 'cp108.routengn.net'
+    sip_uri.full.should == 'sip:999#50246380762@cp108.routengn.net;otg=3;npdi=yes;rn=2123334545'
   end
 
-  context "with uri enclosures" do
-    it "can parse_full!" do
-      sip_uri = SIPURI.new(:full => '<sip:999#50246380762@cp108.routengn.net;otg=3;npdi=yes;rn=2123334545>')
-      sip_uri.should be_an_instance_of(SIPURI)
-      sip_uri.parse_full!
-      sip_uri.should be_an_instance_of(SIPURI)
-      sip_uri.host.should == 'cp108.routengn.net'
-      sip_uri.full.should == '<sip:999#50246380762@cp108.routengn.net;otg=3;npdi=yes;rn=2123334545>'
-    end
+  it "can uri_encode" do
+    sip_uri = SIPURI.new(:full => 'sip:999#50246380762@cp108.routengn.net;otg=3;npdi=yes;rn=2123334545')
+    s = sip_uri.uri_encode
+    s.should == 'sip:999%2350246380762@cp108.routengn.net;otg=3;npdi=yes;rn=2123334545'
   end
 
 end

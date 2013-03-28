@@ -17,6 +17,10 @@ module RSIP
         @attributes = uri.attributes
       end
 
+      def uri_encode
+        URI.encode self.full
+      end
+
       def schema
         @attributes[:schema]
       end

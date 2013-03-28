@@ -2,6 +2,7 @@ $:.push File.dirname(__FILE__)
 require 'pp'
 require 'uri'
 require 'yajl'
+require 'uri'
 require 'multi_json'
 require 'iconv'
 require 'rsip/version'
