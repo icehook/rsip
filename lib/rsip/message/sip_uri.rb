@@ -9,39 +9,44 @@ module RSIP
       end
 
       def full
-        @attributes['full']
+        @attributes[:full]
+      end
+
+      def parse_full!
+        uri = Parser.parse_uri(self.full)
+        @attributes = uri.attributes
       end
 
       def schema
-        @attributes['schema']
+        @attributes[:schema]
       end
 
       def user
-        if @attributes.has_key?('user') && @attributes['user'].is_a?(SIPUser)
-          @attributes['user']
-        elsif @attributes.has_key?('user') && @attributes['user'].is_a?(Hash)
-          SIPUser.from_hash @attributes['user']
+        if @attributes.has_key?(:user) && @attributes[:user].is_a?(SIPUser)
+          @attributes[:user]
+        elsif @attributes.has_key?(:user) && @attributes[:user].is_a?(Hash)
+          SIPUser.from_hash @attributes[:user]
         end
       end
 
       def password
-        @attributes['password']
+        @attributes[:password]
       end
 
       def host
-        @attributes['host']
+        @attributes[:host]
       end
 
       def port
-        @attributes['port'] && !@attributes['port'].empty? ? @attributes['port'].to_i : nil
+        @attributes[:port] && !@attributes[:port].empty? ? @attributes[:port].to_i : nil
       end
 
       def params
-        @attributes['params'] || {}
+        @attributes[:params] || {}
       end
 
       def headers
-        @attributes['headers'] || {}
+        @attributes[:headers] || {}
       end
 
       def host_as_fqdn
@@ -53,7 +58,7 @@ module RSIP
       end
 
       def rn(regexp = nil)
-        rn = self.params['rn'] || (self.user ? self.user.rn : nil)
+        rn = self.params[:rn] || (self.user ? self.user.rn : nil)
 
         if rn && regexp
           m = rn.match(regexp) if rn
@@ -69,7 +74,7 @@ module RSIP
       end
 
       def npdi
-        self.params['npdi'] ||  self.user.npdi
+        self.params[:npdi] ||  self.user.npdi
       end
 
       class SIPUser
@@ -81,15 +86,15 @@ module RSIP
         end
 
         def full
-          @attributes['full']
+          @attributes[:full]
         end
 
         def user
-          @attributes['user']
+          @attributes[:user]
         end
 
         def params
-          @attributes['params'] || {}
+          @attributes[:params] || {}
         end
 
         def prefix(regexp = /^(.+\W{1})/)
@@ -105,7 +110,7 @@ module RSIP
         end
 
         def rn(regexp = nil)
-          rn = self.params['rn']
+          rn = self.params[:rn]
 
           if rn && regexp
             m = rn.match(regexp)
@@ -121,7 +126,7 @@ module RSIP
         end
 
         def npdi
-          self.params['npdi'] if self.params.has_key?('npdi')
+          self.params[:npdi] if self.params.has_key?(:npdi)
         end
 
       end
