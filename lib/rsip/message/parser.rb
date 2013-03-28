@@ -36,12 +36,16 @@ module RSIP
         end
       end
 
-      def parse_address_of_record(data)
+      def parse_uri_from_address_of_record(data)
         m = data.match /((?:[\w\-.!%*_+`'~]+)(?:\s+[\w\-.!%*_+`'~]+)*|"[^"\\]*(?:\\.[^"\\]*)*")?\s*\<\s*([^>]*)\s*\>|((?:[^\s@"<]@)?[^\s;]+)/ if data
 
-        if m
-          parse_uri(m[2] || m[3])
-        end
+        (m[2] || m[3]) if m
+      end
+
+      def parse_address_of_record(data)
+        s = parse_uri_from_address_of_record data
+
+        parse_uri s if s
       end
 
       def parse_params(data, params = {})
