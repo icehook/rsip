@@ -61,4 +61,33 @@ describe RSIP::Message::SIPURI do
     s.should == 'sip:999%2350246380762@cp108.routengn.net;otg=3;npdi=yes;rn=2123334545'
   end
 
+  context 'SIPUser' do
+
+    it "can be built" do
+      SIPURI::SIPUser.new({}).should be_an_instance_of(SIPURI::SIPUser)
+    end
+
+    it "can regenerate" do
+      sip_user = Parser.parse_user('999#50246380762;abc=123;def=918')
+      sip_user.should be_an_instance_of(SIPURI::SIPUser)
+      sip_user.user.should == '999#50246380762'
+      sip_user.params['abc'].should == '123'
+
+      new_sip_user = sip_user.regenerate(:user => '777999#50246380763', :params => {'ref' => '789'})
+      new_sip_user.should be_an_instance_of(SIPURI::SIPUser)
+      new_sip_user.full.should == '777999#50246380763;ref=789'
+
+      new_sip_user = sip_user.regenerate(:user => '777999#50246380763', :merge_params => {'ref' => '789'})
+      new_sip_user.should be_an_instance_of(SIPURI::SIPUser)
+      new_sip_user.full.should == '777999#50246380763;abc=123;def=918;ref=789'
+
+      new_sip_user = sip_user.regenerate(:user => '777999#50246380763', :merge_params => {'ref' => '789'}, :blacklisted_params => ['abc'])
+      new_sip_user.should be_an_instance_of(SIPURI::SIPUser)
+      new_sip_user.full.should == '777999#50246380763;def=918;ref=789'
+    end
+
+  end
+
+
+
 end

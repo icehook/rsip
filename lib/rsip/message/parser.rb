@@ -57,7 +57,7 @@ module RSIP
         m = data.match /^([\&\=\+\$\,\;\?\/]*[^\&\=\+\$\,\;\?\/]+)([\&\=\+\$\,\;\?\/a-zA-Z\d]*)/ if data
 
         if m
-          SIPURI::SIPUser.new({ 'full' => data, 'user' => m[1], 'params' => (Hash[m[2].scan(/([^;=]+)(=([^;=]+))?/).collect {|a| [a[0],a[2]]}] if m[2] && !m[2].empty?) })
+          SIPURI::SIPUser.new({ :full => data, :user => m[1], :params => (Hash[m[2].scan(/([^;=]+)(=([^;=]+))?/).collect {|a| [a[0],a[2]]}] if m[2] && !m[2].empty?) })
         end
       end
 
@@ -69,14 +69,14 @@ module RSIP
 
         if m
            SIPURI.new({
-                       'full' => s,
-                       'schema' => m[1],
-                       'user' => self.parse_user(m[2]),
-                       'password' => m[3],
-                       'host' => m[4],
-                       'port' => m[5],
-                       'params' => (Hash[m[6].scan(/([^;=]+)(=([^;=]+))?/).collect {|a| [a[0],a[2]]}] if m[6] && !m[6].empty?),
-                       'headers' => (Hash[m[7].scan(/[^&=]+=[^&=]+/).collect{|a| a.split("=")}] if m[7] && !m[7].empty?)
+                       :full => s,
+                       :schema => m[1],
+                       :user => self.parse_user(m[2]),
+                       :password => m[3],
+                       :host => m[4],
+                       :port => m[5],
+                       :params => (Hash[m[6].scan(/([^;=]+)(=([^;=]+))?/).collect {|a| [a[0],a[2]]}] if m[6] && !m[6].empty?),
+                       :headers => (Hash[m[7].scan(/[^&=]+=[^&=]+/).collect{|a| a.split("=")}] if m[7] && !m[7].empty?)
                       })
         end
       end

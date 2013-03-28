@@ -8,6 +8,28 @@ module RSIP
         @attributes = attributes.with_indifferent_access
       end
 
+      def regenerate(options = {})
+        options = options.with_indifferent_access
+
+        uri = self.class.new
+        uri.attributes[:schema] = options.has_key?(:schema) ? options[:schema] : self.schema
+        uri.attributes[:user] = options.has_key?(:user) ? self.user.regenerate(options[:user]) : self.user.regenerate
+        uri.attributes[:password] = options.has_key?(:password) ? options[:password] : self.password
+        uri.attributes[:host] = options.has_key?(:host) ? options[:host] : self.host
+        uri.attributes[:port] = options.has_key?(:port) ? options[:port] : self.port
+        uri.attributes[:params] = options.has_key?(:params) ? options[:params] : self.params
+        uri.attributes[:headers] = options.has_key?(:headers) ? options[:headers] : self.headers
+        uri
+      end
+
+      def build_full!
+        a = [self.user]
+        p = self.params.collect { |k,v| "#{k}=#{v}" }.join(";")
+        h = self.headers.collect { |k,v| "#{k}=#{v}" }.join("&")
+        a << p unless p.blank?
+        @attributes[:full] = a.join(';')
+      end
+
       def full
         @attributes[:full]
       end
@@ -29,7 +51,7 @@ module RSIP
         if @attributes.has_key?(:user) && @attributes[:user].is_a?(SIPUser)
           @attributes[:user]
         elsif @attributes.has_key?(:user) && @attributes[:user].is_a?(Hash)
-          SIPUser.from_hash @attributes[:user]
+          SIPUser.new @attributes[:user]
         end
       end
 
@@ -87,6 +109,26 @@ module RSIP
 
         def initialize(attributes = {})
           @attributes = attributes.with_indifferent_access
+        end
+
+        def regenerate(options = {})
+          options = options.with_indifferent_access
+
+          sip_user = self.class.new
+          sip_user.attributes[:user] = options.has_key?(:user) ? options[:user] : self.user
+          sip_user.attributes[:params] = options.has_key?(:params) ? options[:params] : self.params
+          sip_user.attributes[:params].merge!(options[:merge_params]) if options[:merge_params]
+          sip_user.attributes[:params].delete_if { |k,v| options[:blacklisted_params].include?(k) } if options[:blacklisted_params]
+          sip_user.build_full!
+
+          sip_user
+        end
+
+        def build_full!
+          a = [self.user]
+          p = self.params.collect { |k,v| "#{k}=#{v}" }.join(";")
+          a << p unless p.blank?
+          @attributes[:full] = a.join(';')
         end
 
         def full
