@@ -30,9 +30,9 @@ module RSIP
       def build_full!
         a = ["#{self.schema}:", self.user.full, self.password, "@#{self.host}"]
         a << ":#{self.port}" if self.port
-        p = self.params.collect { |k,v| "#{k}=#{v}" }.join(";")
+        p = self.params_string
         a << ";#{p}" unless p.blank?
-        h = self.headers.collect { |k,v| "#{k}=#{v}" }.join("&")
+        h = self.headers_string
         a << "?#{h}" unless h.blank?
         @attributes[:full] = a.compact!.join
       end
@@ -78,8 +78,16 @@ module RSIP
         @attributes[:params] || {}
       end
 
+      def params_string
+        self.params.collect { |k,v| "#{k}=#{v}" }.join(";")
+      end
+
       def headers
         @attributes[:headers] || {}
+      end
+
+      def headers_string
+        self.headers.collect { |k,v| "#{k}=#{v}" }.join("&")
       end
 
       def host_as_fqdn
@@ -133,7 +141,7 @@ module RSIP
 
         def build_full!
           a = [self.user]
-          p = self.params.collect { |k,v| "#{k}=#{v}" }.join(";")
+          p = self.params_string
           a << p unless p.blank?
           @attributes[:full] = a.join(';')
         end
@@ -148,6 +156,10 @@ module RSIP
 
         def params
           @attributes[:params] || {}
+        end
+
+        def params_string
+          self.params.collect { |k,v| "#{k}=#{v}" }.join(";")
         end
 
         def prefix(regexp = /^(.+\W{1})/)
