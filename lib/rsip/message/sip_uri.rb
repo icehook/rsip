@@ -78,16 +78,18 @@ module RSIP
         @attributes[:params] || {}
       end
 
-      def params_string
-        self.params.collect { |k,v| "#{k}=#{v}" }.join(";")
+      def params_string(uri_encode = true)
+        s = self.params.collect { |k,v| "#{k}=#{v}" }.join(";")
+        uri_encode ? URI.encode(s) : s
       end
 
       def headers
         @attributes[:headers] || {}
       end
 
-      def headers_string
-        self.headers.collect { |k,v| "#{k}=#{v}" }.join("&")
+      def headers_string(uri_encode = true)
+        s  = self.headers.collect { |k,v| "#{k}=#{v}" }.join("&")
+        uri_encode ? URI.encode(s) : s
       end
 
       def host_as_fqdn
@@ -154,12 +156,18 @@ module RSIP
           @attributes[:user]
         end
 
+        def user_string(uri_encode = true)
+          s = self.user || ''
+          uri_encode ? URI.encode(s) : s
+        end
+
         def params
           @attributes[:params] || {}
         end
 
-        def params_string
-          self.params.collect { |k,v| "#{k}=#{v}" }.join(";")
+        def params_string(uri_encode = true)
+          s = self.params.collect { |k,v| "#{k}=#{v}" }.join(";")
+          uri_encode ? URI.encode(s) : s
         end
 
         def prefix(regexp = /^(.+\W{1})/)
