@@ -61,6 +61,26 @@ describe RSIP::Message::SIPURI do
     s.should == 'sip:999%2350246380762@cp108.routengn.net;otg=3;npdi=yes;rn=2123334545'
   end
 
+  it "can regenerate" do
+    sip_uri = Parser.parse_uri('sip:999#50246380762@cp108.routengn.net;otg=3;npdi=yes;rn=2123334545')
+    sip_uri.should be_an_instance_of(SIPURI)
+    sip_uri.user.full.should == '999#50246380762'
+    sip_uri.params['npdi'].should == 'yes'
+
+    new_sip_uri = sip_uri.regenerate(:user => {:user => '777999#50246380763'}, :params => {'ref' => '789'})
+    new_sip_uri.should be_an_instance_of(SIPURI)
+    new_sip_uri.full.should == 'sip:777999#50246380763@cp108.routengn.net;ref=789'
+
+    new_sip_uri = sip_uri.regenerate(:user => {:user => '777999#50246380763', :params => {'xyz' => 'doodoo'}}, :merge_params => {'ref' => '789'})
+    new_sip_uri.should be_an_instance_of(SIPURI)
+    new_sip_uri.full.should == 'sip:777999#50246380763;xyz=doodoo@cp108.routengn.net;otg=3;npdi=yes;rn=2123334545;ref=789'
+
+    new_sip_uri = sip_uri.regenerate(:merge_params => {'ref' => '789'}, :blacklisted_params => ['otg', 'npdi'])
+    new_sip_uri.should be_an_instance_of(SIPURI)
+    new_sip_uri.full.should == 'sip:999#50246380762@cp108.routengn.net;rn=2123334545;ref=789'
+
+  end
+
   context 'SIPUser' do
 
     it "can be built" do
@@ -87,7 +107,5 @@ describe RSIP::Message::SIPURI do
     end
 
   end
-
-
 
 end

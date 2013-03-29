@@ -19,15 +19,22 @@ module RSIP
         uri.attributes[:port] = options.has_key?(:port) ? options[:port] : self.port
         uri.attributes[:params] = options.has_key?(:params) ? options[:params] : self.params
         uri.attributes[:headers] = options.has_key?(:headers) ? options[:headers] : self.headers
+
+        uri.attributes[:params].merge!(options[:merge_params]) if options[:merge_params]
+        uri.attributes[:params].delete_if { |k,v| options[:blacklisted_params].include?(k) } if options[:blacklisted_params]
+
+        uri.build_full!
         uri
       end
 
       def build_full!
-        a = [self.user]
+        a = ["#{self.schema}:", self.user.full, self.password, "@#{self.host}"]
+        a << ":#{self.port}" if self.port
         p = self.params.collect { |k,v| "#{k}=#{v}" }.join(";")
+        a << ";#{p}" unless p.blank?
         h = self.headers.collect { |k,v| "#{k}=#{v}" }.join("&")
-        a << p unless p.blank?
-        @attributes[:full] = a.join(';')
+        a << "?#{h}" unless h.blank?
+        @attributes[:full] = a.compact!.join
       end
 
       def full
