@@ -21,4 +21,18 @@ Benchmark.bm do |bm|
       sip_response = sip_request.build_sip_response(1000)
     end
   end
+
+  bm.report("parse 10000 sip_uris") do
+    10000.times do
+      sip_uri = RSIP::Message::Parser.parse_uri('sip:999#50246380762@cp108.routengn.net;otg=3;npdi=yes;rn=2123334545')
+    end
+  end
+
+  sip_uri = RSIP::Message::Parser.parse_uri('sip:999#50246380762@cp108.routengn.net;otg=3;npdi=yes;rn=2123334545')
+
+  bm.report("regenerate 10000 sip_uris") do
+    10000.times do
+      new_sip_uri = sip_uri.regenerate(:user => {:user => '777999#50246380763', :params => {'xyz' => 'doodoo'}}, :merge_params => {'ref' => '789'})
+    end
+  end
 end

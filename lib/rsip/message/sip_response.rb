@@ -11,7 +11,7 @@ module RSIP
         @heading = (heading || {}).with_indifferent_access
         @headers = headers
         @headers_map = {}.with_indifferent_access
-        #init_headers_map
+        init_headers_map
       end
 
       def init_headers_map

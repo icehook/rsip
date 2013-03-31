@@ -37,7 +37,7 @@ module RSIP
       end
 
       def parse_uri_from_address_of_record(data)
-        m = convert_to_utf(data)
+        data.encode!('UTF-8', :invalid => :replace, :undef => :replace, :replace => '')
         m = data.match /((?:[\w\-.!%*_+`'~]+)(?:\s+[\w\-.!%*_+`'~]+)*|"[^"\\]*(?:\\.[^"\\]*)*")?\s*\<\s*([^>]*)\s*\>|((?:[^\s@"<]@)?[^\s;]+)/ if data
 
         (m[2] || m[3]) if m
@@ -63,7 +63,7 @@ module RSIP
 
       def parse_uri(s = '')
         s = URI.decode(s)
-        s = convert_to_utf(s)
+        s.encode!('UTF-8', :invalid => :replace, :undef => :replace, :replace => '')
 
         m = s.match /^(sips?):(?:([^\s>:@]+)(?::([^\s@>]+))?@)?([\w\-\.]+)(?::(\d+))?((?:;[^\s=\?>;]+(?:=[^\s?\;]+)?)*)(\?([^\s&=>]+=[^\s&=>]+)(&[^\s&=>]+=[^\s&=>]+)*)?$/
 
@@ -83,10 +83,6 @@ module RSIP
 
       def explode_string(code)
         code.length.times.to_a.map! { |i| code[0,i+1] }
-      end
-
-      def convert_to_utf(s)
-        Iconv.conv('UTF8//IGNORE', 'UTF8', s)
       end
 
       def value_to_sip_uri(value)
