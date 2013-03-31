@@ -24,7 +24,7 @@ module RSIP
         m = data.match /^([\w\-.!%*_+`'~]+)\s([^\s]+)\sSIP\s*\/\s*(\d+\.\d+)/ if data
 
         if m
-          {'method' => m[1], 'uri' => parse_uri(m[2]), 'version' => m[3]}.with_indifferent_access
+          {:method => m[1], :uri => parse_uri(m[2]), :version => m[3]}.with_indifferent_access
         end
       end
 
@@ -32,7 +32,7 @@ module RSIP
         m = data.match /^SIP\/(\d+\.\d+)\s+(\d+)\s*(.*)\s*$/ if data
 
         if m
-          {'version' => m[1], 'status' => m[2], 'reason' => m[3]}.with_indifferent_access
+          {:version => m[1], :status => m[2], :reason => m[3]}.with_indifferent_access
         end
       end
 
