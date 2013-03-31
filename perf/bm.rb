@@ -13,4 +13,12 @@ Benchmark.bm do |bm|
       sip_request = RSIP::Message.parse INVITE
     end
   end
+
+  sip_request = RSIP::Message.parse INVITE
+
+  bm.report("build 1000 responses") do
+    10000.times do
+      sip_response = sip_request.build_sip_response(1000)
+    end
+  end
 end

@@ -10,16 +10,15 @@ module RSIP
         @data = data
         @heading = (heading || {}).with_indifferent_access
         @headers = headers
-        init_headers_map
+        @headers_map = {}.with_indifferent_access
+        #init_headers_map
       end
 
       def init_headers_map
         if @headers
 
-          @headers_map = {}.with_indifferent_access
           @headers.each do |header|
             key = (header.format == 'compact') ? header.default_name.downcase : header.key.downcase
-            header = header.parse
 
             if !@headers_map.has_key?(key)
               @headers_map[key] = [header]
@@ -32,7 +31,7 @@ module RSIP
       end
 
       def version
-        @heading['version']
+        @heading[:version]
       end
 
       def status
@@ -40,11 +39,11 @@ module RSIP
       end
 
       def status_code
-        @heading['status_code'].to_i if @heading['status_code']
+        @heading[:status_code].to_i if @heading[:status_code]
       end
 
       def reason
-        @heading['reason']
+        @heading[:reason]
       end
 
       def headers_by_key(key)
@@ -53,9 +52,9 @@ module RSIP
       end
 
       def self.build(version, status_code, headers = [], options = {})
-        heading = { 'version' => version, 'status_code' => status_code, 'reason' => (options['reason'] || RSIP.response_codes[status_code.to_i]) }.with_indifferent_access
+        heading = { :version => version, :status_code => status_code, :reason => (options[:reason] || RSIP.response_codes[status_code.to_i]) }.with_indifferent_access
 
-        top = "SIP/#{heading['version']} #{heading['status_code']} #{heading['reason']}"
+        top = "SIP/#{heading[:version]} #{heading[:status_code]} #{heading[:reason]}"
 
         lines = [top]
 

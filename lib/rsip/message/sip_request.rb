@@ -8,16 +8,15 @@ module RSIP
         @data = data
         @heading = (heading || {}).with_indifferent_access
         @headers = headers
+        @headers_map = {}.with_indifferent_access
         init_headers_map
       end
 
       def init_headers_map
         if @headers
 
-          @headers_map = {}.with_indifferent_access
           @headers.each do |header|
-            header = header.parse
-            key = (header.format == 'compact') ? header.default_name.downcase : header.key.downcase
+            key = (header.format == 'compact') ? header.default_name.downcase.to_sym : header.key.downcase.to_sym
 
             if !@headers_map.has_key?(key)
               @headers_map[key] = [header]
@@ -30,16 +29,21 @@ module RSIP
       end
 
       def method
-        @heading['method']
+        @heading[:method]
       end
 
-      def request_uri
-        Parser.value_to_sip_uri @heading['uri']
+      def request_uri(reload = false)
+        unless reload
+          @request_uri = Parser.value_to_sip_uri @heading[:uri]
+        else
+          @request_uri
+        end
       end
 
       def headers_by_key(key)
-        key.downcase!
-        @headers_map && @headers_map.has_key?(key) ? @headers_map[key] : []
+        key = key.downcase if key.is_a?(String)
+
+        @headers_map[key] || []
       end
 
       def sip_uris_by_key(key)
@@ -122,7 +126,8 @@ module RSIP
       end
 
       def build_sip_response(status_code, additional_headers = [], options = {})
-        base_headers = @headers_map.values_at(*SIPResponse::BASE_HEADER_KEYS).flatten.compact
+        base_headers = @headers_map.values_at(*SIPResponse::BASE_HEADER_KEYS)
+        base_headers.flatten!.compact!
         headers = Header.order_by_line_number base_headers
         headers += additional_headers
 

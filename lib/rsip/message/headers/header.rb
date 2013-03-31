@@ -201,11 +201,20 @@ module RSIP
       }.with_indifferent_access
 
       def parse_line(line, options = {})
-        line_number = options['line_number']
+        options = options.with_indifferent_access
+
+        line_number = options[:line_number]
         m = line.match /^([\S]*?)\s*:\s*([\s\S]*)$/ if line
 
-        if m && !m[1].blank?
-          GenericHeader.new m[1], m[2], nil, 'line_number' => line_number
+        return if !m || m[1].blank?
+
+        key, value = m[1], m[2]
+        klass = STANDARD_FORMAT[key.downcase] || COMPACT_FORMAT[key.downcase]
+
+        if klass
+          klass.send :new, key, value, nil, :line_number => line_number
+        else
+          GenericHeader.new key, value, nil, :line_number => line_number
         end
       end
 
