@@ -37,7 +37,7 @@ module RSIP
       end
 
       def parse_uri_from_address_of_record(data)
-        data.encode!('UTF-8', :invalid => :replace, :undef => :replace, :replace => '')
+        data.encode!('UTF-8', :invalid => :replace, :undef => :replace)
         m = data.match /((?:[\w\-.!%*_+`'~]+)(?:\s+[\w\-.!%*_+`'~]+)*|"[^"\\]*(?:\\.[^"\\]*)*")?\s*\<\s*([^>]*)\s*\>|((?:[^\s@"<]@)?[^\s;]+)/ if data
 
         (m[2] || m[3]) if m
@@ -62,8 +62,9 @@ module RSIP
       end
 
       def parse_uri(s = '')
-        s = URI.decode(s)
-        s.encode!('UTF-8', :invalid => :replace, :undef => :replace, :replace => '')
+        s.encode!('UTF-8', :invalid => :replace, :undef => :replace)
+        s = URI.unescape(s)
+        s.encode!('UTF-8', 'binary', :invalid => :replace, :undef => :replace)
 
         m = s.match /^(sips?):(?:([^\s>:@]+)(?::([^\s@>]+))?@)?([\w\-\.]+)(?::(\d+))?((?:;[^\s=\?>;]+(?:=[^\s?\;]+)?)*)(\?([^\s&=>]+=[^\s&=>]+)(&[^\s&=>]+=[^\s&=>]+)*)?$/
 
