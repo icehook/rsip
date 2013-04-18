@@ -15,6 +15,7 @@ describe RSIP::Message::SIPResponse do
     sip_request = Message.parse(INVITE_WITH_COMPACT_HEADERS)
     sr = sip_request.build_sip_response(300)
     sr.should be_an_instance_of(SIPResponse)
+    sr.init_headers_map
     to_header = sr.headers_by_key('to')[0]
     to_header.serialize[0].should == 't'
   end

@@ -45,7 +45,7 @@ module RSIP
         end
 
         def serialize
-          [@key, @value].join(': ') if @key
+          "#{@key}: #{@value}" if @key
         end
 
         class << self

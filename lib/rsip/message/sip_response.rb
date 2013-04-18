@@ -11,14 +11,13 @@ module RSIP
         @heading = (heading || {}).with_indifferent_access
         @headers = headers
         @headers_map = {}.with_indifferent_access
-        init_headers_map
       end
 
       def init_headers_map
         if @headers
 
           @headers.each do |header|
-            key = (header.format == 'compact') ? header.default_name.downcase : header.key.downcase
+            key = (header.format == 'compact') ? header.default_name.downcase.to_sym : header.key.downcase.to_sym
 
             if !@headers_map.has_key?(key)
               @headers_map[key] = [header]
@@ -47,8 +46,8 @@ module RSIP
       end
 
       def headers_by_key(key)
-        key.downcase!
-        @headers_map && @headers_map.has_key?(key) ? @headers_map[key] : []
+        k = key.is_a?(String) ? key.downcase : key
+        @headers_map && @headers_map.has_key?(k) ? @headers_map[k] : []
       end
 
       def self.build(version, status_code, headers = [], options = {})

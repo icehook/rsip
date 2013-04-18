@@ -59,6 +59,7 @@ describe RSIP::Message::SIPRequest do
     header = RSIP::Message::Header::GenericHeader.new(key, "additional header")
     sip_request = Message.parse(INVITE)
     sr = sip_request.build_sip_response(503, [header])
+    sr.init_headers_map
     headers = sr.headers_by_key key
     headers.length.should == 1
     sr.should be_an_instance_of(SIPResponse)

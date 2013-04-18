@@ -41,9 +41,8 @@ module RSIP
       end
 
       def headers_by_key(key)
-        key = key.downcase if key.is_a?(String)
-
-        @headers_map[key] || []
+        k = key.is_a?(String) ? key.downcase : key
+        @headers_map[k] || []
       end
 
       def sip_uris_by_key(key)
