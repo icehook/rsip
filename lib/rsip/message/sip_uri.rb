@@ -117,7 +117,7 @@ module RSIP
       end
 
       def npdi
-        self.params[:npdi] ||  self.user.npdi
+        self.params[:npdi] || self.user.npdi
       end
 
       class SIPUser

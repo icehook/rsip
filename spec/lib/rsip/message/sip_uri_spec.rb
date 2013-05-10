@@ -79,6 +79,10 @@ describe RSIP::Message::SIPURI do
     new_sip_uri.should be_an_instance_of(SIPURI)
     new_sip_uri.full.should == 'sip:999#50246380762@cp108.routengn.net;rn=2123334545;ref=789'
 
+    sip_uri = Parser.parse_uri('sip:999#50246380762;npdi=yes;rn=2123334545@cp108.routengn.net;otg=3')
+    new_sip_uri = sip_uri.regenerate(:merge_params => {'ref' => '789'})
+    new_sip_uri.should be_an_instance_of(SIPURI)
+    new_sip_uri.full.should == 'sip:999#50246380762;npdi=yes;rn=2123334545@cp108.routengn.net;otg=3;ref=789'
   end
 
   context 'SIPUser' do
