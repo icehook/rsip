@@ -12,18 +12,17 @@ module RSIP
         options = options.with_indifferent_access
 
         uri = self.class.new
-        uri.attributes[:schema] = options.has_key?(:schema) ? options[:schema] : self.schema
+        uri.attributes[:schema] = (options.has_key?(:schema) ? options[:schema] : self.schema).clone
         uri.attributes[:user] = options.has_key?(:user) ? self.user.regenerate(options[:user]) : self.user.regenerate
-        uri.attributes[:password] = options.has_key?(:password) ? options[:password] : self.password
-        uri.attributes[:host] = options.has_key?(:host) ? options[:host] : self.host
+        uri.attributes[:password] = (options.has_key?(:password) ? options[:password] : self.password).clone
+        uri.attributes[:host] = (options.has_key?(:host) ? options[:host] : self.host).clone
         uri.attributes[:port] = options.has_key?(:port) ? options[:port] : self.port
-        uri.attributes[:params] = options.has_key?(:params) ? options[:params] : self.params
-        uri.attributes[:headers] = options.has_key?(:headers) ? options[:headers] : self.headers
-
-        uri.attributes[:params].merge!(options[:merge_params]) if options[:merge_params]
+        uri.attributes[:params] = (options.has_key?(:params) ? options[:params] : self.params).clone
+        uri.attributes[:headers] = (options.has_key?(:headers) ? options[:headers] : self.headers).clone
+        uri.attributes[:params].merge!(options[:merge_params].clone) if options[:merge_params]
         uri.attributes[:params].delete_if { |k,v| options[:blacklisted_params].include?(k) } if options[:blacklisted_params]
-
         uri.build_full!
+
         uri
       end
 
@@ -34,7 +33,8 @@ module RSIP
         a << ";#{p}" unless p.blank?
         h = self.headers_string
         a << "?#{h}" unless h.blank?
-        @attributes[:full] = a.compact!.join
+        a.compact!
+        @attributes[:full] = !a.blank? ? a.join : ''
       end
 
       def full
@@ -51,7 +51,7 @@ module RSIP
       end
 
       def schema
-        @attributes[:schema]
+        @attributes[:schema] || ''
       end
 
       def user
@@ -63,11 +63,11 @@ module RSIP
       end
 
       def password
-        @attributes[:password]
+        @attributes[:password] || ''
       end
 
       def host
-        @attributes[:host]
+        @attributes[:host] || ''
       end
 
       def port
@@ -132,9 +132,9 @@ module RSIP
           options = options.with_indifferent_access
 
           sip_user = self.class.new
-          sip_user.attributes[:user] = options.has_key?(:user) ? options[:user] : self.user
-          sip_user.attributes[:params] = options.has_key?(:params) ? options[:params] : self.params
-          sip_user.attributes[:params].merge!(options[:merge_params]) if options[:merge_params]
+          sip_user.attributes[:user] = (options.has_key?(:user) ? options[:user] : self.user).clone
+          sip_user.attributes[:params] = (options.has_key?(:params) ? options[:params] : self.params).clone
+          sip_user.attributes[:params].merge!(options[:merge_params].clone) if options[:merge_params]
           sip_user.attributes[:params].delete_if { |k,v| options[:blacklisted_params].include?(k) } if options[:blacklisted_params]
           sip_user.build_full!
 
@@ -145,7 +145,7 @@ module RSIP
           a = [self.user]
           p = self.params_string
           a << p unless p.blank?
-          @attributes[:full] = a.join(';')
+          @attributes[:full] = !a.blank? ? a.join(';') : ''
         end
 
         def full
@@ -153,7 +153,7 @@ module RSIP
         end
 
         def user
-          @attributes[:user]
+          @attributes[:user] || ''
         end
 
         def user_string(uri_encode = true)
