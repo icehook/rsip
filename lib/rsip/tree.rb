@@ -50,7 +50,7 @@ module RSIP
   		end
 
   		def inspect
-  			"#<RSIP::Tree::Node:#{self.object_id} @key=#{@key.inspect} >"
+  			"#<RSIP::Tree::Node:#{self.object_id} @key=#{@key.inspect} @values=#{@values.inspect}> number_of_children=#{@children.length}"
   		end
 
   		def to_s(indent = 0)
