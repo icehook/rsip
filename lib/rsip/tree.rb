@@ -49,6 +49,10 @@ module RSIP
 				ancestors
   		end
 
+  		def inspect
+  			"#<RSIP::Tree::Node:#{self.object_id} @key=#{@key.inspect} >"
+  		end
+
   		def to_s(indent = 0)
   			sub_indent = indent + @key.to_s.length
   			@key.to_s + @children.map { |k,v| "-" + v.to_s(sub_indent + 1) }.join("\n" + ' ' * sub_indent)
