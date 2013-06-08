@@ -8,11 +8,11 @@ module RSIP
   	end
 
   	class Node
-  		attr_accessor :key, :value, :children, :parent
+  		attr_accessor :key, :values, :children, :parent
 
-  		def initialize(key, value = nil, children = {})
+  		def initialize(key, values = [], children = {})
   			@key = key
-  			@value = value
+  			@values = values
   			@children = children
   		end
 
@@ -28,6 +28,10 @@ module RSIP
   		def []=(key, node)
   			node.parent = self
   			@children[key] = node
+  		end
+
+  		def add_value(value)
+  			@values << value
   		end
 
   		def has_key?(key)
@@ -64,13 +68,13 @@ module RSIP
 
   		chars.each do |char|
   			unless node.has_key?(char)
-  				node[char] = Node.new(char, nil)
+  				node[char] = Node.new(char)
   			end
 
   			node = node[char]
   		end
 
-  		node.value = value
+  		node.add_value value
   	end
 
   	def find(string)
