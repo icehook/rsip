@@ -62,6 +62,13 @@ describe RSIP::Message::SIPURI do
   end
 
   it "can regenerate" do
+    sip_uri = Parser.parse_uri('sip:999#50246380762@cp108.routengn.net;otg=3;npdi;rn=2123334545')
+    sip_uri.should be_an_instance_of(SIPURI)
+    sip_uri.params['npdi'].should be_nil
+    sip_uri.npdi?.should == true
+    new_sip_uri = sip_uri.regenerate
+    new_sip_uri.full.should == 'sip:999#50246380762@cp108.routengn.net;otg=3;npdi;rn=2123334545'
+
     sip_uri = Parser.parse_uri('sip:999#50246380762@cp108.routengn.net;otg=3;npdi=yes;rn=2123334545')
     sip_uri.should be_an_instance_of(SIPURI)
     sip_uri.user.full.should == '999#50246380762'

@@ -79,7 +79,7 @@ module RSIP
       end
 
       def params_string(uri_encode = true)
-        s = self.params.collect { |k,v| "#{k}=#{v}" }.join(";")
+        s = self.params.collect { |k,v| v == '' || v.nil? ? k : "#{k}=#{v}" }.join(";")
         uri_encode ? URI.encode(s) : s
       end
 
@@ -113,11 +113,17 @@ module RSIP
       end
 
       def npdi?
-        %w(yes true).include?(self.npdi)
+        (%w(yes true) << nil).include?(self.npdi)
       end
 
       def npdi
-        self.params[:npdi] || self.user.npdi
+        if self.params.has_key?(:npdi)
+          self.params[:npdi]
+        elsif self.user.params.has_key?(:npdi)
+          self.user.params[:npdi]
+        else
+          false
+        end
       end
 
       class SIPUser
@@ -166,7 +172,7 @@ module RSIP
         end
 
         def params_string(uri_encode = true)
-          s = self.params.collect { |k,v| "#{k}=#{v}" }.join(";")
+          s = self.params.collect { |k,v| v == '' || v.nil? ? k : "#{k}=#{v}" }.join(";")
           uri_encode ? URI.encode(s) : s
         end
 
@@ -195,11 +201,15 @@ module RSIP
         end
 
         def npdi?
-          self.npdi && self.npdi != 'no'
+          (%w(yes true) << nil).include?(self.npdi)
         end
 
         def npdi
-          self.params[:npdi] if self.params.has_key?(:npdi)
+          if !self.params.has_key?(:npdi)
+            false
+          else
+            self.params[:npdi]
+          end
         end
 
       end
