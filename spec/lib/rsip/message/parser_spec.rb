@@ -20,4 +20,9 @@ describe RSIP::Message::Parser do
     sip_uri.should be_an_instance_of SIPURI
   end
 
+  it "can parse a tel uri" do
+    sip_uri = RSIP::Message::Parser.parse_uri('tel:+16462847655;rn=+19179910000;spid=6006;npdi')
+    sip_uri.should be_an_instance_of SIPURI
+  end
+
 end
