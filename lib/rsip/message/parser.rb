@@ -4,20 +4,25 @@ module RSIP
       include Header
       extend self
 
+      MARK = ['-', '_', '.', '!', '~', '*', '\'', '(', ')']
+      UNRESERVED = [*('a'..'z'),*('A'..'Z'),*(0..9)]
+      RESERVED = [';', '/', '?', ':', '@', '&', '=', '+', '$', ',']
+      USER_UNRESERVED = ['&', '=', '+', '$', ',', ';', '?', '/']
+
       def mark
-        ['-', '_', '.', '!', '~', '*', '\'', '(', ')']
+        MARK
       end
 
       def unreserved
-        [*('a'..'z'),*('A'..'Z'),*(0..9)] + self.mark
+        UNRESERVED + self.mark
       end
 
       def reserved
-        [';', '/', '?', ':', '@', '&', '=', '+', '$', ',']
+        RESERVED
       end
 
       def user_unreserved
-        ['&', '=', '+', '$', ',', ';', '?', '/']
+        USER_UNRESERVED
       end
 
       def parse_request_line(data)
