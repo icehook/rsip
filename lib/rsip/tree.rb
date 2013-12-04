@@ -66,7 +66,7 @@ module RSIP
   		super
   	end
 
-  	def insert(string, value)
+  	def insert(string, values)
   		chars = string.scan(/./)
   		node = @root
 
@@ -78,7 +78,7 @@ module RSIP
   			node = node[char]
   		end
 
-  		node.add_value value
+  		values.each { |value| node.add_value value }
   	end
 
   	def find(string)
