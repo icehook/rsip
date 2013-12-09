@@ -3,6 +3,8 @@ module RSIP
     module Header
       class GenericHeader
 
+        DEFAULT_NAME = 'Generic-Header'
+
         attr_accessor :key, :value, :line_number, :parsed, :format
         attr_writer :parsed_value
 
@@ -24,7 +26,7 @@ module RSIP
         end
 
         def default_name
-          'Generic-Header'
+          DEFAULT_NAME
         end
 
         def compact_name

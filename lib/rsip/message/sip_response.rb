@@ -51,7 +51,7 @@ module RSIP
       end
 
       def self.build(version, status_code, headers = [], options = {})
-        heading = { :version => version, :status_code => status_code, :reason => (options[:reason] || RSIP.response_codes[status_code.to_i]) }.with_indifferent_access
+        heading = { :version => version, :status_code => status_code, :reason => (options[:reason] || RSIP.response_codes[status_code.to_i]) }
 
         top = "SIP/#{heading[:version]} #{heading[:status_code]} #{heading[:reason]}"
 

@@ -219,7 +219,7 @@ module RSIP
       end
 
       def order_by_line_number(headers)
-        headers.sort { |x,y| x.line_number <=> y.line_number }
+        headers.sort! { |x,y| x.line_number <=> y.line_number }
       end
 
     end

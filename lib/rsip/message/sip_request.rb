@@ -2,6 +2,8 @@ module RSIP
   module Message
     class SIPRequest
 
+      ANI_HEADERS = ['p-charge-info', 'p-preferred-identity', 'p-asserted-identity', 'from']
+
       attr_accessor :data, :heading, :headers
 
       def initialize(data = nil, heading = {}, headers = [])
@@ -48,7 +50,7 @@ module RSIP
       def sip_uris_by_key(key)
         uris = []
 
-        headers_by_key(key).each do |h|
+        self.headers_by_key(key).each do |h|
           uris += h.parsed_value.to_sip_uris
         end
 
@@ -106,7 +108,7 @@ module RSIP
       def ani(regexp = /(.*)/)
         return @ani if @ani
 
-        ['p-charge-info', 'p-preferred-identity', 'p-asserted-identity', 'from'].each do |k|
+        ANI_HEADERS.each do |k|
           self.headers_by_key(k).each do |header|
             uris = header.parsed_value.to_sip_uris
             uris.each do |uri|
