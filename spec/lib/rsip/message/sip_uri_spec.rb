@@ -18,7 +18,7 @@ describe RSIP::Message::SIPURI do
 
   it "can convert host to ip" do
     ['::1', '127.0.0.1'].include?(SIPURI.new('host' => '127.0.0.1').host_as_ip).should be_true
-    ['::1', '127.0.0.1'].include?(SIPURI.new('host' => 'localhost').host_as_ip).should be_true
+    ['::1', '127.0.0.1', 'fe80::1%lo0'].include?(SIPURI.new('host' => 'localhost').host_as_ip).should be_true
   end
 
   it "can return user prefix" do
