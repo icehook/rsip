@@ -24,5 +24,6 @@ Gem::Specification.new do |gem|
   gem.add_runtime_dependency 'hashie', '~> 2.0.5'
   gem.add_runtime_dependency 'i18n'
   gem.add_runtime_dependency 'activesupport', '>= 3.0.0'
+  gem.add_runtime_dependency 'pry', '~> 0.9.10'
 end
 
