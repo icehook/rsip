@@ -1,5 +1,12 @@
 # Overview
 
+## 0.2.4
+
+### Changes
+
+* moved regexps into constants
+* removed a ';' from the AOR regexp to handle URIs that aren't enclosed in '<>'
+
 ## 0.2.2
 
 ### Changes
