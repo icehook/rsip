@@ -25,4 +25,16 @@ describe RSIP::Message::Parser do
     sip_uri.should be_an_instance_of SIPURI
   end
 
+  it "can parse AOR enclosed by <>" do
+    sip_uri = RSIP::Message::Parser.parse_uri_from_address_of_record('<sip:5136669999;tgrp=257;trunk-context=local@172.18.0.11:3500;user=phone>')
+    sip_uri.should be_an_instance_of String
+    sip_uri.should eq('sip:5136669999;tgrp=257;trunk-context=local@172.18.0.11:3500;user=phone')
+  end
+
+  it "can parse AOR not enclosed by <>" do
+    sip_uri = RSIP::Message::Parser.parse_uri_from_address_of_record('sip:5136669999;tgrp=257;trunk-context=local@172.18.0.11:3500;user=phone')
+    sip_uri.should be_an_instance_of String
+    sip_uri.should eq('sip:5136669999;tgrp=257;trunk-context=local@172.18.0.11:3500;user=phone')
+  end
+
 end
