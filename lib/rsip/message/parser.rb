@@ -8,6 +8,12 @@ module RSIP
       UNRESERVED = [*('a'..'z'),*('A'..'Z'),*(0..9)]
       RESERVED = [';', '/', '?', ':', '@', '&', '=', '+', '$', ',']
       USER_UNRESERVED = ['&', '=', '+', '$', ',', ';', '?', '/']
+      URI_FROM_AOR_REGEXP = /((?:[\w\-.!%*_+`'~]+)(?:\s+[\w\-.!%*_+`'~]+)*|"[^"\\]*(?:\\.[^"\\]*)*")?\s*\<\s*([^>]*)\s*\>|((?:[^\s@"<]@)?[^\s;]+)/
+      URI_REGEXP = /^(tel|sips?):(?:([^\s>:@]+)(?::([^\s@>]+))?@*)?([\w\-\.]*)(?::(\d+))?((?:;[^\s=\?>;]+(?:=[^\s?\;]+)?)*)(\?([^\s&=>]+=[^\s&=>]+)(&[^\s&=>]+=[^\s&=>]+)*)?$/
+      PARAMS_REGEXP = /\s*;\s*([\w\-.!%*_+`'~]+)(?:\s*=\s*([\w\-.!%*_+`'~]+|"[^"\\]*(\\.[^"\\]*)*"))?/
+      USER_REGEXP = /^([\&\=\+\$\,\;\?\/]*[^\&\=\+\$\,\;\?\/]+)([\&\=\+\$\,\;\?\/a-zA-Z\d]*)/
+      REQUEST_LINE_REGEXP = /^([\w\-.!%*_+`'~]+)\s([^\s]+)\sSIP\s*\/\s*(\d+\.\d+)/
+      RESPONSE_LINE_REGEXP = /^SIP\/(\d+\.\d+)\s+(\d+)\s*(.*)\s*$/
 
       def mark
         MARK
@@ -26,7 +32,7 @@ module RSIP
       end
 
       def parse_request_line(data)
-        m = data.match /^([\w\-.!%*_+`'~]+)\s([^\s]+)\sSIP\s*\/\s*(\d+\.\d+)/ if data
+        m = data.match REQUEST_LINE_REGEXP if data
 
         if m
           {:method => m[1], :uri => parse_uri(m[2]), :version => m[3]}.with_indifferent_access
@@ -34,7 +40,7 @@ module RSIP
       end
 
       def parse_response_line(data)
-        m = data.match /^SIP\/(\d+\.\d+)\s+(\d+)\s*(.*)\s*$/ if data
+        m = data.match RESPONSE_LINE_REGEXP if data
 
         if m
           {:version => m[1], :status => m[2], :reason => m[3]}.with_indifferent_access
@@ -43,7 +49,7 @@ module RSIP
 
       def parse_uri_from_address_of_record(data)
         data.encode!('UTF-8', :invalid => :replace, :undef => :replace)
-        m = data.match /((?:[\w\-.!%*_+`'~]+)(?:\s+[\w\-.!%*_+`'~]+)*|"[^"\\]*(?:\\.[^"\\]*)*")?\s*\<\s*([^>]*)\s*\>|((?:[^\s@"<]@)?[^\s;]+)/ if data
+        m = data.match URI_FROM_AOR_REGEXP if data
 
         (m[2] || m[3]) if m
       end
@@ -55,11 +61,11 @@ module RSIP
       end
 
       def parse_params(data, params = {})
-        a = data.split(/\s*;\s*([\w\-.!%*_+`'~]+)(?:\s*=\s*([\w\-.!%*_+`'~]+|"[^"\\]*(\\.[^"\\]*)*"))?/) if data
+        a = data.split(PARAMS_REGEXP) if data
       end
 
       def parse_user(data)
-        m = data.match /^([\&\=\+\$\,\;\?\/]*[^\&\=\+\$\,\;\?\/]+)([\&\=\+\$\,\;\?\/a-zA-Z\d]*)/ if data
+        m = data.match USER_REGEXP if data
 
         if m
           SIPURI::SIPUser.new({ :full => data, :user => m[1], :params => (Hash[m[2].scan(/([^;=]+)(=([^;=]+))?/).map! {|a| [a[0],a[2]]}] if m[2] && !m[2].empty?) })
@@ -71,7 +77,7 @@ module RSIP
         s = URI.unescape(s)
         s.encode!('UTF-8', 'binary', :invalid => :replace, :undef => :replace)
 
-        m = s.match /^(tel|sips?):(?:([^\s>:@]+)(?::([^\s@>]+))?@*)?([\w\-\.]*)(?::(\d+))?((?:;[^\s=\?>;]+(?:=[^\s?\;]+)?)*)(\?([^\s&=>]+=[^\s&=>]+)(&[^\s&=>]+=[^\s&=>]+)*)?$/
+        m = s.match URI_REGEXP
 
         if m
            SIPURI.new({

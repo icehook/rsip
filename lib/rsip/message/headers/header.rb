@@ -3,6 +3,8 @@ module RSIP
     module Header
       extend self
 
+      LINE_MATCH_REGEXP = /^([\S]*?)\s*:\s*([\s\S]*)$/
+
       class ToHeader < GenericHeader
         def self.parse_value(v, options = {})
           ParsedValue.new Parser.parse_address_of_record(v)
@@ -204,7 +206,7 @@ module RSIP
         options = options.with_indifferent_access
 
         line_number = options[:line_number]
-        m = line.match /^([\S]*?)\s*:\s*([\s\S]*)$/ if line
+        m = line.match LINE_MATCH_REGEXP if line
 
         return if !m || m[1].blank?
 
