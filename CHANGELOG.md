@@ -1,5 +1,11 @@
 # Overview
 
+## 0.2.6
+
+### Changes
+
+* fixed status_code bug
+
 ## 0.2.4
 
 ### Changes

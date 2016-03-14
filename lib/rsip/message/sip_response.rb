@@ -38,7 +38,7 @@ module RSIP
       end
 
       def status_code
-        @heading[:status_code].to_i if @heading[:status_code]
+        @heading[:status].to_i if @heading[:status]
       end
 
       def reason
