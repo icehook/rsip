@@ -18,7 +18,7 @@ Gem::Specification.new do |gem|
   gem.require_paths = ["lib"]
 
   gem.add_development_dependency 'rspec', '~> 2.13.0'
-  gem.add_development_dependency 'bundler'
+  gem.add_development_dependency 'bundler', '>= 1.8.4'
   gem.add_development_dependency 'ffaker', '>= 1.13.0'
   gem.add_runtime_dependency 'multi_json', '~> 1.10.1'
   gem.add_runtime_dependency 'hashie', '>= 2.1.1'
@@ -26,4 +26,3 @@ Gem::Specification.new do |gem|
   gem.add_runtime_dependency 'activesupport', '>= 3.0.0'
   gem.add_runtime_dependency 'pry', '>= 0.9.12.0'
 end
-
