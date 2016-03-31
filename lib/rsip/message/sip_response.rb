@@ -50,10 +50,10 @@ module RSIP
         @headers_map && @headers_map.has_key?(k) ? @headers_map[k] : []
       end
 
-      def self.build(version, status_code, headers = [], options = {})
-        heading = { :version => version, :status_code => status_code, :reason => (options[:reason] || RSIP.response_codes[status_code.to_i]) }
+      def self.build(version, status, headers = [], options = {})
+        heading = { :version => version, :status => status, :reason => (options[:reason] || RSIP.response_codes[status.to_i]) }
 
-        top = "SIP/#{heading[:version]} #{heading[:status_code]} #{heading[:reason]}"
+        top = "SIP/#{heading[:version]} #{heading[:status]} #{heading[:reason]}"
 
         lines = [top]
 

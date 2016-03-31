@@ -126,16 +126,15 @@ module RSIP
         @ani = ani
       end
 
-      def build_sip_response(status_code, additional_headers = [], options = {})
+      def build_sip_response(status, additional_headers = [], options = {})
         base_headers = @headers_map.values_at(*SIPResponse::BASE_HEADER_KEYS)
         base_headers.flatten!.compact!
         headers = Header.order_by_line_number base_headers
         headers += additional_headers
 
-        SIPResponse.build('2.0', status_code, headers, options)
+        SIPResponse.build('2.0', status, headers, options)
       end
 
     end
   end
 end
-
