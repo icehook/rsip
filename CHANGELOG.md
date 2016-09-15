@@ -1,5 +1,11 @@
 # Overview
 
+## 0.2.7
+
+### Changes
+
+* changed multi_json version reqs
+
 ## 0.2.6
 
 ### Changes
