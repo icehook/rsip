@@ -66,8 +66,10 @@ module RSIP
       end
 
       def parse_uri_from_address_of_record(data)
-        data.encode!('UTF-8', invalid: :replace, undef: :replace)
-        m = data.match URI_FROM_AOR_REGEXP if data
+        return unless data
+
+        normalized_data = data.to_s.encode('UTF-8', invalid: :replace, undef: :replace)
+        m = normalized_data.match URI_FROM_AOR_REGEXP
 
         m[2] || m[3] if m
       end
@@ -96,11 +98,11 @@ module RSIP
 
       def parse_uri(s = '', options = {})
         options = (options || {}).with_indifferent_access
-        s.encode!('UTF-8', invalid: :replace, undef: :replace)
-        s = URI.decode_www_form_component(s.gsub('+', '%2B'))
-        s.encode!('UTF-8', 'binary', invalid: :replace, undef: :replace)
+        normalized_uri = s.to_s.encode('UTF-8', invalid: :replace, undef: :replace)
+        normalized_uri = URI.decode_www_form_component(normalized_uri.gsub('+', '%2B'))
+        normalized_uri = normalized_uri.encode('UTF-8', 'binary', invalid: :replace, undef: :replace)
 
-        m = s.match URI_REGEXP
+        m = normalized_uri.match URI_REGEXP
 
         return unless m
 
@@ -115,7 +117,7 @@ module RSIP
         end
 
         SIPURI.new({
-                     full: s,
+                     full: normalized_uri,
                      schema: m[1],
                      user: parse_user(m[2]),
                      password: m[3],

@@ -275,6 +275,176 @@ describe "New and fixed RFC 3261 header classes" do
     end
   end
 
+  # ===== ContentEncodingHeader =====
+  describe 'ContentEncodingHeader' do
+    it "should parse from standard header name 'Content-Encoding'" do
+      header = Header.parse_line('Content-Encoding: gzip')
+      header.should be_an_instance_of Header::ContentEncodingHeader
+    end
+
+    it "should parse from compact header name 'e'" do
+      header = Header.parse_line('e: gzip')
+      header.should be_an_instance_of Header::ContentEncodingHeader
+    end
+
+    it "should return 'Content-Encoding' for default_name" do
+      header = Header.parse_line('Content-Encoding: gzip')
+      header.default_name.should == 'Content-Encoding'
+    end
+
+    it "should return 'e' for compact_name" do
+      header = Header.parse_line('Content-Encoding: gzip')
+      header.compact_name.should == 'e'
+    end
+
+    it 'should lazy-parse Content-Encoding token list' do
+      header = Header.parse_line('Content-Encoding: gzip, deflate')
+      parsed = header.parsed_value
+      parsed.object.should == %w(gzip deflate)
+    end
+  end
+
+  # ===== ReplyToHeader =====
+  describe 'ReplyToHeader' do
+    it "should parse from standard header name 'Reply-To'" do
+      header = Header.parse_line('Reply-To: <sip:reply@example.com>')
+      header.should be_an_instance_of Header::ReplyToHeader
+    end
+
+    it "should return 'Reply-To' for default_name" do
+      header = Header.parse_line('Reply-To: <sip:reply@example.com>')
+      header.default_name.should == 'Reply-To'
+    end
+
+    it 'should lazy-parse Reply-To as address of record' do
+      header = Header.parse_line('Reply-To: <sip:reply@example.com>')
+      parsed = header.parsed_value
+      parsed.should be_an_instance_of Header::ParsedValue
+    end
+
+    it 'should handle Reply-To with display name' do
+      header = Header.parse_line('Reply-To: "Reply To Me" <sip:reply@example.com>')
+      header.value.should match(/Reply To Me/)
+    end
+  end
+
+  # ===== RetryAfterHeader =====
+  describe 'RetryAfterHeader' do
+    it "should parse from standard header name 'Retry-After'" do
+      header = Header.parse_line('Retry-After: 60')
+      header.should be_an_instance_of Header::RetryAfterHeader
+    end
+
+    it "should return 'Retry-After' for default_name" do
+      header = Header.parse_line('Retry-After: 60')
+      header.default_name.should == 'Retry-After'
+    end
+
+    it 'should lazy-parse Retry-After as integer seconds' do
+      header = Header.parse_line('Retry-After: 60')
+      parsed = header.parsed_value
+      parsed.object.should == 60
+    end
+
+    it 'should lazy-parse large Retry-After value' do
+      header = Header.parse_line('Retry-After: 3600')
+      parsed = header.parsed_value
+      parsed.object.should == 3600
+    end
+
+    it 'should lazy-parse zero Retry-After' do
+      header = Header.parse_line('Retry-After: 0')
+      parsed = header.parsed_value
+      parsed.object.should == 0
+    end
+  end
+
+  # ===== WWWAuthenticateHeader =====
+  describe 'WWWAuthenticateHeader' do
+    it "should parse from standard header name 'WWW-Authenticate'" do
+      header = Header.parse_line('WWW-Authenticate: Digest realm="example.com"')
+      header.should be_an_instance_of Header::WWWAuthenticateHeader
+    end
+
+    it "should return 'WWW-Authenticate' for default_name" do
+      header = Header.parse_line('WWW-Authenticate: Digest realm="example.com"')
+      header.default_name.should == 'WWW-Authenticate'
+    end
+
+    it 'should preserve WWW-Authenticate value' do
+      header = Header.parse_line('WWW-Authenticate: Digest realm="example.com", nonce="abc123"')
+      header.value.should match(/Digest/)
+      header.value.should match(/realm="example.com"/)
+    end
+
+    it 'should handle WWW-Authenticate with Basic auth' do
+      header = Header.parse_line('WWW-Authenticate: Basic realm="example.com"')
+      header.value.should match(/Basic/)
+    end
+  end
+
+  # ===== AuthorizationHeader =====
+  describe 'AuthorizationHeader' do
+    it "should parse from standard header name 'Authorization'" do
+      header = Header.parse_line('Authorization: Digest username="alice"')
+      header.should be_an_instance_of Header::AuthorizationHeader
+    end
+
+    it "should return 'Authorization' for default_name" do
+      header = Header.parse_line('Authorization: Digest username="alice"')
+      header.default_name.should == 'Authorization'
+    end
+
+    it 'should preserve Authorization value' do
+      header = Header.parse_line('Authorization: Digest username="alice", realm="example.com"')
+      header.value.should match(/Digest/)
+      header.value.should match(/username="alice"/)
+    end
+
+    it 'should handle Authorization with Basic auth' do
+      header = Header.parse_line('Authorization: Basic dXNlcm5hbWU6cGFzc3dvcmQ=')
+      header.value.should match(/Basic/)
+    end
+  end
+
+  # ===== ProxyAuthenticateHeader =====
+  describe 'ProxyAuthenticateHeader' do
+    it "should parse from standard header name 'Proxy-Authenticate'" do
+      header = Header.parse_line('Proxy-Authenticate: Digest realm="proxy.example.com"')
+      header.should be_an_instance_of Header::ProxyAuthenticateHeader
+    end
+
+    it "should return 'Proxy-Authenticate' for default_name" do
+      header = Header.parse_line('Proxy-Authenticate: Digest realm="proxy.example.com"')
+      header.default_name.should == 'Proxy-Authenticate'
+    end
+
+    it 'should preserve Proxy-Authenticate value' do
+      header = Header.parse_line('Proxy-Authenticate: Digest realm="proxy.example.com", nonce="xyz789"')
+      header.value.should match(/Digest/)
+      header.value.should match(/realm="proxy.example.com"/)
+    end
+  end
+
+  # ===== ProxyAuthorizationHeader =====
+  describe 'ProxyAuthorizationHeader' do
+    it "should parse from standard header name 'Proxy-Authorization'" do
+      header = Header.parse_line('Proxy-Authorization: Digest username="bob"')
+      header.should be_an_instance_of Header::ProxyAuthorizationHeader
+    end
+
+    it "should return 'Proxy-Authorization' for default_name" do
+      header = Header.parse_line('Proxy-Authorization: Digest username="bob"')
+      header.default_name.should == 'Proxy-Authorization'
+    end
+
+    it 'should preserve Proxy-Authorization value' do
+      header = Header.parse_line('Proxy-Authorization: Digest username="bob", realm="proxy.example.com"')
+      header.value.should match(/Digest/)
+      header.value.should match(/username="bob"/)
+    end
+  end
+
   # ===== Integration: new headers accessible via headers_by_key =====
   describe 'Integration with SIPRequest headers_by_key' do
     it 'should find Supported header via standard key after parsing message' do
