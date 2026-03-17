@@ -23,6 +23,7 @@ module RSIP
       def initialize(name, pattern, description = nil)
         @name = name.to_sym
         @pattern = Regexp === pattern ? pattern : Regexp.new(pattern)
+        @anchored_pattern = Regexp.new("\\A(?:#{@pattern.source})\\z", @pattern.options)
         @description = description
       end
 
@@ -33,7 +34,7 @@ module RSIP
 
       # Returns true if the full input string matches this rule's pattern.
       def match?(input)
-        @pattern.match?(input.to_s)
+        @anchored_pattern.match?(input.to_s)
       end
     end
 
