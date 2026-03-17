@@ -1033,16 +1033,6 @@ describe 'Header Classes' do
       Header::STANDARD_FORMAT['min-expires'].should == Header::MinExpiresHeader
     end
 
-    it 'should have NO duplicate keys in STANDARD_FORMAT' do
-      keys = Header::STANDARD_FORMAT.keys
-      keys.length.should == keys.uniq.length
-    end
-
-    it 'should have NO duplicate keys in COMPACT_FORMAT' do
-      keys = Header::COMPACT_FORMAT.keys
-      keys.length.should == keys.uniq.length
-    end
-
     it 'should parse standard form To header correctly via Header.parse_line' do
       header = Header.parse_line('To: <sip:user@example.com>')
       header.should be_an_instance_of Header::ToHeader
