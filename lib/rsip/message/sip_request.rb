@@ -111,6 +111,35 @@ module RSIP
 
         SIPResponse.build('2.0', status, headers, options)
       end
+
+      def body
+        @data.to_s.split("\r\n\r\n", 2)[1]
+      end
+
+      def serialize
+        @data
+      end
+
+      def to_s
+        @data
+      end
+
+      def self.build(method, uri, version = '2.0', headers = [], body = nil)
+        request_uri = uri.is_a?(SIPURI) ? uri.full : uri.to_s
+        top = "#{method} #{request_uri} SIP/#{version}"
+
+        lines = [top]
+        headers.each do |header|
+          lines << header.serialize if header
+        end
+
+        data = lines.join("\r\n") << "\r\n\r\n"
+        data << body if body
+
+        heading = Parser.parse_request_line(top) || {}.with_indifferent_access
+
+        new data, heading, headers
+      end
     end
   end
 end
