@@ -224,7 +224,7 @@ describe RSIP::Message do
       lambda { Message.parse(msg, :strict => true) }.should raise_error(SIPError)
     end
 
-    it 'should accept Content-Length mismatch when less body provided in strict mode' do
+    it 'should enforce Content-Length in strict mode when less body provided' do
       msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: 100\r\n\r\nshortbody"
 
       lambda { Message.parse(msg, :strict => true) }.should raise_error(SIPError)
