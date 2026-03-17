@@ -1,75 +1,75 @@
-require 'spec_helper'
+require "spec_helper"
 
 include RSIP::Message
 
-describe 'New and fixed RFC 3261 header classes' do
+describe "New and fixed RFC 3261 header classes" do
   # ===== SupportedHeader via standard form =====
-  describe 'SupportedHeader (standard form)' do
+  describe "SupportedHeader (standard form)" do
     it "should parse from standard header name 'Supported'" do
-      header = Header.parse_line('Supported: timer')
+      header = Header.parse_line("Supported: timer")
       header.should be_an_instance_of Header::SupportedHeader
     end
 
     it "should return 'Supported' for default_name when parsed from standard form" do
-      header = Header.parse_line('Supported: timer')
-      header.default_name.should == 'Supported'
+      header = Header.parse_line("Supported: timer")
+      header.default_name.should == "Supported"
     end
 
     it "should return 'k' for compact_name when parsed from standard form" do
-      header = Header.parse_line('Supported: timer')
-      header.compact_name.should == 'k'
+      header = Header.parse_line("Supported: timer")
+      header.compact_name.should == "k"
     end
 
-    it 'should lazy-parse Supported header token list from standard form' do
-      header = Header.parse_line('Supported: timer, replaces, 100rel')
+    it "should lazy-parse Supported header token list from standard form" do
+      header = Header.parse_line("Supported: timer, replaces, 100rel")
       parsed = header.parsed_value
       parsed.should be_an_instance_of Header::ParsedValue
       parsed.object.should == %w(timer replaces 100rel)
     end
 
-    it 'should lazy-parse single Supported token from standard form' do
-      header = Header.parse_line('Supported: timer')
+    it "should lazy-parse single Supported token from standard form" do
+      header = Header.parse_line("Supported: timer")
       parsed = header.parsed_value
       parsed.object.should == %w(timer)
     end
 
-    it 'should be accessible from INVITE fixture via headers_by_key' do
+    it "should be accessible from INVITE fixture via headers_by_key" do
       msg = Message.parse(INVITE)
-      supported = msg.headers_by_key('supported')
+      supported = msg.headers_by_key("supported")
       supported.should_not be_empty
       supported.first.should be_an_instance_of Header::SupportedHeader
     end
   end
 
   # ===== SubjectHeader via standard form =====
-  describe 'SubjectHeader (standard form)' do
+  describe "SubjectHeader (standard form)" do
     it "should parse from standard header name 'Subject'" do
-      header = Header.parse_line('Subject: Meeting reminder')
+      header = Header.parse_line("Subject: Meeting reminder")
       header.should be_an_instance_of Header::SubjectHeader
     end
 
     it "should return 'Subject' for default_name" do
-      header = Header.parse_line('Subject: test')
-      header.default_name.should == 'Subject'
+      header = Header.parse_line("Subject: test")
+      header.default_name.should == "Subject"
     end
 
     it "should return 's' for compact_name" do
-      header = Header.parse_line('Subject: test')
-      header.compact_name.should == 's'
+      header = Header.parse_line("Subject: test")
+      header.compact_name.should == "s"
     end
 
     it "should parse from compact header name 's'" do
-      header = Header.parse_line('s: Meeting reminder')
+      header = Header.parse_line("s: Meeting reminder")
       header.should be_an_instance_of Header::SubjectHeader
     end
 
-    it 'should preserve subject value' do
-      header = Header.parse_line('Subject: Tech Support')
+    it "should preserve subject value" do
+      header = Header.parse_line("Subject: Tech Support")
       header.value.should match(/Tech Support/)
     end
 
-    it 'should handle empty Subject value' do
-      header = Header.parse_line('Subject: ')
+    it "should handle empty Subject value" do
+      header = Header.parse_line("Subject: ")
       header.should be_an_instance_of Header::SubjectHeader
     end
   end
