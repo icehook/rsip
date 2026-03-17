@@ -23,7 +23,6 @@ require 'rsip/message/resolver'
 require 'rsip/message'
 require 'rsip/message/sip_request'
 require 'rsip/message/sip_response'
-require 'rsip/grammar'
 
 module RSIP
   extend self
