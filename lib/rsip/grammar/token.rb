@@ -26,7 +26,8 @@ module RSIP
 
       # Returns true when +input+ is fully matched by this token's pattern.
       def match?(input)
-        !!(input.to_s =~ /\A(?:#{to_regexp.source})\z/)
+        anchored = Regexp.new("\\A(?:#{to_regexp.source})\\z", to_regexp.options)
+        !!(input.to_s =~ anchored)
       end
 
       # Returns a Regexp derived from the token's pattern, suitable for embedding
