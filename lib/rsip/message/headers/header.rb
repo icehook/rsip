@@ -409,64 +409,6 @@ module RSIP
           'Proxy-Authorization'
         end
       end
-
-      class ContentEncodingHeader < GenericHeader
-        def self.parse_value(v, _options = {})
-          ParsedValue.new(Header.tokenize_comma_separated(v)) if v
-        end
-
-        def default_name
-          'Content-Encoding'
-        end
-
-        def compact_name
-          'e'
-        end
-      end
-
-      class ReplyToHeader < GenericHeader
-        def self.parse_value(v, _options = {})
-          ParsedValue.new Parser.parse_address_of_record(v)
-        end
-
-        def default_name
-          'Reply-To'
-        end
-      end
-
-      class RetryAfterHeader < GenericHeader
-        def self.parse_value(v, _options = {})
-          ParsedValue.new(v.to_i) if v
-        end
-
-        def default_name
-          'Retry-After'
-        end
-      end
-
-      class WWWAuthenticateHeader < GenericHeader
-        def default_name
-          'WWW-Authenticate'
-        end
-      end
-
-      class AuthorizationHeader < GenericHeader
-        def default_name
-          'Authorization'
-        end
-      end
-
-      class ProxyAuthenticateHeader < GenericHeader
-        def default_name
-          'Proxy-Authenticate'
-        end
-      end
-
-      class ProxyAuthorizationHeader < GenericHeader
-        def default_name
-          'Proxy-Authorization'
-        end
-      end
       STANDARD_FORMAT = {
         'to' => ToHeader,
         'from' => FromHeader,

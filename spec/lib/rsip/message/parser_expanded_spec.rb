@@ -364,4 +364,293 @@ describe 'Parser Module Tests' do
       end
     end
   end
+
+  # ===== RFC 3261 Section 7: Malformed Request Lines =====
+  describe 'Parser.parse_request_line edge cases and malformations' do
+    it 'should parse method with lowercase letters' do
+      line = 'invite sip:user@example.com SIP/2.0'
+      result = Parser.parse_request_line(line)
+      result.should_not be_nil
+      result['method'].should == 'invite'
+    end
+
+    it 'should parse method with mixed case' do
+      line = 'InViTe sip:user@example.com SIP/2.0'
+      result = Parser.parse_request_line(line)
+      result.should_not be_nil
+      result['method'].should == 'InViTe'
+    end
+
+    it 'should return nil when SIP version missing' do
+      line = 'INVITE sip:user@example.com'
+      result = Parser.parse_request_line(line)
+      result.should be_nil
+    end
+
+    it 'should return nil when URI missing' do
+      line = 'INVITE SIP/2.0'
+      result = Parser.parse_request_line(line)
+      result.should be_nil
+    end
+
+    it 'should return nil when method missing' do
+      line = 'sip:user@example.com SIP/2.0'
+      result = Parser.parse_request_line(line)
+      result.should be_nil
+    end
+
+    it 'should not match extra spaces between components' do
+      # REQUEST_LINE_REGEXP uses \s (single whitespace), not \s+
+      line = 'INVITE    sip:user@example.com    SIP/2.0'
+      result = Parser.parse_request_line(line)
+      result.should be_nil
+    end
+
+    it 'should return nil for completely empty line' do
+      line = ''
+      result = Parser.parse_request_line(line)
+      result.should be_nil
+    end
+
+    it 'should return nil for nil input' do
+      result = Parser.parse_request_line(nil)
+      result.should be_nil
+    end
+
+    it 'should return nil with invalid SIP version format' do
+      line = 'INVITE sip:user@example.com SIP/abc'
+      result = Parser.parse_request_line(line)
+      result.should be_nil
+    end
+
+    it 'should return nil with missing dot in SIP version' do
+      line = 'INVITE sip:user@example.com SIP20'
+      result = Parser.parse_request_line(line)
+      result.should be_nil
+    end
+
+    it 'should parse version with different numeric values' do
+      line = 'INVITE sip:user@example.com SIP/1.0'
+      result = Parser.parse_request_line(line)
+      result.should_not be_nil
+      result['version'].should == '1.0'
+    end
+
+    it 'should parse version as string not float' do
+      line = 'INVITE sip:user@example.com SIP/2.0'
+      result = Parser.parse_request_line(line)
+      result['version'].should == '2.0'
+      result['version'].should be_a String
+    end
+
+    it "should parse method with non-alphanumeric characters (allowed)" do
+      line = "INVITE-TEST_123+foo sip:user@example.com SIP/2.0"
+      result = Parser.parse_request_line(line)
+      result.should_not be_nil
+      result.should include("method")
+      result["method"].should == "INVITE-TEST_123+foo"
+    end
+
+    it 'should return nil when only whitespace' do
+      line = '     '
+      result = Parser.parse_request_line(line)
+      result.should be_nil
+    end
+
+    it 'should accept tab as whitespace separator (regex \\s matches tabs)' do
+      line = "INVITE\tsip:user@example.com\tSIP/2.0"
+      result = Parser.parse_request_line(line)
+      # \s in REQUEST_LINE_REGEXP matches tabs; lenient in-the-wild behaviour
+      result.should_not be_nil
+      result['method'].should == 'INVITE'
+    end
+
+    it 'should preserve method case-sensitivity in lenient mode' do
+      line = 'InVaLiD sip:user@example.com SIP/2.0'
+      result = Parser.parse_request_line(line, strict: false)
+      result.should_not be_nil
+      result['method'].should == 'InVaLiD'
+    end
+
+    it 'should reject unknown method in strict mode' do
+      line = 'UNKNOWN sip:user@example.com SIP/2.0'
+      result = Parser.parse_request_line(line, strict: true)
+      result.should be_nil
+    end
+
+    it 'should accept UNKNOWN method in lenient mode' do
+      line = 'UNKNOWN sip:user@example.com SIP/2.0'
+      result = Parser.parse_request_line(line, strict: false)
+      result.should_not be_nil
+      result['method'].should == 'UNKNOWN'
+    end
+
+    it 'should reject invalid URI in strict mode' do
+      line = 'INVITE invalid-uri SIP/2.0'
+      result = Parser.parse_request_line(line, strict: true)
+      result.should be_nil
+    end
+
+    it 'should accept invalid URI in lenient mode (but URI parse fails gracefully)' do
+      line = 'INVITE invalid-uri SIP/2.0'
+      result = Parser.parse_request_line(line, strict: false)
+      # Parser should parse the line, but URI will be nil
+      result.should_not be_nil
+      result['uri'].should be_nil
+    end
+  end
+
+  # ===== RFC 3261 Section 7: Malformed Response Lines =====
+  describe 'Parser.parse_response_line edge cases and malformations' do
+    it 'should return nil when SIP version missing' do
+      line = '200 OK'
+      result = Parser.parse_response_line(line)
+      result.should be_nil
+    end
+
+    it 'should return nil when status code missing' do
+      line = 'SIP/2.0 OK'
+      result = Parser.parse_response_line(line)
+      result.should be_nil
+    end
+
+    it 'should return nil when status code non-numeric' do
+      line = 'SIP/2.0 ABC OK'
+      result = Parser.parse_response_line(line)
+      result.should be_nil
+    end
+
+    it 'should handle version with lowercase sip' do
+      line = 'sip/2.0 200 OK'
+      result = Parser.parse_response_line(line)
+      # RFC 4475 Section 3.1 notes that SIP is case-insensitive for version
+      result.should be_nil
+    end
+
+    it 'should parse status code 1xx' do
+      line = 'SIP/2.0 100 Trying'
+      result = Parser.parse_response_line(line)
+      result.should_not be_nil
+      result['status'].should == '100'
+    end
+
+    it 'should parse status code 2xx' do
+      line = 'SIP/2.0 200 OK'
+      result = Parser.parse_response_line(line)
+      result.should_not be_nil
+      result['status'].should == '200'
+    end
+
+    it 'should parse status code 3xx' do
+      line = 'SIP/2.0 300 Multiple Choices'
+      result = Parser.parse_response_line(line)
+      result.should_not be_nil
+      result['status'].should == '300'
+    end
+
+    it 'should parse status code 4xx' do
+      line = 'SIP/2.0 400 Bad Request'
+      result = Parser.parse_response_line(line)
+      result.should_not be_nil
+      result['status'].should == '400'
+    end
+
+    it 'should parse status code 5xx' do
+      line = 'SIP/2.0 500 Server Internal Error'
+      result = Parser.parse_response_line(line)
+      result.should_not be_nil
+      result['status'].should == '500'
+    end
+
+    it 'should parse status code 6xx' do
+      line = 'SIP/2.0 600 Busy Everywhere'
+      result = Parser.parse_response_line(line)
+      result.should_not be_nil
+      result['status'].should == '600'
+    end
+
+    it 'should return nil for status code outside valid range in strict mode' do
+      line = 'SIP/2.0 999 Invalid'
+      result = Parser.parse_response_line(line, strict: true)
+      result.should be_nil
+    end
+
+    it 'should accept status code outside range in lenient mode' do
+      line = 'SIP/2.0 999 Invalid'
+      result = Parser.parse_response_line(line, strict: false)
+      result.should_not be_nil
+      result['status'].should == '999'
+    end
+
+    it 'should accept status code less than 100 in lenient mode' do
+      line = 'SIP/2.0 099 Custom'
+      result = Parser.parse_response_line(line, strict: false)
+      result.should_not be_nil
+      result['status'].should == '099'
+    end
+
+    it 'should return nil for status code less than 100 in strict mode' do
+      line = 'SIP/2.0 099 Custom'
+      result = Parser.parse_response_line(line, strict: true)
+      result.should be_nil
+    end
+
+    it 'should handle empty reason phrase' do
+      line = 'SIP/2.0 200'
+      result = Parser.parse_response_line(line)
+      result.should_not be_nil
+      result['status'].should == '200'
+    end
+
+    it 'should handle reason phrase with spaces and punctuation' do
+      line = 'SIP/2.0 200 Session Progress (with details)'
+      result = Parser.parse_response_line(line)
+      result.should_not be_nil
+      result['reason'].should match(/Session Progress/)
+    end
+
+    it 'should return nil for completely empty line' do
+      line = ''
+      result = Parser.parse_response_line(line)
+      result.should be_nil
+    end
+
+    it 'should return nil for nil input' do
+      result = Parser.parse_response_line(nil)
+      result.should be_nil
+    end
+
+    it 'should return nil when only whitespace' do
+      line = '     '
+      result = Parser.parse_response_line(line)
+      result.should be_nil
+    end
+
+    it 'should handle extra spaces between version and status' do
+      line = 'SIP/2.0    200 OK'
+      result = Parser.parse_response_line(line)
+      result.should_not be_nil
+      result['status'].should == '200'
+    end
+
+    it 'should handle status code with leading zeros' do
+      line = 'SIP/2.0 0200 OK'
+      result = Parser.parse_response_line(line)
+      result.should_not be_nil
+      result['status'].should == '0200'
+    end
+
+    it 'should parse version correctly from response' do
+      line = 'SIP/3.0 200 OK'
+      result = Parser.parse_response_line(line)
+      result.should_not be_nil
+      result['version'].should == '3.0'
+    end
+
+    it 'should return nil when version has invalid format' do
+      line = 'SIP/2.0.0 200 OK'
+      result = Parser.parse_response_line(line)
+      result.should be_nil
+    end
+  end
 end

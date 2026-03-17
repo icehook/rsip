@@ -2,6 +2,12 @@ module RSIP
   module Message
     extend self
 
+    # RFC 3261 Section 7: Only SIP/2.0 is defined.
+    REQUIRED_SIP_VERSION = "2.0".freeze
+
+    # RFC 3261 Sections 8.1.1 and 20: mandatory headers for all SIP messages.
+    REQUIRED_MESSAGE_HEADERS = %w[via to from call-id cseq].freeze
+
     def parse(data, options = {})
       options = (options || {}).with_indifferent_access
       raise SIPError.new('Bad Message Type') if data.nil? || data.empty?
@@ -40,6 +46,7 @@ module RSIP
       # §4: Instantiate appropriate message type
       message = _instantiate_message(data, heading, headers)
       _validate_strict_message!(message, options)
+      _validate_grammar!(message, options)
       message
     end
 
@@ -98,6 +105,49 @@ module RSIP
 
       _validate_content_length!(message)
       _validate_cseq_for_request!(message)
+    end
+
+    # Validates RFC 3261 ABNF grammar rules when :validate_grammar => true is set.
+    # Lenient mode (:validate_grammar => true): violations are collected but parsing continues.
+    # Strict mode (:validate_grammar => true, :strict => true): raises RFCABNFError on first violation.
+    # RFC Ref: RFC 3261 Section 25 (ABNF Grammar)
+    def _validate_grammar!(message, options = {})
+      return unless options[:validate_grammar]
+
+      violations = _collect_grammar_violations(message)
+      return if violations.empty? || !options[:strict]
+
+      raise RFCABNFError.new(violations.first)
+    end
+
+    # Collects RFC 3261 grammar violations from a parsed message.
+    # Checks SIP version (RFC 3261 s.7), required headers (RFC 3261 s.8.1.1),
+    # and response status code range (RFC 3261 s.7.2).
+    def _collect_grammar_violations(message)
+      violations = []
+
+      version = message.heading["version"]
+      if version
+        stripped = version.strip
+        if stripped != REQUIRED_SIP_VERSION
+          violations << "SIP version must be 2.0, got #{stripped} (RFC 3261 s.7)"
+        end
+      end
+
+      if message.is_a?(SIPResponse)
+        code = message.status_code
+        if code.nil? || code < 100 || code > 699
+          violations << "Response status code #{code.inspect} is outside the valid range 100-699 (RFC 3261 s.7.2)"
+        end
+      end
+
+      REQUIRED_MESSAGE_HEADERS.each do |key|
+        if message.headers_by_key(key).empty?
+          violations << "Missing required header: #{key} (RFC 3261 s.8.1.1)"
+        end
+      end
+
+      violations
     end
 
     def _validate_content_length!(message)
