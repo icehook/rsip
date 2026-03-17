@@ -12,6 +12,9 @@ module RSIP
 
       # @param alternatives [Array<#match?, #to_regexp>] one or more matchable objects
       def initialize(*alternatives)
+        if alternatives.empty?
+          raise RSIP::SIPParserError, "Choice requires at least one alternative"
+        end
         @alternatives = alternatives
       end
 
