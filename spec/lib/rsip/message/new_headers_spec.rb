@@ -278,7 +278,7 @@ describe "New and fixed RFC 3261 header classes" do
   # ===== Integration: new headers accessible via headers_by_key =====
   describe 'Integration with SIPRequest headers_by_key' do
     it 'should find Supported header via standard key after parsing message' do
-      msg_text = "INVITE sip:user@example.com SIP/2.0\r\nSupported: timer, 100rel\r\n\r\n"
+      msg_text = INVITE.gsub("\r\n\r\n", "\r\nSupported: timer, 100rel\r\n\r\n")
       msg = Message.parse(msg_text)
       supported = msg.headers_by_key('supported')
       supported.should_not be_empty
@@ -286,7 +286,7 @@ describe "New and fixed RFC 3261 header classes" do
     end
 
     it 'should find Supported header via compact k: after parsing message' do
-      msg_text = "INVITE sip:user@example.com SIP/2.0\r\nk: timer\r\n\r\n"
+      msg_text = INVITE_WITH_COMPACT_HEADERS.gsub("\r\n\r\n", "\r\nk: timer\r\n\r\n")
       msg = Message.parse(msg_text)
       supported = msg.headers_by_key('supported')
       supported.should_not be_empty
@@ -294,7 +294,7 @@ describe "New and fixed RFC 3261 header classes" do
     end
 
     it 'should find Min-Expires header after parsing message' do
-      msg_text = "SIP/2.0 423 Interval Too Brief\r\nMin-Expires: 60\r\nTo: <sip:user@example.com>\r\nFrom: <sip:caller@example.com>\r\nCall-ID: abc@example.com\r\nCSeq: 1 REGISTER\r\n\r\n"
+      msg_text = "SIP/2.0 423 Interval Too Brief\r\nVia: SIP/2.0/UDP proxy.example.com;branch=z9hG4bK423\r\nMin-Expires: 60\r\nTo: <sip:user@example.com>\r\nFrom: <sip:caller@example.com>\r\nCall-ID: abc@example.com\r\nCSeq: 1 REGISTER\r\n\r\n"
       msg = Message.parse(msg_text)
       min_exp = msg.headers_by_key('min-expires')
       min_exp.should_not be_empty
@@ -302,7 +302,7 @@ describe "New and fixed RFC 3261 header classes" do
     end
 
     it 'should find Content-Encoding header via standard key' do
-      msg_text = "INVITE sip:user@example.com SIP/2.0\r\nContent-Encoding: gzip\r\nContent-Length: 0\r\n\r\n"
+      msg_text = INVITE.gsub("\r\n\r\n", "\r\nContent-Encoding: gzip\r\n\r\n")
       msg = Message.parse(msg_text)
       ce = msg.headers_by_key('content-encoding')
       ce.should_not be_empty
@@ -311,7 +311,7 @@ describe "New and fixed RFC 3261 header classes" do
 
     it 'should find Authorization header after parsing message' do
       auth_val = 'Digest username="alice", realm="example.com", nonce="abc", response="xyz"'
-      msg_text = "REGISTER sip:example.com SIP/2.0\r\nAuthorization: #{auth_val}\r\n\r\n"
+      msg_text = "REGISTER sip:example.com SIP/2.0\r\nVia: SIP/2.0/UDP client.example.com;branch=z9hG4bK-1\r\nMax-Forwards: 70\r\nTo: <sip:alice@example.com>\r\nFrom: <sip:alice@example.com>;tag=12345\r\nCall-ID: reg-1@example.com\r\nCSeq: 1 REGISTER\r\nContact: <sip:alice@client.example.com>\r\nAuthorization: #{auth_val}\r\nContent-Length: 0\r\n\r\n"
       msg = Message.parse(msg_text)
       auth = msg.headers_by_key('authorization')
       auth.should_not be_empty
@@ -319,7 +319,7 @@ describe "New and fixed RFC 3261 header classes" do
     end
 
     it 'should find WWW-Authenticate header after parsing response' do
-      msg_text = "SIP/2.0 401 Unauthorized\r\nWWW-Authenticate: Digest realm=\"example.com\", nonce=\"abc123\"\r\nTo: <sip:user@example.com>\r\nFrom: <sip:caller@example.com>\r\nCall-ID: abc@example.com\r\nCSeq: 1 REGISTER\r\n\r\n"
+      msg_text = "SIP/2.0 401 Unauthorized\r\nVia: SIP/2.0/UDP proxy.example.com;branch=z9hG4bK401\r\nWWW-Authenticate: Digest realm=\"example.com\", nonce=\"abc123\"\r\nTo: <sip:user@example.com>\r\nFrom: <sip:caller@example.com>\r\nCall-ID: abc@example.com\r\nCSeq: 1 REGISTER\r\n\r\n"
       msg = Message.parse(msg_text)
       www_auth = msg.headers_by_key('www-authenticate')
       www_auth.should_not be_empty
