@@ -123,12 +123,12 @@ module RSIP
       # --- RFC 3261 Section 25 / Section 7.1: Request-Line ---
       # Request-Line = Method SP Request-URI SP SIP-Version CRLF
       # Accepts optional trailing CRLF for line-by-line validation.
-      REQUEST_LINE_PATTERN = /\A[A-Za-z0-9\-\.!%\*_\+`'~]+\s[^\s]+\sSIP\/\d+\.\d+(?:\r\n)?\z/
+      REQUEST_LINE_PATTERN = /\A[A-Za-z0-9\-\.!%\*_\+`'~]+ [^\s]+ SIP\/\d+\.\d+(?:\r\n)?\z/
 
       # --- RFC 3261 Section 25 / Section 7.2: Status-Line ---
       # Status-Line = SIP-Version SP Status-Code SP Reason-Phrase CRLF
       # Accepts optional trailing CRLF and optional reason phrase.
-      STATUS_LINE_PATTERN = /\ASIP\/\d+\.\d+\s\d{3}(?:\s[^\r\n]*)?(?:\r\n)?\z/
+      STATUS_LINE_PATTERN = /\ASIP\/\d+\.\d+ \d{3}(?: [^\r\n]*)?(?:\r\n)?\z/
 
       # --- RFC 3261 Section 20: Compact Header Form Mapping ---
       # Maps single-character compact header names to their canonical standard names.
