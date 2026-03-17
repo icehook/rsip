@@ -4,6 +4,7 @@ module RSIP
       extend self
 
       LINE_MATCH_REGEXP = /^(\S*?)\s*:\s*([\s\S]*)$/
+      NUMERIC_HEADER_REGEXP = /^\d+$/.freeze
 
       def tokenize_comma_separated(value)
         value.to_s.split(/\s*,\s*/).reject { |token| token.nil? || token.empty? }
@@ -315,8 +316,20 @@ module RSIP
       end
 
       class MinExpiresHeader < GenericHeader
-        def self.parse_value(v, _options = {})
-          ParsedValue.new(v.to_i) if v
+        def self.parse_value(v, options = {})
+          return unless v
+
+          value_str = v.to_s.strip
+          return if value_str.empty?
+
+          unless value_str =~ NUMERIC_HEADER_REGEXP
+            if options && options[:strict]
+              raise RSIP::SIPParserError, "Invalid Min-Expires header value: #{v.inspect}"
+            end
+            return
+          end
+
+          ParsedValue.new(value_str.to_i)
         end
 
         def default_name
