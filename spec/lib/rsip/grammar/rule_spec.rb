@@ -3,87 +3,101 @@ require "spec_helper"
 describe RSIP::Grammar::Rule do
   let(:invite_token) { RSIP::Grammar::Token.new("INVITE") }
   let(:bye_token)    { RSIP::Grammar::Token.new("BYE") }
+  let(:alpha_token)  { RSIP::Grammar::Token.new(/[A-Za-z]+/) }
 
-  describe "rule wrapping a token" do
-    let(:rule) { RSIP::Grammar::Rule.new(:RequestMethod, invite_token) }
-
-    it "stores the name" do
-      rule.name.should == :RequestMethod
-    end
-
-    it "stores the definition" do
+  describe "initialization" do
+    it "stores the name and definition" do
+      rule = RSIP::Grammar::Rule.new("Method", invite_token)
+      rule.name.should == "Method"
       rule.definition.should == invite_token
     end
 
-    it "matches when the token matches" do
-      rule.match?("INVITE").should == true
+    it "raises ArgumentError when name is not a String" do
+      expect { RSIP::Grammar::Rule.new(:Method, invite_token) }.to raise_error(ArgumentError)
     end
 
-    it "does not match when the token does not match" do
-      rule.match?("BYE").should == false
-    end
-  end
-
-  describe "rule wrapping a choice" do
-    let(:choice) { RSIP::Grammar::Choice.new(invite_token, bye_token) }
-    let(:rule)   { RSIP::Grammar::Rule.new(:Method, choice) }
-
-    it "has a string name" do
-      RSIP::Grammar::Rule.new("Method", choice).name.should == "Method"
-    end
-
-    it "matches any alternative from the choice" do
-      rule.match?("INVITE").should == true
-      rule.match?("BYE").should == true
-    end
-
-    it "does not match an unlisted method" do
-      rule.match?("OPTIONS").should == false
+    it "raises ArgumentError when definition does not respond to consume" do
+      expect { RSIP::Grammar::Rule.new("Method", "not-a-grammar-element") }.to raise_error(ArgumentError)
     end
   end
 
-  describe "rule wrapping a sequence" do
-    let(:seq)  { RSIP::Grammar::Sequence.new(RSIP::Grammar::Token.new("SIP"), RSIP::Grammar::Token.new("/"), RSIP::Grammar::Token.new("2.0")) }
-    let(:rule) { RSIP::Grammar::Rule.new(:"SIP-Version", seq) }
+  describe "wrapping a Token" do
+    let(:rule) { RSIP::Grammar::Rule.new("Method", invite_token) }
 
-    it "matches the concatenated string" do
-      rule.match?("SIP/2.0").should == true
+    it "matches input that satisfies the wrapped token" do
+      rule.match?("INVITE sip:bob@biloxi.com SIP/2.0").should be true
     end
 
-    it "does not match a partial string" do
-      rule.match?("SIP/").should == false
+    it "does not match input that does not satisfy the wrapped token" do
+      rule.match?("BYE sip:bob@biloxi.com SIP/2.0").should be false
+    end
+
+    it "delegates consume to the definition" do
+      matched, remaining = rule.consume("INVITE sip:alice@atlanta.com")
+      matched.should == "INVITE"
+      remaining.should == " sip:alice@atlanta.com"
+    end
+
+    it "returns nil from consume when no match" do
+      rule.consume("OPTIONS sip:alice@atlanta.com").should be_nil
     end
   end
 
-  describe "rule wrapping another rule (composition)" do
-    let(:inner) { RSIP::Grammar::Rule.new(:TokenA, invite_token) }
-    let(:outer) { RSIP::Grammar::Rule.new(:TokenB, inner) }
+  describe "wrapping a Choice" do
+    let(:method_rule) do
+      RSIP::Grammar::Rule.new(
+        "Method",
+        RSIP::Grammar::Choice.new(invite_token, bye_token)
+      )
+    end
 
-    it "delegates matching to the inner rule" do
-      outer.match?("INVITE").should == true
-      outer.match?("BYE").should == false
+    it "matches INVITE" do
+      method_rule.match?("INVITE").should be true
+    end
+
+    it "matches BYE" do
+      method_rule.match?("BYE").should be true
+    end
+
+    it "does not match OPTIONS" do
+      method_rule.match?("OPTIONS").should be false
     end
   end
 
-  describe "#to_regexp" do
-    let(:rule) { RSIP::Grammar::Rule.new(:Method, invite_token) }
-
-    it "returns a Regexp" do
-      rule.to_regexp.should be_an_instance_of Regexp
+  describe "wrapping a Sequence" do
+    let(:sip_version) do
+      RSIP::Grammar::Rule.new(
+        "SIP-Version",
+        RSIP::Grammar::Sequence.new(
+          RSIP::Grammar::Token.new("SIP/"),
+          RSIP::Grammar::Token.new(/[0-9]+/),
+          RSIP::Grammar::Token.new("."),
+          RSIP::Grammar::Token.new(/[0-9]+/)
+        )
+      )
     end
 
-    it "returns the same regexp as the definition" do
-      rule.to_regexp.source.should == invite_token.to_regexp.source
+    it "matches a valid SIP version string" do
+      sip_version.match?("SIP/2.0").should be true
     end
 
-    it "can be embedded in a Choice" do
-      method_rule = RSIP::Grammar::Rule.new(:Method, RSIP::Grammar::Choice.new(invite_token, bye_token))
-      outer = RSIP::Grammar::Choice.new(method_rule, RSIP::Grammar::Token.new("ACK"))
+    it "does not match an incomplete version string" do
+      sip_version.match?("SIP/2").should be false
+    end
 
-      outer.match?("INVITE").should == true
-      outer.match?("BYE").should    == true
-      outer.match?("ACK").should    == true
-      outer.match?("FOO").should    == false
+    it "returns the full matched version from consume" do
+      matched, remaining = sip_version.consume("SIP/2.0 200 OK")
+      matched.should == "SIP/2.0"
+      remaining.should == " 200 OK"
+    end
+  end
+
+  describe "named rule nesting" do
+    it "can wrap another Rule" do
+      inner = RSIP::Grammar::Rule.new("Alpha", alpha_token)
+      outer = RSIP::Grammar::Rule.new("Token", inner)
+      outer.match?("REGISTER").should be true
+      outer.name.should == "Token"
     end
   end
 end

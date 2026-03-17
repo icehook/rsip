@@ -1,40 +1,40 @@
 module RSIP
   module Grammar
-    # Alternation combinator (the "|" operator in ABNF, RFC 2234 Section 3.2).
+    # Represents an ABNF alternation combinator (the "/" operator).
+    # Tries each alternative in order and returns the result for the first
+    # one that matches, analogous to ordered choice in PEG grammars.
+    # Supports arbitrary nesting of Token, Rule, Sequence, and other Choice elements.
     #
-    # A Choice matches an input string when *any* one of its alternatives matches.
-    # Alternatives may be Token, Rule, Sequence, or nested Choice objects.
-    #
-    # Example (RFC 3261 Section 25 Method):
-    #   Choice.new(Token.new("INVITE"), Token.new("BYE"), Token.new("ACK"))
+    # RFC 2234 s.3.2: "Rule1 / Rule2" -- alternatives are tested left to right.
     class Choice
       attr_reader :alternatives
 
-      # @param alternatives [Array<#match?, #to_regexp>] one or more matchable objects
       def initialize(*alternatives)
-        if alternatives.empty?
-          raise RSIP::SIPParserError, "Choice requires at least one alternative"
+        raise ArgumentError, "Choice requires at least one alternative" if alternatives.empty?
+
+        alternatives.each do |alt|
+          unless alt.respond_to?(:consume)
+            raise ArgumentError, "Each alternative must respond to consume"
+          end
         end
+
         @alternatives = alternatives
       end
 
-      # Returns true when any alternative fully matches +input+.
-      def match?(input)
-        @alternatives.any? { |a| a.match?(input) }
-      end
-
-      # Returns a non-capturing alternation Regexp built from all alternatives.
-      def to_regexp
-        regexps = @alternatives.map { |a| a.to_regexp }
-        base_options = regexps.first ? regexps.first.options : 0
-
-        regexps.each do |regexp|
-          next if regexp.options == base_options
-          raise RSIP::SIPParserError, "Inconsistent regexp options in Choice alternatives"
+      # Returns [matched_string, remaining_string] for the first matching
+      # alternative, or nil when no alternative matches.
+      def consume(input)
+        @alternatives.each do |alt|
+          result = alt.consume(input)
+          return result if result
         end
 
-        combined = regexps.map(&:source).join("|")
-        Regexp.new("(?:#{combined})", base_options)
+        nil
+      end
+
+      # Returns true when at least one alternative matches +input+.
+      def match?(input)
+        !consume(input).nil?
       end
     end
   end

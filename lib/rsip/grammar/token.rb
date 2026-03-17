@@ -1,46 +1,45 @@
 module RSIP
   module Grammar
-    # Represents a single ABNF token: a literal string or a character-class regexp.
+    # Represents a single ABNF terminal token.
+    # Supports literal string matching and character-class (Regexp) matching.
+    # Used as the atomic building block for Rule, Choice, and Sequence.
     #
-    # Examples (RFC 3261 Section 25):
-    #   Token.new("INVITE")             # anonymous literal token
-    #   Token.new(:WSP, /[ \t]/)        # named character-class token
-    #   Token.new(:CRLF, "\r\n")        # named literal token
+    # RFC 3261 Section 25 / RFC 2234 terminal value references.
     class Token
-      attr_reader :name, :pattern
+      attr_reader :value
 
-      # @param name_or_pattern [Symbol, String, Regexp]
-      #   When called with one argument: the literal string or Regexp that defines
-      #   the token (the token has no name).
-      #   When called with two arguments: the symbolic name followed by the pattern.
-      # @param pattern [String, Regexp, nil]
-      def initialize(name_or_pattern, pattern = nil)
-        if pattern.nil?
-          @name = nil
-          @pattern = name_or_pattern
-        else
-          @name = name_or_pattern
-          @pattern = pattern
+      def initialize(value)
+        unless value.is_a?(String) || value.is_a?(Regexp)
+          raise ArgumentError, "Token value must be a String or Regexp"
         end
+
+        @value = value
       end
 
-      # Returns true when +input+ is fully matched by this token's pattern.
-      def match?(input)
-        anchored = Regexp.new("\\A(?:#{to_regexp.source})\\z", to_regexp.options)
-        !!(input.to_s =~ anchored)
-      end
+      # Attempts to consume a prefix of +input+ that matches this token.
+      # Returns [matched_string, remaining_string] on success, or nil on failure.
+      # RFC 2234 s.2.3: terminal values are case-sensitive unless noted otherwise.
+      def consume(input)
+        return nil if input.nil?
 
-      # Returns a Regexp derived from the token's pattern, suitable for embedding
-      # inside larger composite patterns (Choice, Sequence).
-      def to_regexp
-        case @pattern
-        when Regexp
-          @pattern
+        str = input.to_s
+
+        case @value
         when String
-          /#{Regexp.escape(@pattern)}/
-        else
-          raise RSIP::SIPParserError, "Token pattern must be a String or Regexp, got #{@pattern.class}"
+          return nil unless str.start_with?(@value)
+
+          [@value, str[@value.length..]]
+        when Regexp
+          m = @value.match(str)
+          return nil unless m && m.begin(0) == 0
+
+          [m[0], str[m[0].length..]]
         end
+      end
+
+      # Returns true when +input+ starts with a match for this token.
+      def match?(input)
+        !consume(input).nil?
       end
     end
   end
