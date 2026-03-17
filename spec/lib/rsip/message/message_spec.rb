@@ -88,4 +88,67 @@ describe RSIP::Message do
 
     lambda { Message.parse(msg, :strict => true) }.should raise_error(SIPError)
   end
+
+  it "RFCABNFError is a subclass of SIPParserError" do
+    RFCABNFError.ancestors.should include(SIPParserError)
+  end
+
+  it "grammar validation: parses a valid INVITE with :validate_grammar => true without raising" do
+    lambda { Message.parse(INVITE, :validate_grammar => true) }.should_not raise_error
+    Message.parse(INVITE, :validate_grammar => true).should be_an_instance_of SIPRequest
+  end
+
+  it "grammar validation: does not raise in lenient mode even when SIP version is non-standard" do
+    msg = "INVITE sip:user@example.com SIP/3.0\r\n" \
+          "Via: SIP/2.0/UDP 192.168.1.1\r\n" \
+          "To: <sip:user@example.com>\r\n" \
+          "From: <sip:caller@192.168.1.1>\r\n" \
+          "Call-ID: test@example.com\r\n" \
+          "CSeq: 1 INVITE\r\n\r\n"
+
+    lambda { Message.parse(msg, :validate_grammar => true) }.should_not raise_error
+  end
+
+  it "grammar validation: does not raise in lenient mode when required header is missing" do
+    msg = "INVITE sip:user@example.com SIP/2.0\r\n" \
+          "Via: SIP/2.0/UDP 192.168.1.1\r\n" \
+          "To: <sip:user@example.com>\r\n" \
+          "From: <sip:caller@192.168.1.1>\r\n" \
+          "Call-ID: test@example.com\r\n\r\n"
+
+    lambda { Message.parse(msg, :validate_grammar => true) }.should_not raise_error
+  end
+
+  it "grammar validation: raises RFCABNFError in strict mode when SIP version is not 2.0" do
+    msg = "INVITE sip:user@example.com SIP/3.0\r\n" \
+          "Via: SIP/2.0/UDP 192.168.1.1\r\n" \
+          "To: <sip:user@example.com>\r\n" \
+          "From: <sip:caller@192.168.1.1>\r\n" \
+          "Call-ID: test@example.com\r\n" \
+          "CSeq: 1 INVITE\r\n\r\n"
+
+    lambda { Message.parse(msg, :validate_grammar => true, :strict => true) }.should raise_error(RFCABNFError)
+  end
+
+  it "grammar validation: raises RFCABNFError in strict mode when a required header is missing" do
+    msg = "INVITE sip:user@example.com SIP/2.0\r\n" \
+          "Via: SIP/2.0/UDP 192.168.1.1\r\n" \
+          "To: <sip:user@example.com>\r\n" \
+          "From: <sip:caller@192.168.1.1>\r\n" \
+          "Call-ID: test@example.com\r\n\r\n"
+
+    lambda { Message.parse(msg, :validate_grammar => true, :strict => true) }.should raise_error(RFCABNFError)
+  end
+
+  it "grammar validation: parses INVITE with all required headers in strict grammar mode without raising" do
+    lambda { Message.parse(INVITE, :validate_grammar => true, :strict => true) }.should_not raise_error
+    Message.parse(INVITE, :validate_grammar => true, :strict => true).should be_an_instance_of SIPRequest
+  end
+
+  it "grammar validation: is skipped by default (no :validate_grammar option)" do
+    msg = "INVITE sip:user@example.com SIP/2.0\r\n" \
+          "Via: SIP/2.0/UDP 192.168.1.1\r\n\r\n"
+
+    lambda { Message.parse(msg) }.should_not raise_error
+  end
 end
