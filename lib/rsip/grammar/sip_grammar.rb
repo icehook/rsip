@@ -165,7 +165,7 @@ module RSIP
     define_rule(
       :method_strict,
       SIPGrammar::STRICT_METHOD_PATTERN,
-      "Method = SIP standard methods (strict; matches STANDARD_METHODS)"
+      "Method = one of INVITE, ACK, BYE, CANCEL, OPTIONS, REGISTER, REFER, SUBSCRIBE, NOTIFY, INFO, PRACK, UPDATE (strict; matches STANDARD_METHODS)"
     )
 
     # RFC 3261 s.8 / s.25: Method (lenient - any token, allows extension-method)
