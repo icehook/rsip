@@ -43,7 +43,7 @@ module RSIP
       SIP_VERSION_PATTERN = /\ASIP\/(\d+)\.(\d+)\z/
 
       # The canonical SIP version used in all SIP/2.0 messages.
-      CANONICAL_SIP_VERSION = "SIP/2.0"
+      CANONICAL_SIP_VERSION = "SIP/2.0".freeze
 
       # --- RFC 3261 Section 8 / Section 25: SIP Methods ---
       # Strict method list, aligned with RSIP::Message::Parser::STRICT_REQUEST_METHODS.
