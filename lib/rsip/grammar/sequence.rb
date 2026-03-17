@@ -21,14 +21,18 @@ module RSIP
 
       # Returns true when +input+ exactly matches the concatenation of all elements.
       def match?(input)
-        !!(input.to_s =~ /\A(?:#{to_regexp.source})\z/)
+        base_regexp = to_regexp
+        anchored = Regexp.new("\\A(?:#{base_regexp.source})\\z", base_regexp.options)
+        !!(input.to_s =~ anchored)
       end
 
       # Returns a non-capturing Regexp that is the concatenation of each element's
       # pattern, suitable for embedding inside larger composite patterns.
       def to_regexp
-        combined = @elements.map { |e| e.to_regexp.source }.join
-        /(?:#{combined})/
+        regexps = @elements.map { |e| e.to_regexp }
+        combined_source = regexps.map(&:source).join
+        combined_options = regexps.inject(0) { |opts, r| opts | r.options }
+        Regexp.new("(?:#{combined_source})", combined_options)
       end
     end
   end
