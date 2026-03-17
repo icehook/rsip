@@ -443,10 +443,12 @@ describe 'Parser Module Tests' do
       result['version'].should be_a String
     end
 
-    it 'should parse method with non-alphanumeric characters (allowed)' do
-      line = 'INVITE sip:user@example.com SIP/2.0'
+    it "should parse method with non-alphanumeric characters (allowed)" do
+      line = "INVITE-TEST_123+foo sip:user@example.com SIP/2.0"
       result = Parser.parse_request_line(line)
       result.should_not be_nil
+      result.should include("method")
+      result["method"].should == "INVITE-TEST_123+foo"
     end
 
     it 'should return nil when only whitespace' do
