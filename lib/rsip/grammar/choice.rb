@@ -25,8 +25,16 @@ module RSIP
 
       # Returns a non-capturing alternation Regexp built from all alternatives.
       def to_regexp
-        combined = @alternatives.map { |a| a.to_regexp.source }.join("|")
-        /(?:#{combined})/
+        regexps = @alternatives.map { |a| a.to_regexp }
+        base_options = regexps.first ? regexps.first.options : 0
+
+        regexps.each do |regexp|
+          next if regexp.options == base_options
+          raise RSIP::SIPParserError, "Inconsistent regexp options in Choice alternatives"
+        end
+
+        combined = regexps.map(&:source).join("|")
+        Regexp.new("(?:#{combined})", base_options)
       end
     end
   end
