@@ -1,76 +1,57 @@
-# Copilot Instructions for rsip
+# RSIP Project Guidelines
 
-## Project Overview
+## Code Style
 
-`rsip` is a Ruby gem that provides a basic SIP (Session Initiation Protocol) message parser and builder. It is not intended to be fully RFC-compliant but offers a simple, practical interface for parsing and constructing SIP requests and responses.
+- Use Ruby for implementation changes in this repository.
+- Keep existing legacy style in touched files: 2-space indentation and conservative formatting.
+- Preserve established hash style in context (many files use hash rockets like `:key => value`).
+- Keep changes minimal and behavior-focused; avoid style-only rewrites.
+- Never use em dashes or non-standard punctuation in code, code comments, or documentation.
+- Never use emojis in code, code comments, or documentation.
+- Never use things like ✅ or ❌ in code, code comments, or instructions, or documentation.
+- Use double quotes for strings where existing code does, change when come accross them, but do not change style in untouched files.
 
-## Tech Stack
+## Build And Test
 
-- **Language**: Ruby
-- **Gem version**: defined in `lib/rsip/version.rb`
-- **Testing**: RSpec (~> 2.13.0), located in `spec/`
-- **Key runtime dependencies**:
-  - `activesupport` (~> 4.0.0) — used for `with_indifferent_access`, `blank?`, and other core extensions
-  - `hashie` (>= 2.1.1)
-  - `multi_json` (>= 1.1)
-  - `i18n` (~> 0.6.1)
-  - `pry` (>= 0.9.12.0)
+- Install dependencies: `bundle install`
+- Run all tests: `bundle exec rspec`
+- Run one spec file: `bundle exec rspec spec/lib/rsip/message/sip_request_spec.rb`
+- Run one example: `bundle exec rspec spec/lib/rsip/message/sip_request_spec.rb:42`
+- Run benchmarks: `ruby perf/bm.rb`
+- Build gem: `gem build rsip.gemspec`
 
-## Repository Structure
+## Architecture
 
-```
-lib/
-  rsip.rb                          # Main entry point
-  rsip/
-    version.rb                     # Gem version constant
-    exceptions.rb                  # Custom exception classes
-    tree.rb                        # Response code lookup
-    message.rb                     # Message.parse entry point
-    message/
-      parser.rb                    # Parses request/response start lines
-      sip_request.rb               # SIPRequest model
-      sip_response.rb              # SIPResponse model
-      sip_uri.rb                   # SIP URI handling
-      headers/
-        header.rb                  # Header base class and parser
-        generic_header.rb          # Generic (unrecognized) header
-        parsed_value.rb            # Typed header value parsing
-spec/
-  spec_helper.rb                   # RSpec configuration and shared fixtures
-  support/                         # Shared test fixtures and helpers
-  lib/
-    rsip/                          # Unit specs mirroring lib/ layout
-```
+- Entry point: `RSIP::Message.parse` in `lib/rsip/message.rb`.
+- Parsing flow: raw SIP string -> `SIPRequest` or `SIPResponse`.
+- URI parsing and telecom extraction live in `lib/rsip/message/parser.rb` and `lib/rsip/message/sip_uri.rb`.
+- Header parsing and compact-header support live in `lib/rsip/message/headers/header.rb`.
+- Request telecom helpers (`dialcode`, `ani`, `rn`, `npdi`) live in `lib/rsip/message/sip_request.rb`.
 
-## Coding Conventions
+## Conventions That Matter
 
-- Use **double quotes** for Ruby strings.
-- Use **two spaces** for indentation (no tabs).
-- Namespace all code under the `RSIP` module.
-- SIP header keys are treated case-insensitively using `with_indifferent_access` from ActiveSupport.
-- Follow the existing module/class structure when adding new header types or features.
-- Keep parsing logic in `lib/rsip/message/parser.rb` and model behaviour on `SIPRequest` / `SIPResponse`.
+- Preserve SIP CRLF semantics (`"\r\n"`) in parsing and serialization logic.
+- Keep support for both standard and compact SIP headers (for example `Via` and `v`).
+- Preserve lazy header parsing behavior (parse on access via `parsed_value`).
+- Preserve indifferent hash access patterns (`with_indifferent_access`) across parser/request/response code.
+- Keep URI regeneration behavior immutable (`regenerate` returns a new object).
+- Maintain tolerance for malformed/non-UTF-8 URI input in parser paths.
 
-## Running Tests
+## Testing Conventions
 
-```bash
-bundle install
-bundle exec rspec
-```
+- Always add or update RSpec coverage for parser/message behavior changes.
+- Reuse realistic fixtures in `spec/support/blueprints.rb` (`INVITE`, `INVITE_WITH_COMPACT_HEADERS`, `REDIRECT`).
+- Keep spec style consistent with the existing suite and `spec/spec_helper.rb` configuration.
+- Prioritize edge cases: compact headers, repeated headers, URI params, invalid encoding, request/response detection.
 
-Test files live in `spec/lib/rsip/` and mirror the structure of `lib/rsip/`. Use RSpec's `describe` / `it` blocks consistent with the existing specs. Shared fixture strings (e.g. `REDIRECT`, `INVITE_WITH_COMPACT_HEADERS`) are defined in `spec/support/`.
+## Key References
 
-## Building and Installing
-
-```bash
-gem build rsip.gemspec
-gem install rsip-<version>.gem
-```
-
-## Key Concepts
-
-- **`RSIP::Message.parse(data)`** — top-level entry point; returns a `SIPRequest` or `SIPResponse`.
-- **`SIPResponse.build(version, status, headers)`** — builds a serialized SIP response from parts.
-- **`Header.parse_line(line, opts)`** — parses a single SIP header line into a `Header` object.
-- Headers support both full names (e.g. `"Content-Type"`) and compact forms (e.g. `"c"`).
-- Call `init_headers_map` on a parsed message before using `headers_by_key`.
+- `CLAUDE.md`
+- `.github/instructions/rsip-ruby-conventions.instructions.md`
+- `lib/rsip/message.rb`
+- `lib/rsip/message/parser.rb`
+- `lib/rsip/message/sip_request.rb`
+- `lib/rsip/message/sip_response.rb`
+- `lib/rsip/message/sip_uri.rb`
+- `lib/rsip/message/headers/header.rb`
+- `spec/support/blueprints.rb`

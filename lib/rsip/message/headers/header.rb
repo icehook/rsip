@@ -3,95 +3,112 @@ module RSIP
     module Header
       extend self
 
-      LINE_MATCH_REGEXP = /^([\S]*?)\s*:\s*([\s\S]*)$/
+      LINE_MATCH_REGEXP = /^(\S*?)\s*:\s*([\s\S]*)$/
+
+      def tokenize_comma_separated(value)
+        value.to_s.split(/\s*,\s*/).reject { |token| token.nil? || token.empty? }
+      end
 
       class ToHeader < GenericHeader
-        def self.parse_value(v, options = {})
+        def self.parse_value(v, _options = {})
           ParsedValue.new Parser.parse_address_of_record(v)
         end
+
         def default_name
           'To'
         end
+
         def compact_name
           't'
         end
       end
 
       class FromHeader < GenericHeader
-        def self.parse_value(v, options = {})
+        def self.parse_value(v, _options = {})
           ParsedValue.new Parser.parse_address_of_record(v)
         end
+
         def default_name
           'From'
         end
+
         def compact_name
           'f'
         end
       end
 
       class ContactHeader < GenericHeader
-        def self.parse_value(v, options = {})
+        def self.parse_value(v, _options = {})
           ParsedValue.new(v.split(/\s*,\s*/).collect { |d| Parser.parse_address_of_record(d) }) if v
         end
+
         def default_name
           'Contact'
         end
+
         def compact_name
           'm'
         end
       end
 
       class RouteHeader < GenericHeader
-        def self.parse_value(v, options = {})
+        def self.parse_value(v, _options = {})
           ParsedValue.new(v.split(/\s*,\s*/).collect { |d| Parser.parse_address_of_record(d) }) if v
         end
+
         def default_name
           'Route'
         end
       end
 
       class RecordRouteHeader < GenericHeader
-        def self.parse_value(v, options = {})
+        def self.parse_value(v, _options = {})
           ParsedValue.new(v.split(/\s*,\s*/).collect { |d| Parser.parse_address_of_record(d) }) if v
         end
+
         def default_name
           'Record-Route'
         end
       end
 
       class CSeqHeader < GenericHeader
-        def self.parse_value(v, options = {})
-          m = v.match /(\d+)\s*([\S]+)/ if v
+        def self.parse_value(v, _options = {})
+          m = v.match(/(\d+)\s*(\S+)/) if v
 
-          if m
-            ParsedValue.new({ 'seq' => (m[1].to_i if m[1]), 'method' => m[2] })
-          end
+          return unless m
+
+          ParsedValue.new({ 'seq' => (m[1].to_i if m[1]), 'method' => m[2] })
         end
+
         def default_name
           'CSeq'
         end
       end
 
       class ReferToHeader < GenericHeader
-        def self.parse_value(v, options = {})
+        def self.parse_value(v, _options = {})
           ParsedValue.new Parser.parse_address_of_record(v)
         end
+
         def default_name
           'Refer-To'
         end
       end
 
       class ViaHeader < GenericHeader
-        def self.parse_value(v, options = {})
-          m = v.match /SIP\s*\/\s*(\d+\.\d+)\s*\/\s*([\S]+)\s+([^\s;:]+)(?:\s*:\s*(\d+))?/ if v
+        def self.parse_value(v, _options = {})
+          m = v.match(%r{SIP\s*/\s*(\d+\.\d+)\s*/\s*(\S+)\s+([^\s;:]+)(?:\s*:\s*(\d+))?}) if v
 
-          if m
-            ParsedValue.new({'version' => m[1], 'protocol' => m[2], 'host' => m[3], 'port' => (m[4].to_i unless m[4].nil? || m[4].empty?)})
-          end
+          return unless m
+
+          ParsedValue.new({ 'version' => m[1], 'protocol' => m[2], 'host' => m[3],
+                            'port' => (m[4].to_i unless m[4].nil? || m[4].empty?) })
         end
+
         def default_name
           'Via'
         end
+
         def compact_name
           'v'
         end
@@ -104,27 +121,30 @@ module RSIP
       end
 
       class PAssertedIdentityHeader < GenericHeader
-        def self.parse_value(v, options = {})
+        def self.parse_value(v, _options = {})
           ParsedValue.new Parser.parse_address_of_record(v)
         end
+
         def default_name
           'P-Asserted-Identity'
         end
       end
 
       class PChargeInfoHeader < GenericHeader
-        def self.parse_value(v, options = {})
+        def self.parse_value(v, _options = {})
           ParsedValue.new Parser.parse_address_of_record(v)
         end
+
         def default_name
           'P-Charge-Info'
         end
       end
 
       class PPreferredIdentityHeader < GenericHeader
-        def self.parse_value(v, options = {})
+        def self.parse_value(v, _options = {})
           ParsedValue.new Parser.parse_address_of_record(v)
         end
+
         def default_name
           'P-Preferred-Identity'
         end
@@ -140,6 +160,7 @@ module RSIP
         def default_name
           'Content-Type'
         end
+
         def compact_name
           'c'
         end
@@ -149,17 +170,137 @@ module RSIP
         def default_name
           'Content-Length'
         end
+
         def compact_name
           'l'
         end
       end
 
       class SupportedHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(Header.tokenize_comma_separated(v)) if v
+        end
+
         def default_name
           'Supported'
         end
+
         def compact_name
           'k'
+        end
+      end
+
+      class AllowHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(Header.tokenize_comma_separated(v)) if v
+        end
+
+        def default_name
+          'Allow'
+        end
+      end
+
+      class AcceptHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(Header.tokenize_comma_separated(v)) if v
+        end
+
+        def default_name
+          'Accept'
+        end
+      end
+
+      class AcceptEncodingHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(Header.tokenize_comma_separated(v)) if v
+        end
+
+        def default_name
+          'Accept-Encoding'
+        end
+      end
+
+      class AcceptLanguageHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(Header.tokenize_comma_separated(v)) if v
+        end
+
+        def default_name
+          'Accept-Language'
+        end
+      end
+
+      class ExpiresHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(v.to_i) if v
+        end
+
+        def default_name
+          'Expires'
+        end
+      end
+
+      class DateHeader < GenericHeader
+        def default_name
+          'Date'
+        end
+      end
+
+      class RequireHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(Header.tokenize_comma_separated(v)) if v
+        end
+
+        def default_name
+          'Require'
+        end
+      end
+
+      class ProxyRequireHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(Header.tokenize_comma_separated(v)) if v
+        end
+
+        def default_name
+          'Proxy-Require'
+        end
+      end
+
+      class UnsupportedHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(Header.tokenize_comma_separated(v)) if v
+        end
+
+        def default_name
+          'Unsupported'
+        end
+      end
+
+      class UserAgentHeader < GenericHeader
+        def default_name
+          'User-Agent'
+        end
+      end
+
+      class ServerHeader < GenericHeader
+        def default_name
+          'Server'
+        end
+      end
+
+      class WarningHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          m = v.to_s.match(/^(\d{3})\s+(\S+)\s+"([^"]+)"\s*$/)
+
+          if m
+            ParsedValue.new({ 'code' => m[1].to_i, 'agent' => m[2], 'text' => m[3] })
+          elsif v
+            ParsedValue.new(v)
+          end
+        end
+
+        def default_name
+          'Warning'
         end
       end
 
@@ -167,6 +308,7 @@ module RSIP
         def default_name
           'Subject'
         end
+
         def compact_name
           's'
         end
@@ -187,7 +329,19 @@ module RSIP
         'p-preferred-identity' => PPreferredIdentityHeader,
         'max-forwards' => MaxForwardsHeader,
         'content-length' => ContentLengthHeader,
-        'content-type' => ContentTypeHeader
+        'content-type' => ContentTypeHeader,
+        'allow' => AllowHeader,
+        'accept' => AcceptHeader,
+        'accept-encoding' => AcceptEncodingHeader,
+        'accept-language' => AcceptLanguageHeader,
+        'expires' => ExpiresHeader,
+        'date' => DateHeader,
+        'require' => RequireHeader,
+        'proxy-require' => ProxyRequireHeader,
+        'unsupported' => UnsupportedHeader,
+        'user-agent' => UserAgentHeader,
+        'server' => ServerHeader,
+        'warning' => WarningHeader
       }.with_indifferent_access
 
       COMPACT_FORMAT = {
@@ -210,20 +364,20 @@ module RSIP
 
         return if !m || m[1].blank?
 
-        key, value = m[1], m[2]
+        key = m[1]
+        value = m[2]
         klass = STANDARD_FORMAT[key.downcase] || COMPACT_FORMAT[key.downcase]
 
         if klass
-          klass.send :new, key, value, nil, :line_number => line_number
+          klass.send :new, key, value, nil, line_number: line_number
         else
-          GenericHeader.new key, value, nil, :line_number => line_number
+          GenericHeader.new key, value, nil, line_number: line_number
         end
       end
 
       def order_by_line_number(headers)
-        headers.sort! { |x,y| x.line_number <=> y.line_number }
+        headers.sort! { |x, y| x.line_number <=> y.line_number }
       end
-
     end
   end
 end

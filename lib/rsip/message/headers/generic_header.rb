@@ -2,7 +2,6 @@ module RSIP
   module Message
     module Header
       class GenericHeader
-
         DEFAULT_NAME = 'Generic-Header'
 
         attr_accessor :key, :value, :line_number, :parsed, :format
@@ -16,13 +15,13 @@ module RSIP
           @line_number = options[:line_number]
           @parsed = options[:parsed] || false
 
-          if options[:format] == 'standard' || (@key && STANDARD_FORMAT.keys.include?(@key.downcase))
-            @format = 'standard'
-          elsif options[:format] == 'compact' || (@key && COMPACT_FORMAT.keys.include?(@key.downcase))
-            @format = 'compact'
-          else
-            @format = 'standard'
-          end
+          @format = if options[:format] == 'standard' || (@key && STANDARD_FORMAT.keys.include?(@key.downcase))
+                      'standard'
+                    elsif options[:format] == 'compact' || (@key && COMPACT_FORMAT.keys.include?(@key.downcase))
+                      'compact'
+                    else
+                      'standard'
+                    end
         end
 
         def default_name
@@ -38,7 +37,7 @@ module RSIP
         end
 
         def parsed_value
-          unless self.parsed?
+          unless parsed?
             @parsed_value = self.class.parse_value @value
             @parsed = true
           end
@@ -51,21 +50,14 @@ module RSIP
         end
 
         class << self
+          def build_from_full(full, options = {}); end
 
-          def build_from_full(full, options = {})
+          def build_from_parts(parts, options = {}); end
 
-          end
-
-          def build_from_parts(parts, options = {})
-
-          end
-
-          def parse_value(v, options = {})
+          def parse_value(v, _options = {})
             ParsedValue.new v if v
           end
-
         end
-
       end
     end
   end

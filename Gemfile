@@ -3,10 +3,14 @@ source 'https://rubygems.org'
 # Specify your gem's dependencies in ..gemspec
 gemspec
 
+group :development do
+  gem 'ruby-lsp', require: false
+end
+
 platforms :jruby do
   gem 'json-jruby', '~> 1.5.0'
 end
 
 platforms :ruby do
-  gem 'yajl-ruby', '~> 1.2.0'
+  gem 'yajl-ruby', '>= 1.2.0'
 end

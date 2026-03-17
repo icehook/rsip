@@ -1,10 +1,19 @@
 # Overview
 
+## 0.2.9
+
+### Changes
+
+* improved Ruby 3.4 compatibility by replacing deprecated URI APIs (`URI.unescape`, `URI.encode`) with supported equivalents
+* added `cgi` require and adjusted URI encoding/decoding paths in parser and SIP URI helpers
+* updated gem requirements for improved compatibility (`rspec ~> 3.0`, loosened `activesupport` and `i18n` runtime constraints)
+
 ## 0.2.8
 
 ### Changes
 
 * changed gem requirements for activesupport and i18n
+* refactored internal `RSIP::Message.parse` into private helper methods (`_extract_heading`, `_collect_headers`, `_instantiate_message`) for maintainability; no public API or behavioral change
 
 ## 0.2.7
 

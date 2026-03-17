@@ -1,9 +1,7 @@
- module RSIP
+module RSIP
   module Message
     module Header
-
       class ParsedValue
-
         attr_accessor :object
 
         def initialize(object)
@@ -23,9 +21,7 @@
 
           uris
         end
-
       end
-
     end
   end
 end
