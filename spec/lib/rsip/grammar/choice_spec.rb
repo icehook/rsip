@@ -95,4 +95,27 @@ describe RSIP::Grammar::Choice do
       ("ACK"    =~ re).should     be_nil
     end
   end
+
+  describe "Regexp flag preservation through composition" do
+    let(:ci_token) { RSIP::Grammar::Token.new(/invite/i) }
+
+    it "preserves the /i flag when a case-insensitive token is an alternative" do
+      choice = RSIP::Grammar::Choice.new(ci_token, bye)
+      choice.match?("INVITE").should be true
+      choice.match?("invite").should be true
+      choice.match?("Invite").should be true
+    end
+
+    it "still rejects input that matches no alternative" do
+      choice = RSIP::Grammar::Choice.new(ci_token, bye)
+      choice.match?("OPTIONS").should be false
+    end
+
+    it "returns the correctly cased consumed string" do
+      choice = RSIP::Grammar::Choice.new(ci_token, bye)
+      matched, remaining = choice.consume("INVITE sip:u@h")
+      matched.should == "INVITE"
+      remaining.should == " sip:u@h"
+    end
+  end
 end

@@ -109,4 +109,27 @@ describe RSIP::Grammar::Sequence do
       ("SIP/1.0"  =~ re).should     be_nil
     end
   end
+
+  describe "Regexp flag preservation through composition" do
+    let(:ci_prefix) { RSIP::Grammar::Token.new(/sip/i) }
+
+    it "preserves the /i flag for a case-insensitive element in a sequence" do
+      seq = RSIP::Grammar::Sequence.new(ci_prefix, RSIP::Grammar::Token.new(":"))
+      seq.match?("sip:").should be true
+      seq.match?("SIP:").should be true
+      seq.match?("Sip:").should be true
+    end
+
+    it "still rejects input that does not satisfy every element" do
+      seq = RSIP::Grammar::Sequence.new(ci_prefix, RSIP::Grammar::Token.new(":"))
+      seq.match?("sip/").should be false
+    end
+
+    it "returns the correctly cased consumed string" do
+      seq = RSIP::Grammar::Sequence.new(ci_prefix, RSIP::Grammar::Token.new(":"))
+      matched, remaining = seq.consume("SIP:bob@biloxi.com")
+      matched.should == "SIP:"
+      remaining.should == "bob@biloxi.com"
+    end
+  end
 end
