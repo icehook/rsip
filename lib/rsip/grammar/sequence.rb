@@ -13,6 +13,9 @@ module RSIP
 
       # @param elements [Array<#match?, #to_regexp>] one or more matchable objects
       def initialize(*elements)
+        if elements.empty?
+          raise RSIP::SIPParserError, "Sequence requires at least one element"
+        end
         @elements = elements
       end
 
