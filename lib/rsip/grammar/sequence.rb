@@ -26,6 +26,19 @@ module RSIP
         !!(input.to_s =~ anchored)
       end
 
+      # Attempts to consume a prefix of +input+ that matches all elements in order.
+      # Returns [matched_string, remaining_string] on success, or nil on failure.
+      def consume(input)
+        return nil if input.nil?
+
+        str = input.to_s
+        re = Regexp.new("\\A(?:#{to_regexp.source})", to_regexp.options)
+        m = re.match(str)
+        return nil unless m
+
+        [m[0], str[m[0].length..]]
+      end
+
       # Returns a non-capturing Regexp that is the concatenation of each element's
       # pattern, suitable for embedding inside larger composite patterns.
       def to_regexp

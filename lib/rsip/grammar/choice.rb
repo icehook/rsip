@@ -23,6 +23,22 @@ module RSIP
         @alternatives.any? { |a| a.match?(input) }
       end
 
+      # Attempts to consume a prefix of +input+ that matches any alternative.
+      # Returns [matched_string, remaining_string] on success, or nil on failure.
+      # Tries each alternative individually to preserve per-alternative regexp options.
+      def consume(input)
+        return nil if input.nil?
+
+        str = input.to_s
+        @alternatives.each do |alt|
+          re = Regexp.new("\\A(?:#{alt.to_regexp.source})", alt.to_regexp.options)
+          m = re.match(str)
+          return [m[0], str[m[0].length..]] if m
+        end
+
+        nil
+      end
+
       # Returns a non-capturing alternation Regexp built from all alternatives.
       def to_regexp
         regexps = @alternatives.map { |a| a.to_regexp }
