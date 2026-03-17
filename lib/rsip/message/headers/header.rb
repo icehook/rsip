@@ -314,6 +314,74 @@ module RSIP
         end
       end
 
+      class MinExpiresHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(v.to_i) if v
+        end
+
+        def default_name
+          'Min-Expires'
+        end
+      end
+
+      class ContentEncodingHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(Header.tokenize_comma_separated(v)) if v
+        end
+
+        def default_name
+          'Content-Encoding'
+        end
+
+        def compact_name
+          'e'
+        end
+      end
+
+      class ReplyToHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          ParsedValue.new Parser.parse_address_of_record(v)
+        end
+
+        def default_name
+          'Reply-To'
+        end
+      end
+
+      class RetryAfterHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(v.to_i) if v
+        end
+
+        def default_name
+          'Retry-After'
+        end
+      end
+
+      class WWWAuthenticateHeader < GenericHeader
+        def default_name
+          'WWW-Authenticate'
+        end
+      end
+
+      class AuthorizationHeader < GenericHeader
+        def default_name
+          'Authorization'
+        end
+      end
+
+      class ProxyAuthenticateHeader < GenericHeader
+        def default_name
+          'Proxy-Authenticate'
+        end
+      end
+
+      class ProxyAuthorizationHeader < GenericHeader
+        def default_name
+          'Proxy-Authorization'
+        end
+      end
+
       STANDARD_FORMAT = {
         'to' => ToHeader,
         'from' => FromHeader,
@@ -330,18 +398,28 @@ module RSIP
         'max-forwards' => MaxForwardsHeader,
         'content-length' => ContentLengthHeader,
         'content-type' => ContentTypeHeader,
+        'content-encoding' => ContentEncodingHeader,
         'allow' => AllowHeader,
         'accept' => AcceptHeader,
         'accept-encoding' => AcceptEncodingHeader,
         'accept-language' => AcceptLanguageHeader,
         'expires' => ExpiresHeader,
+        'min-expires' => MinExpiresHeader,
         'date' => DateHeader,
         'require' => RequireHeader,
         'proxy-require' => ProxyRequireHeader,
         'unsupported' => UnsupportedHeader,
+        'supported' => SupportedHeader,
+        'subject' => SubjectHeader,
         'user-agent' => UserAgentHeader,
         'server' => ServerHeader,
-        'warning' => WarningHeader
+        'warning' => WarningHeader,
+        'reply-to' => ReplyToHeader,
+        'retry-after' => RetryAfterHeader,
+        'www-authenticate' => WWWAuthenticateHeader,
+        'authorization' => AuthorizationHeader,
+        'proxy-authenticate' => ProxyAuthenticateHeader,
+        'proxy-authorization' => ProxyAuthorizationHeader
       }.with_indifferent_access
 
       COMPACT_FORMAT = {
@@ -349,6 +427,7 @@ module RSIP
         'm' => ContactHeader,
         'l' => ContentLengthHeader,
         'c' => ContentTypeHeader,
+        'e' => ContentEncodingHeader,
         'f' => FromHeader,
         's' => SubjectHeader,
         'k' => SupportedHeader,
