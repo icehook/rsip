@@ -9,6 +9,7 @@
 - Never use em dashes or non-standard punctuation in code, code comments, or documentation.
 - Never use emojis in code, code comments, or documentation.
 - Never use things like ✅ or ❌ in code, code comments, or instructions, or documentation.
+- Use double quotes for strings where existing code does, change when come accross them, but do not change style in untouched files.
 
 ## Build And Test
 

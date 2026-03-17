@@ -1,10 +1,10 @@
-$:.push File.expand_path('../lib', __FILE__)
+$:.push File.expand_path('lib', __dir__)
 require 'bundler/setup'
 require 'rsip'
 
 include RSIP
 
-Dir[File.join(File.dirname(__FILE__), 'support/**/*.rb')].each{|f| require f}
+Dir[File.join(File.dirname(__FILE__), 'support/**/*.rb')].each { |f| require f }
 
 # See http://rubydoc.info/gems/rspec-core/RSpec/Core/Configuration
 RSpec.configure do |config|
@@ -12,7 +12,7 @@ RSpec.configure do |config|
   config.filter_run :focus
 
   config.expect_with :rspec do |c|
-    c.syntax = [:should, :expect]
+    c.syntax = %i[should expect]
   end
 
   # Run specs in random order to surface order dependencies. If you find an

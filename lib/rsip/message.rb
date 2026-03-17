@@ -2,10 +2,13 @@ module RSIP
   module Message
     extend self
 
-    def parse(data)
+    def parse(data, options = {})
+      options = (options || {}).with_indifferent_access
       raise SIPError.new('Bad Message Type') if data.nil? || data.empty?
 
-      heading, headers, i = {}.with_indifferent_access, [], 0
+      _ = {}.with_indifferent_access
+      _ = []
+      i = 0
 
       # §1: Collect all lines from header block (before CRLF-CRLF)
       header_lines = []
@@ -29,13 +32,15 @@ module RSIP
       end
 
       # §2: Extract heading (request or response) from first line
-      heading = _extract_heading(first_line)
+      heading = _extract_heading(first_line, options)
 
       # §3: Collect headers from remaining lines
       headers = _collect_headers(header_lines)
 
       # §4: Instantiate appropriate message type
-      _instantiate_message(data, heading, headers)
+      message = _instantiate_message(data, heading, headers)
+      _validate_strict_message!(message, options)
+      message
     end
 
     private
@@ -46,11 +51,11 @@ module RSIP
     # Output: Hash with indifferent access containing either :request or :response key
     # RFC Ref: RFC 3261 Section 7.1 (Requests), 7.2 (Responses)
     # Raises: SIPError if neither request nor response format matches
-    def _extract_heading(first_line)
+    def _extract_heading(first_line, options = {})
       heading = {}.with_indifferent_access
 
-      (heading[:request] = Parser.parse_request_line(first_line)) ||
-        (heading[:response] = Parser.parse_response_line(first_line))
+      (heading[:request] = Parser.parse_request_line(first_line, options)) ||
+        (heading[:response] = Parser.parse_response_line(first_line, options))
 
       heading
     end
@@ -65,7 +70,7 @@ module RSIP
       headers = []
 
       header_lines.each do |entry|
-        header = Header.parse_line(entry[:line], :line_number => entry[:number])
+        header = Header.parse_line(entry[:line], line_number: entry[:number])
         headers << header if header
       end
 
@@ -88,5 +93,43 @@ module RSIP
       end
     end
 
+    def _validate_strict_message!(message, options = {})
+      return unless options[:strict]
+
+      _validate_content_length!(message)
+      _validate_cseq_for_request!(message)
+    end
+
+    def _validate_content_length!(message)
+      content_length = _first_header_for(message, 'content-length')
+      return unless content_length
+
+      value = content_length.value.to_s.strip
+      raise SIPError.new('Bad Message Type') unless value.match?(/^\d+$/)
+
+      body = message.data.to_s.split("\r\n\r\n", 2)[1] || ''
+      declared = value.to_i
+      raise SIPError.new('Bad Message Type') unless declared == body.bytesize
+    end
+
+    def _validate_cseq_for_request!(message)
+      return unless message.is_a?(SIPRequest)
+
+      cseq = _first_header_for(message, 'cseq')
+      return unless cseq
+
+      parsed = cseq.parsed_value && cseq.parsed_value.object
+      raise SIPError.new('Bad Message Type') unless parsed.is_a?(Hash)
+
+      method = parsed['method']
+      raise SIPError.new('Bad Message Type') if method.nil? || method != message.method
+    end
+
+    def _first_header_for(message, key)
+      headers = message.headers_by_key(key)
+      return nil if headers.nil? || headers.empty?
+
+      headers.first
+    end
   end
 end

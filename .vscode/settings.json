@@ -1,0 +1,11 @@
+{
+  "rubyLsp.rubyVersionManager": {
+    "identifier": "none"
+  },
+  "rubyLsp.bundleGemfile": "Gemfile",
+  "[ruby]": {
+    "editor.defaultFormatter": "Shopify.ruby-lsp",
+    "editor.formatOnSave": false,
+    "editor.tabSize": 2
+  }
+}

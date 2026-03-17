@@ -1,40 +1,103 @@
 ---
-description: "Use when creating or editing RSIP Ruby code or specs. Enforces this repository's legacy Ruby + SIP parsing conventions, compatibility constraints, and test patterns."
+description: "Use when creating or editing RSIP Ruby code or specs. Enforces this repository's legacy Ruby + SIP parsing conventions, compatibility constraints, gem authoring standards, and RFC implementation patterns."
 applyTo: "lib/**/*.rb, spec/**/*.rb, test/**/*.rb"
 ---
 # RSIP Ruby Conventions
 
-## Preserve Existing Ruby Style
+## Ruby Style
 
-- Keep 2-space indentation.
-- Follow the repository's established legacy style in existing files.
+- Keep 2-space indentation throughout all files.
+- Follow the established legacy style in touched files; do not rewrite style in untouched files.
 - Prefer hash rockets (`:key => value`) where surrounding code already uses them.
-- Keep method/module/class structure and naming aligned with existing `RSIP::Message` namespaces.
-- Avoid broad style-only rewrites in touched files.
-- Use double quotes for strings where existing code does, change when come accross them, but do not change style in untouched files.
+- Use double-quoted strings for all string literals; do not use single quotes.
+- Keep method/module/class structure and naming aligned with the `RSIP::Message` namespace hierarchy.
+- Avoid broad style-only rewrites - only change style when it is directly required by your task.
+- Never use em dashes or non-ASCII punctuation in code, comments, or documentation.
 
-## Maintain Compatibility Expectations
+## Module And Class Organization
 
-- Treat this gem as compatibility-focused and conservative with dependencies.
-- Do not introduce modern Ruby syntax if it reduces compatibility with older Ruby/ActiveSupport patterns already used here.
-- Continue using ActiveSupport helpers already relied on in the code (`with_indifferent_access`, `blank?`).
+- Use `extend self` for modules that act as namespaces with callable module methods (`RSIP`, `RSIP::Message`, `RSIP::Message::Parser`).
+- Use classes (not modules) for objects that carry state: `SIPRequest`, `SIPResponse`, `SIPURI`, header classes.
+- Nest all implementation under the `RSIP::` namespace; never define top-level constants or methods.
+- Use `include` to mix in shared behavior (e.g., `Parser` includes `Header` for constants and lookups).
+- Prefer explicit `require` at the top of each file over autoload or implicit loading.
+- Keep module files focused: one primary concern per file.
 
-## SIP Parsing And Message Rules
+## Constants And Frozen Values
 
-- Preserve CRLF semantics (`"\r\n"`) for SIP message parsing and serialization paths.
-- When changing parser behavior, preserve support for both normal and compact SIP header names.
-- Keep telecom-focused behavior intact (`rn`, `npdi`, `ani`, `dialcode`, prefix extraction).
-- Keep URI/AOR parsing tolerant of malformed or non-UTF-8 inputs.
+- Define compile-time constants for all regexes, character sets, and lookup tables at the module or class level.
+- Call `.freeze` on all constant arrays and strings to prevent accidental mutation:
+  ```ruby
+  STRICT_REQUEST_METHODS = %w[INVITE ACK BYE CANCEL OPTIONS REGISTER].freeze
+  ```
+- Group related constants together at the top of the file, above method definitions.
+- Use `%w[]` for word arrays and `%r{}` for regexes that contain `/` characters to avoid escaping.
+- Name constants in `SCREAMING_SNAKE_CASE` that clearly describe their RFC or domain purpose.
+- Do not add `# frozen_string_literal: true` magic comments - this codebase intentionally omits them for compatibility.
+
+## Error Handling
+
+- Raise `RSIP::SIPParserError` for malformed input that cannot be recovered from.
+- Raise `RSIP::SIPError` for general domain-level failures (bad message type, invalid state).
+- Use early returns with `nil` or `false` for lenient/recoverable parse failures, not exceptions:
+  ```ruby
+  return unless m = line.match(SOME_REGEXP)
+  ```
+- Do not rescue exceptions silently in parser paths; let them propagate to the caller.
+- Do not add new exception classes without a clear domain reason; prefer the existing hierarchy.
+
+## Gem Authoring Rules
+
+- Keep the runtime dependency list in `rsip.gemspec` minimal - only what is required at runtime.
+- Never add debugging tools (e.g., `pry`, `byebug`) as runtime dependencies; they belong in the `:development` group in `Gemfile` or as `add_development_dependency` in the gemspec.
+- Follow SemVer: patch for bug fixes, minor for new backward-compatible features, major for breaking changes.
+- The `VERSION` constant lives exclusively in `lib/rsip/version.rb` and is the single source of truth.
+- Gemspec `files` should be driven by `git ls-files` to avoid accidentally shipping debug or temp files.
+- Development-only gems (rspec, rubocop, ffaker, ruby-lsp) go in the `Gemfile` under `group :development`, not in the gemspec runtime dependencies.
+- Keep `add_runtime_dependency` version constraints as permissive as is safe (`'>= x.y'` not `'~> x.y.z'`) to maximize compatibility for downstream consumers.
+
+## RFC Implementation Conventions
+
+- This gem intentionally does not aim for full RFC 3261 compliance; prioritize real-world telecom correctness over spec completeness.
+- Always distinguish between lenient (default) and strict (`:strict => true`) behavior at public API boundaries.
+  - Lenient mode: accept any method, status code, and transport; return `nil` rather than raising on unrecognized input.
+  - Strict mode: validate against RFC-specified lists (`STRICT_REQUEST_METHODS`, `STRICT_URI_TRANSPORTS`, etc.) and raise `SIPParserError`.
+- Define RFC-specified allowed values as named constants, not inline literals:
+  ```ruby
+  STRICT_REQUEST_METHODS = %w[INVITE ACK BYE CANCEL OPTIONS REGISTER REFER SUBSCRIBE NOTIFY INFO PRACK UPDATE].freeze
+  ```
+- Document any deliberate deviation from the RFC in a comment citing the RFC section:
+  ```ruby
+  # RFC 3261 s.7.1 requires CRLF; we accept bare LF for real-world compatibility.
+  ```
+- Preserve CRLF (`"\r\n"`) semantics in all parsing and serialization paths; do not normalize line endings silently.
+- Keep URI parsing tolerant of malformed and non-UTF-8 input; encoding errors must not raise unhandled exceptions.
+
+## SIP Parsing Rules
+
+- Preserve support for both standard and compact SIP header names in all header parsing paths.
+  - Standard: `Via`, `From`, `To`, `Contact`, `Call-ID`, `CSeq`
+  - Compact: `v`, `f`, `t`, `m`, `i`, `l`
+- Keep telecom-focused helpers intact: `rn`, `npdi`, `ani`, `dialcode`, prefix extraction in `SIPRequest`.
+- Header values use lazy parsing: `parsed_value` is only computed on first access. Do not eagerly parse all headers.
+- Preserve `with_indifferent_access` on all header maps and option hashes; string and symbol keys must both work.
+- The `regenerate` method on URI/message objects must return a new object, not mutate in place.
 
 ## Safe Change Patterns
 
-- Make minimal, targeted changes around regex and parser logic.
-- Do not rename public methods or constants without adding compatibility coverage.
-- Preserve `with_indifferent_access` behavior for hashes that are consumed across parser/request/response layers.
+- Make minimal, targeted changes. Do not refactor surrounding code unless it is directly coupled to your change.
+- Do not rename public methods or constants without adding backward-compatible aliases and coverage in specs.
+- When changing a regex, verify it against both the existing specs and any RFC grammar it is derived from.
+- Preserve `with_indifferent_access` on all hashes that flow across parser, request, and response layers.
+- When adding a new header type, add it to both `STANDARD_FORMAT` and (if applicable) `COMPACT_FORMAT` in `header.rb`.
 
 ## Testing Rules
 
-- Add or update RSpec tests for every parser or message behavior change.
-- Keep spec style consistent with this repository's RSpec configuration, including `should` syntax where used.
-- Reuse SIP fixtures in `spec/support/blueprints.rb` for realistic protocol coverage.
-- Prefer focused tests for edge cases: compact headers, repeated headers, URI params, invalid encoding, and request/response detection.
+- Add or update RSpec tests for every parser or message behavior change, without exception.
+- Both `should` and `expect` syntax are supported; match the style of the surrounding spec file.
+- Use `shared_examples` for repeated test patterns across multiple header types, response codes, or URI formats.
+- Reuse fixtures from `spec/support/blueprints.rb` (`INVITE`, `INVITE_WITH_COMPACT_HEADERS`, `REDIRECT`) for realistic protocol coverage.
+- Define helper methods inside `describe` blocks instead of duplicating inline string construction.
+- Prioritize edge case coverage: compact headers, repeated headers, URI params, non-UTF-8 input, and request/response detection.
+- Keep test order randomized (configured in `spec_helper.rb`); never write tests that depend on execution order.
+- Use the `:focus` tag during development; remove all `:focus` tags before committing.

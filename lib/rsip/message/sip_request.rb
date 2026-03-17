@@ -1,8 +1,7 @@
 module RSIP
   module Message
     class SIPRequest
-
-      ANI_HEADERS = ['p-charge-info', 'p-preferred-identity', 'p-asserted-identity', 'from']
+      ANI_HEADERS = %w[p-charge-info p-preferred-identity p-asserted-identity from]
 
       attr_accessor :data, :heading, :headers
 
@@ -15,18 +14,16 @@ module RSIP
       end
 
       def init_headers_map
-        if @headers
+        return unless @headers
 
-          @headers.each do |header|
-            key = (header.format == 'compact') ? header.default_name.downcase.to_sym : header.key.downcase.to_sym
+        @headers.each do |header|
+          key = header.format == 'compact' ? header.default_name.downcase.to_sym : header.key.downcase.to_sym
 
-            if !@headers_map.has_key?(key)
-              @headers_map[key] = [header]
-            else
-              @headers_map[key] << header
-            end
+          if !@headers_map.has_key?(key)
+            @headers_map[key] = [header]
+          else
+            @headers_map[key] << header
           end
-
         end
       end
 
@@ -35,10 +32,10 @@ module RSIP
       end
 
       def request_uri(reload = false)
-        unless reload
-          @request_uri = Parser.value_to_sip_uri @heading[:uri]
-        else
+        if reload
           @request_uri
+        else
+          @request_uri = Parser.value_to_sip_uri @heading[:uri]
         end
       end
 
@@ -50,7 +47,7 @@ module RSIP
       def sip_uris_by_key(key)
         uris = []
 
-        self.headers_by_key(key).each do |h|
+        headers_by_key(key).each do |h|
           uris += h.parsed_value.to_sip_uris
         end
 
@@ -60,70 +57,50 @@ module RSIP
       end
 
       def prefix(regexp = /^(.+\W{1})/)
-        @prefix || self.request_uri.user.prefix(regexp)
+        @prefix || request_uri.user.prefix(regexp)
       end
 
-      def prefix=(prefix)
-        @prefix = prefix
-      end
+      attr_writer :prefix, :dialcode, :rn, :npdi, :ani
 
-      def dialcode(regexp = /([\s\-\+a-zA-Z0-9]*)$/)
-        @dialcode || self.request_uri.user.dialcode(regexp)
-      end
-
-      def dialcode=(dialcode)
-        @dialcode = dialcode
+      def dialcode(regexp = /([\s\-+a-zA-Z0-9]*)$/)
+        @dialcode || request_uri.user.dialcode(regexp)
       end
 
       def user
-        self.request_uri.user
+        request_uri.user
       end
 
       def rn(regexp = nil)
-        @rn || self.request_uri.rn(regexp)
-      end
-
-      def rn=(rn)
-        @rn = rn
+        @rn || request_uri.rn(regexp)
       end
 
       def npdi?
-        self.request_uri.npdi?
+        request_uri.npdi?
       end
 
       def npdi
-        @npdi || self.request_uri.npdi
-      end
-
-      def npdi=(npdi)
-        @npdi = npdi
+        @npdi || request_uri.npdi
       end
 
       def call_id
-        if header = self.headers_by_key('call-id')[0]
-          header.parsed_value.object
-        end
+        return unless header = headers_by_key('call-id')[0]
+
+        header.parsed_value.object
       end
 
       def ani(regexp = /(.*)/)
         return @ani if @ani
 
         ANI_HEADERS.each do |k|
-          self.headers_by_key(k).each do |header|
+          headers_by_key(k).each do |header|
             uris = header.parsed_value.to_sip_uris
             uris.each do |uri|
-              if uri && uri.user
-                return uri.user.dialcode(regexp)
-              end
+              return uri.user.dialcode(regexp) if uri && uri.user
             end
           end
         end
 
         nil
-      end
-
-      def ani=(ani)
-        @ani = ani
       end
 
       def build_sip_response(status, additional_headers = [], options = {})
@@ -134,7 +111,6 @@ module RSIP
 
         SIPResponse.build('2.0', status, headers, options)
       end
-
     end
   end
 end

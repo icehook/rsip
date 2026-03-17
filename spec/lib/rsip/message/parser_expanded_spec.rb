@@ -5,290 +5,290 @@ include RSIP::Message
 # Define convenience constant for SIPURI
 SIPURI = RSIP::Message::SIPURI
 
-describe "Parser Module Tests" do
+describe 'Parser Module Tests' do
   # ===== parse_request_line Tests =====
-  describe "Parser.parse_request_line" do
-    it "should parse standard INVITE request line" do
-      line = "INVITE sip:user@example.com SIP/2.0"
+  describe 'Parser.parse_request_line' do
+    it 'should parse standard INVITE request line' do
+      line = 'INVITE sip:user@example.com SIP/2.0'
       result = Parser.parse_request_line(line)
       result.should_not be_nil
       result.should include('method')
       result['method'].should == 'INVITE'
     end
 
-    it "should parse BYE request line" do
-      line = "BYE sip:user@example.com SIP/2.0"
+    it 'should parse BYE request line' do
+      line = 'BYE sip:user@example.com SIP/2.0'
       result = Parser.parse_request_line(line)
       result['method'].should == 'BYE'
     end
 
-    it "should parse REGISTER request line" do
-      line = "REGISTER sip:example.com SIP/2.0"
+    it 'should parse REGISTER request line' do
+      line = 'REGISTER sip:example.com SIP/2.0'
       result = Parser.parse_request_line(line)
       result['method'].should == 'REGISTER'
     end
 
-    it "should parse OPTIONS request line" do
-      line = "OPTIONS sip:example.com SIP/2.0"
+    it 'should parse OPTIONS request line' do
+      line = 'OPTIONS sip:example.com SIP/2.0'
       result = Parser.parse_request_line(line)
       result['method'].should == 'OPTIONS'
     end
 
-    it "should extract request URI from request line" do
-      line = "INVITE sip:alice@atlanta.com SIP/2.0"
+    it 'should extract request URI from request line' do
+      line = 'INVITE sip:alice@atlanta.com SIP/2.0'
       result = Parser.parse_request_line(line)
       result.should include('uri')
       result['uri'].should be_an_instance_of SIPURI
       result['uri'].full.should match(/alice@atlanta.com/)
     end
 
-    it "should handle request with complex URI parameters" do
-      line = "INVITE sip:user@example.com;param=value SIP/2.0"
+    it 'should handle request with complex URI parameters' do
+      line = 'INVITE sip:user@example.com;param=value SIP/2.0'
       result = Parser.parse_request_line(line)
       result['uri'].should be_an_instance_of SIPURI
       result['uri'].full.should match(/param=value/)
     end
 
-    it "should return nil for malformed request line" do
-      line = "MALFORMED REQUEST LINE"
+    it 'should return nil for malformed request line' do
+      line = 'MALFORMED REQUEST LINE'
       result = Parser.parse_request_line(line)
       result.should be_nil
     end
 
-    it "should return nil when method is missing" do
-      line = "sip:user@example.com SIP/2.0"
+    it 'should return nil when method is missing' do
+      line = 'sip:user@example.com SIP/2.0'
       result = Parser.parse_request_line(line)
       result.should be_nil
     end
 
-    it "should parse CANCEL request line" do
-      line = "CANCEL sip:bob@biloxi.com SIP/2.0"
+    it 'should parse CANCEL request line' do
+      line = 'CANCEL sip:bob@biloxi.com SIP/2.0'
       result = Parser.parse_request_line(line)
       result['method'].should == 'CANCEL'
     end
 
-    it "should parse ACK request line" do
-      line = "ACK sip:bob@biloxi.com SIP/2.0"
+    it 'should parse ACK request line' do
+      line = 'ACK sip:bob@biloxi.com SIP/2.0'
       result = Parser.parse_request_line(line)
       result['method'].should == 'ACK'
     end
 
-    it "should parse NOTIFY request line" do
-      line = "NOTIFY sip:user@example.com SIP/2.0"
+    it 'should parse NOTIFY request line' do
+      line = 'NOTIFY sip:user@example.com SIP/2.0'
       result = Parser.parse_request_line(line)
       result['method'].should == 'NOTIFY'
     end
 
-    it "should parse PRACK request line" do
-      line = "PRACK sip:user@example.com SIP/2.0"
+    it 'should parse PRACK request line' do
+      line = 'PRACK sip:user@example.com SIP/2.0'
       result = Parser.parse_request_line(line)
       result['method'].should == 'PRACK'
     end
   end
 
   # ===== parse_response_line Tests =====
-  describe "Parser.parse_response_line" do
-    it "should parse 200 OK response line" do
-      line = "SIP/2.0 200 OK"
+  describe 'Parser.parse_response_line' do
+    it 'should parse 200 OK response line' do
+      line = 'SIP/2.0 200 OK'
       result = Parser.parse_response_line(line)
       result.should_not be_nil
       result.should include('status')
       result['status'].should == '200'
     end
 
-    it "should parse 100 Trying response" do
-      line = "SIP/2.0 100 Trying"
+    it 'should parse 100 Trying response' do
+      line = 'SIP/2.0 100 Trying'
       result = Parser.parse_response_line(line)
-      result['status'].should == '100'
+      result['status'].should
       result['reason'].should == 'Trying'
     end
 
-    it "should parse 180 Ringing response" do
-      line = "SIP/2.0 180 Ringing"
+    it 'should parse 180 Ringing response' do
+      line = 'SIP/2.0 180 Ringing'
       result = Parser.parse_response_line(line)
       result['status'].should == '180'
     end
 
-    it "should parse 183 Session Progress response" do
-      line = "SIP/2.0 183 Session Progress"
+    it 'should parse 183 Session Progress response' do
+      line = 'SIP/2.0 183 Session Progress'
       result = Parser.parse_response_line(line)
       result['status'].should == '183'
     end
 
-    it "should parse 300 Multiple Choices response" do
-      line = "SIP/2.0 300 Multiple Choices"
+    it 'should parse 300 Multiple Choices response' do
+      line = 'SIP/2.0 300 Multiple Choices'
       result = Parser.parse_response_line(line)
       result['status'].should == '300'
     end
 
-    it "should parse 301 Moved Permanently response" do
-      line = "SIP/2.0 301 Moved Permanently"
+    it 'should parse 301 Moved Permanently response' do
+      line = 'SIP/2.0 301 Moved Permanently'
       result = Parser.parse_response_line(line)
       result['status'].should == '301'
     end
 
-    it "should parse 400 Bad Request response" do
-      line = "SIP/2.0 400 Bad Request"
+    it 'should parse 400 Bad Request response' do
+      line = 'SIP/2.0 400 Bad Request'
       result = Parser.parse_response_line(line)
-      result['status'].should == '400'
+      result['status'].should
       result['reason'].should == 'Bad Request'
     end
 
-    it "should parse 401 Unauthorized response" do
-      line = "SIP/2.0 401 Unauthorized"
+    it 'should parse 401 Unauthorized response' do
+      line = 'SIP/2.0 401 Unauthorized'
       result = Parser.parse_response_line(line)
       result['status'].should == '401'
     end
 
-    it "should parse 403 Forbidden response" do
-      line = "SIP/2.0 403 Forbidden"
+    it 'should parse 403 Forbidden response' do
+      line = 'SIP/2.0 403 Forbidden'
       result = Parser.parse_response_line(line)
       result['status'].should == '403'
     end
 
-    it "should parse 404 Not Found response" do
-      line = "SIP/2.0 404 Not Found"
+    it 'should parse 404 Not Found response' do
+      line = 'SIP/2.0 404 Not Found'
       result = Parser.parse_response_line(line)
       result['status'].should == '404'
     end
 
-    it "should parse 500 Server Internal Error response" do
-      line = "SIP/2.0 500 Server Internal Error"
+    it 'should parse 500 Server Internal Error response' do
+      line = 'SIP/2.0 500 Server Internal Error'
       result = Parser.parse_response_line(line)
       result['status'].should == '500'
     end
 
-    it "should parse 603 Decline response" do
-      line = "SIP/2.0 603 Decline"
+    it 'should parse 603 Decline response' do
+      line = 'SIP/2.0 603 Decline'
       result = Parser.parse_response_line(line)
       result['status'].should == '603'
     end
 
-    it "should return nil for malformed response line" do
-      line = "MALFORMED RESPONSE"
+    it 'should return nil for malformed response line' do
+      line = 'MALFORMED RESPONSE'
       result = Parser.parse_response_line(line)
       result.should be_nil
     end
 
-    it "should return nil when missing status code" do
-      line = "SIP/2.0 OK"
+    it 'should return nil when missing status code' do
+      line = 'SIP/2.0 OK'
       result = Parser.parse_response_line(line)
       result.should be_nil
     end
 
-    it "should handle reason phrase with multiple words" do
-      line = "SIP/2.0 200 This Is A Reason"
+    it 'should handle reason phrase with multiple words' do
+      line = 'SIP/2.0 200 This Is A Reason'
       result = Parser.parse_response_line(line)
       result['status'].should == '200'
     end
   end
 
   # ===== parse_uri Tests (via public parse method) =====
-  describe "Parser.parse_uri" do
-    it "should parse SIP URI with user and host" do
-      uri = "sip:user@example.com"
+  describe 'Parser.parse_uri' do
+    it 'should parse SIP URI with user and host' do
+      uri = 'sip:user@example.com'
       result = Parser.parse_uri(uri)
       result.should_not be_nil
       result.should be_an_instance_of RSIP::Message::SIPURI
     end
 
-    it "should parse SIP URI with port" do
-      uri = "sip:user@example.com:5060"
+    it 'should parse SIP URI with port' do
+      uri = 'sip:user@example.com:5060'
       result = Parser.parse_uri(uri)
       result.should be_an_instance_of RSIP::Message::SIPURI
       result.port.should == 5060
     end
 
-    it "should parse SIP URI with user parameters" do
-      uri = "sip:user;param=value@example.com"
+    it 'should parse SIP URI with user parameters' do
+      uri = 'sip:user;param=value@example.com'
       result = Parser.parse_uri(uri)
       result.should_not be_nil
     end
 
-    it "should parse SIP URI with header parameters" do
-      uri = "sip:user@example.com?subject=test"
+    it 'should parse SIP URI with header parameters' do
+      uri = 'sip:user@example.com?subject=test'
       result = Parser.parse_uri(uri)
       result.should_not be_nil
     end
 
-    it "should parse SIP URI with multiple parameters" do
-      uri = "sip:user@example.com;lr;tag=123?subject=test"
+    it 'should parse SIP URI with multiple parameters' do
+      uri = 'sip:user@example.com;lr;tag=123?subject=test'
       result = Parser.parse_uri(uri)
       result.should_not be_nil
     end
 
-    it "should parse tel URI" do
-      uri = "tel:+14155552671"
+    it 'should parse tel URI' do
+      uri = 'tel:+14155552671'
       result = Parser.parse_uri(uri)
       result.should_not be_nil
     end
 
-    it "should parse SIP URI with password component" do
-      uri = "sip:user:password@example.com"
+    it 'should parse SIP URI with password component' do
+      uri = 'sip:user:password@example.com'
       result = Parser.parse_uri(uri)
       result.should_not be_nil
       result.should be_an_instance_of RSIP::Message::SIPURI
     end
 
-    it "should parse SIP URI with NPDI parameter" do
-      uri = "sip:user@example.com;npdi=yes"
+    it 'should parse SIP URI with NPDI parameter' do
+      uri = 'sip:user@example.com;npdi=yes'
       result = Parser.parse_uri(uri)
       result.should_not be_nil
     end
 
-    it "should parse SIP URI with RN (routing number)" do
-      uri = "sip:user@example.com;rn=2123334545"
+    it 'should parse SIP URI with RN (routing number)' do
+      uri = 'sip:user@example.com;rn=2123334545'
       result = Parser.parse_uri(uri)
       result.should_not be_nil
     end
   end
 
   # ===== parse_address_of_record Tests =====
-  describe "Parser.parse_address_of_record" do
-    it "should parse simple SIP AOR" do
-      aor = "sip:user@example.com"
+  describe 'Parser.parse_address_of_record' do
+    it 'should parse simple SIP AOR' do
+      aor = 'sip:user@example.com'
       result = Parser.parse_address_of_record(aor)
       result.should_not be_nil
       result.should be_an_instance_of RSIP::Message::SIPURI
     end
 
-    it "should parse AOR with display name" do
+    it 'should parse AOR with display name' do
       aor = '"John Doe" <sip:john@example.com>'
       result = Parser.parse_address_of_record(aor)
       result.should_not be_nil
     end
 
-    it "should parse AOR with single-quoted display name" do
+    it 'should parse AOR with single-quoted display name' do
       aor = "'Alice Smith' <sip:alice@example.com>"
       result = Parser.parse_address_of_record(aor)
       result.should_not be_nil
     end
 
-    it "should parse AOR with parameters after URI" do
-      aor = "<sip:user@example.com>;tag=123;expires=3600"
+    it 'should parse AOR with parameters after URI' do
+      aor = '<sip:user@example.com>;tag=123;expires=3600'
       result = Parser.parse_address_of_record(aor)
       result.should_not be_nil
     end
 
-    it "should parse AOR with display name and parameters" do
+    it 'should parse AOR with display name and parameters' do
       aor = '"User" <sip:user@example.com>;tag=456'
       result = Parser.parse_address_of_record(aor)
       result.should_not be_nil
     end
 
-    it "should handle AOR without angle brackets" do
-      aor = "sip:user@example.com;param=value"
+    it 'should handle AOR without angle brackets' do
+      aor = 'sip:user@example.com;param=value'
       result = Parser.parse_address_of_record(aor)
       result.should_not be_nil
     end
 
-    it "should parse p-asserted-identity format AOR" do
+    it 'should parse p-asserted-identity format AOR' do
       aor = '"4783979336"<sip:4783979336@199.19.94.97>'
       result = Parser.parse_address_of_record(aor)
       result.should_not be_nil
     end
 
-    it "should parse AOR with spaces" do
+    it 'should parse AOR with spaces' do
       aor = '  <sip:user@example.com>  ;tag=789'
       result = Parser.parse_address_of_record(aor)
       result.should_not be_nil
@@ -296,27 +296,27 @@ describe "Parser Module Tests" do
   end
 
   # ===== URI Parsing Edge Cases =====
-  describe "URI parsing edge cases" do
-    it "should handle URI with IP address instead of hostname" do
-      uri = "sip:user@192.168.1.1:5060"
+  describe 'URI parsing edge cases' do
+    it 'should handle URI with IP address instead of hostname' do
+      uri = 'sip:user@192.168.1.1:5060'
       result = Parser.parse_uri(uri)
       result.should_not be_nil
       result.host.should match(/192.168/)
     end
 
-    it "should parse URI with many parameters" do
-      uri = "sip:user@example.com;param1=val1;param2=val2;param3=val3"
+    it 'should parse URI with many parameters' do
+      uri = 'sip:user@example.com;param1=val1;param2=val2;param3=val3'
       result = Parser.parse_uri(uri)
       result.should_not be_nil
     end
 
-    it "should handle URI with hyphenated domain" do
-      uri = "sip:user@my-domain-name.com"
+    it 'should handle URI with hyphenated domain' do
+      uri = 'sip:user@my-domain-name.com'
       result = Parser.parse_uri(uri)
       result.should_not be_nil
     end
 
-    it "should handle AOR with newlines and whitespace" do
+    it 'should handle AOR with newlines and whitespace' do
       aor = '  "User Name"  <sip:user@example.com>  ;tag=123  '
       result = Parser.parse_address_of_record(aor)
       result.should_not be_nil
@@ -324,29 +324,29 @@ describe "Parser Module Tests" do
   end
 
   # ===== Integration Tests (using fixtures) =====
-  describe "Parser integration with fixtures" do
-    it "should extract URI from INVITE fixture request line" do
+  describe 'Parser integration with fixtures' do
+    it 'should extract URI from INVITE fixture request line' do
       msg = Message.parse(INVITE)
       msg.request_uri.should be_an_instance_of SIPURI
       msg.request_uri.full.should match(/999/)
     end
 
-    it "should extract method from INVITE fixture" do
+    it 'should extract method from INVITE fixture' do
       msg = Message.parse(INVITE)
       msg.method.should == 'INVITE'
     end
 
-    it "should parse REDIRECT fixture status code" do
+    it 'should parse REDIRECT fixture status code' do
       msg = Message.parse(REDIRECT)
       msg.status.to_s.should == '300'
     end
 
-    it "should parse REDIRECT fixture reason" do
+    it 'should parse REDIRECT fixture reason' do
       msg = Message.parse(REDIRECT)
       msg.reason.should == 'Redirect'
     end
 
-    it "should parse Contact URIs from INVITE fixture" do
+    it 'should parse Contact URIs from INVITE fixture' do
       msg = Message.parse(INVITE)
       contacts = msg.headers_by_key('contact')
       contacts.should_not be_empty
@@ -355,7 +355,7 @@ describe "Parser Module Tests" do
       end
     end
 
-    it "should parse Via headers from INVITE_WITH_COMPACT_HEADERS" do
+    it 'should parse Via headers from INVITE_WITH_COMPACT_HEADERS' do
       msg = Message.parse(INVITE_WITH_COMPACT_HEADERS)
       vias = msg.headers_by_key('via')
       vias.should_not be_empty

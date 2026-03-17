@@ -1,8 +1,7 @@
 module RSIP
   module Message
     class SIPResponse
-
-      BASE_HEADER_KEYS = ['to', 'from', 'call-id', 'cseq', 'via', 'max-forwards']
+      BASE_HEADER_KEYS = %w[to from call-id cseq via max-forwards]
 
       attr_accessor :data, :heading, :headers
 
@@ -17,18 +16,16 @@ module RSIP
       def init_headers_map
         @headers_map = {}.with_indifferent_access
 
-        if @headers
+        return unless @headers
 
-          @headers.each do |header|
-            key = (header.format == 'compact') ? header.default_name.downcase.to_sym : header.key.downcase.to_sym
+        @headers.each do |header|
+          key = header.format == 'compact' ? header.default_name.downcase.to_sym : header.key.downcase.to_sym
 
-            if !@headers_map.has_key?(key)
-              @headers_map[key] = [header]
-            else
-              @headers_map[key] << header
-            end
+          if !@headers_map.has_key?(key)
+            @headers_map[key] = [header]
+          else
+            @headers_map[key] << header
           end
-
         end
       end
 
@@ -37,7 +34,7 @@ module RSIP
       end
 
       def status
-        self.status_code
+        status_code
       end
 
       def status_code
@@ -54,7 +51,8 @@ module RSIP
       end
 
       def self.build(version, status, headers = [], options = {})
-        heading = { :version => version, :status => status, :reason => (options[:reason] || RSIP.response_codes[status.to_i]) }
+        heading = { version: version, status: status,
+                    reason: options[:reason] || RSIP.response_codes[status.to_i] }
 
         top = "SIP/#{heading[:version]} #{heading[:status]} #{heading[:reason]}"
 
@@ -68,7 +66,6 @@ module RSIP
 
         new data, heading, headers
       end
-
     end
   end
 end
