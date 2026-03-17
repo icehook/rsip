@@ -6,6 +6,6 @@ describe RSIP do
   end
 
   it "can convert fqdn to ip" do
-    ['::1', '127.0.0.1', 'fe80::1%lo0'].include?(RSIP.fqdn_to_ip('localhost')).should be_true
+    ['::1', '127.0.0.1', 'fe80::1%lo0'].include?(RSIP.fqdn_to_ip('localhost')).should be true
   end
 end

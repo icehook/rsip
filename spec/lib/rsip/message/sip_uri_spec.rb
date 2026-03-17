@@ -17,8 +17,8 @@ describe RSIP::Message::SIPURI do
   end
 
   it "can convert host to ip" do
-    ['::1', '127.0.0.1'].include?(SIPURI.new('host' => '127.0.0.1').host_as_ip).should be_true
-    ['::1', '127.0.0.1', 'fe80::1%lo0'].include?(SIPURI.new('host' => 'localhost').host_as_ip).should be_true
+    ['::1', '127.0.0.1'].include?(SIPURI.new('host' => '127.0.0.1').host_as_ip).should be true
+    ['::1', '127.0.0.1', 'fe80::1%lo0'].include?(SIPURI.new('host' => 'localhost').host_as_ip).should be true
   end
 
   it "can return user prefix" do
@@ -36,9 +36,9 @@ describe RSIP::Message::SIPURI do
   end
 
   it "can return user npdi?" do
-    SIPURI.new({'user' => Parser.parse_user('222#2123334444;npdi=yes')}).user.npdi?.should be_true
-    SIPURI.new({'user' => Parser.parse_user('222#2123334444;npdi=no')}).user.npdi?.should be_false
-    SIPURI.new({'user' => Parser.parse_user('222#2123334444')}).user.npdi?.should be_false
+    SIPURI.new({'user' => Parser.parse_user('222#2123334444;npdi=yes')}).user.npdi?.should be true
+    SIPURI.new({'user' => Parser.parse_user('222#2123334444;npdi=no')}).user.npdi?.should be false
+    SIPURI.new({'user' => Parser.parse_user('222#2123334444')}).user.npdi?.should be false
   end
 
   it "can return user rn" do

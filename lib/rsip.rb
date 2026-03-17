@@ -1,6 +1,7 @@
 $:.push File.dirname(__FILE__)
 require 'pp'
 require 'uri'
+require 'cgi'
 require 'multi_json'
 require 'rsip/version'
 require 'active_support/core_ext/hash/indifferent_access'

@@ -47,7 +47,7 @@ module RSIP
       end
 
       def uri_encode
-        URI.encode self.full
+        self.full.gsub(/[^a-zA-Z0-9\-_.~:@\/;=?&+,]/) { |c| "%%%02X" % c.ord }
       end
 
       def schema
@@ -78,18 +78,16 @@ module RSIP
         @attributes[:params] || {}
       end
 
-      def params_string(uri_encode = true)
-        s = self.params.collect { |k,v| v == '' || v.nil? ? k : "#{k}=#{v}" }.join(";")
-        uri_encode ? URI.encode(s) : s
+      def params_string(uri_encode = false)
+        self.params.collect { |k,v| v == '' || v.nil? ? k : "#{k}=#{v}" }.join(";")
       end
 
       def headers
         @attributes[:headers] || {}
       end
 
-      def headers_string(uri_encode = true)
-        s  = self.headers.collect { |k,v| "#{k}=#{v}" }.join("&")
-        uri_encode ? URI.encode(s) : s
+      def headers_string(uri_encode = false)
+        self.headers.collect { |k,v| "#{k}=#{v}" }.join("&")
       end
 
       def host_as_fqdn
@@ -162,18 +160,16 @@ module RSIP
           @attributes[:user] || ''
         end
 
-        def user_string(uri_encode = true)
-          s = self.user || ''
-          uri_encode ? URI.encode(s) : s
+        def user_string(uri_encode = false)
+          self.user || ''
         end
 
         def params
           @attributes[:params] || {}
         end
 
-        def params_string(uri_encode = true)
-          s = self.params.collect { |k,v| v == '' || v.nil? ? k : "#{k}=#{v}" }.join(";")
-          uri_encode ? URI.encode(s) : s
+        def params_string(uri_encode = false)
+          self.params.collect { |k,v| v == '' || v.nil? ? k : "#{k}=#{v}" }.join(";")
         end
 
         def prefix(regexp = /^(.+\W{1})/)

@@ -74,7 +74,7 @@ module RSIP
 
       def parse_uri(s = '')
         s.encode!('UTF-8', :invalid => :replace, :undef => :replace)
-        s = URI.unescape(s)
+        s = URI.decode_www_form_component(s.gsub('+', '%2B'))
         s.encode!('UTF-8', 'binary', :invalid => :replace, :undef => :replace)
 
         m = s.match URI_REGEXP
