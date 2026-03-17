@@ -30,7 +30,7 @@ ruby perf/bm.rb
 gem build rsip.gemspec
 ```
 
-No linter is configured. RSpec config is in `.rspec` (color, progress format). Tests use RSpec ~> 2.13.
+No linter is configured. RSpec config is in `.rspec` and `spec_helper.rb` (RSpec 3 style, color, progress format). Tests use RSpec ~> 3.0.
 
 ## Architecture
 
@@ -69,7 +69,7 @@ Raw SIP string → Message.parse() → SIPRequest or SIPResponse
 
 Runtime: `activesupport ~> 4.0.0`, `multi_json >= 1.1`, `hashie >= 2.1.1`, `i18n ~> 0.6.1`, `pry`. Platform-specific JSON: `yajl-ruby` (MRI) / `json-jruby` (JRuby).
 
-Dev: `rspec ~> 2.13.0`, `ffaker >= 1.13.0`.
+Dev: `rspec ~> 3.0`, `ffaker >= 1.13.0`.
 
 ## Test Data
 
