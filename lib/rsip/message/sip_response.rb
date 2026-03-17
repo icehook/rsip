@@ -50,6 +50,30 @@ module RSIP
         @headers_map && @headers_map.has_key?(k) ? @headers_map[k] : []
       end
 
+      def sip_uris_by_key(key)
+        uris = []
+
+        headers_by_key(key).each do |h|
+          uris += h.parsed_value.to_sip_uris
+        end
+
+        uris.compact!
+
+        uris
+      end
+
+      def body
+        @data.to_s.split("\r\n\r\n", 2)[1]
+      end
+
+      def serialize
+        @data
+      end
+
+      def to_s
+        @data
+      end
+
       def self.build(version, status, headers = [], options = {})
         heading = { version: version, status: status,
                     reason: options[:reason] || RSIP.response_codes[status.to_i] }

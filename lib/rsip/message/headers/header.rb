@@ -98,13 +98,24 @@ module RSIP
       end
 
       class ViaHeader < GenericHeader
+        # Matches the base Via transport line: SIP/version/protocol host[:port]
+        VIA_BASE_REGEXP = %r{SIP\s*/\s*(\d+\.\d+)\s*/\s*(\S+)\s+([^\s;:]+)(?:\s*:\s*(\d+))?}
+        # Matches each ;key or ;key=value parameter segment after the host:port
+        VIA_PARAM_REGEXP = /;([^;=\s]+)(?:=([^;]*))?/
+
         def self.parse_value(v, _options = {})
-          m = v.match(%r{SIP\s*/\s*(\d+\.\d+)\s*/\s*(\S+)\s+([^\s;:]+)(?:\s*:\s*(\d+))?}) if v
+          m = v.match(VIA_BASE_REGEXP) if v
 
           return unless m
 
+          params = {}
+          v[m.end(0)..].scan(VIA_PARAM_REGEXP).each do |k, val|
+            params[k.strip] = val.to_s.strip
+          end
+
           ParsedValue.new({ 'version' => m[1], 'protocol' => m[2], 'host' => m[3],
-                            'port' => (m[4].to_i unless m[4].nil? || m[4].empty?) })
+                            'port' => (m[4].to_i unless m[4].nil? || m[4].empty?),
+                            'params' => params })
         end
 
         def default_name
@@ -119,6 +130,10 @@ module RSIP
       class CallIDHeader < GenericHeader
         def default_name
           'Call-ID'
+        end
+
+        def compact_name
+          'i'
         end
       end
 

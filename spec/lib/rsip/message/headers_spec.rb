@@ -784,4 +784,112 @@ describe 'Header Classes' do
       serialized.should match(/Call-ID:/)
     end
   end
+
+  # ===== SubjectHeader Tests =====
+  describe 'SubjectHeader' do
+    it "should parse from standard header name 'Subject'" do
+      header = Header.parse_line('Subject: I know you are, but what am I?')
+      header.should be_an_instance_of Header::SubjectHeader
+    end
+
+    it "should parse from compact header name 's'" do
+      header = Header.parse_line('s: Meeting tomorrow')
+      header.should be_an_instance_of Header::SubjectHeader
+    end
+
+    it "should return 'Subject' for default_name" do
+      header = Header.parse_line('Subject: Hello')
+      header.default_name.should == 'Subject'
+    end
+
+    it "should return 's' for compact_name" do
+      header = Header.parse_line('Subject: Hello')
+      header.compact_name.should == 's'
+    end
+
+    it 'should preserve Subject header value' do
+      header = Header.parse_line('Subject: Need more boxes')
+      header.value.should match(/Need more boxes/)
+    end
+  end
+
+  # ===== MinExpiresHeader Tests =====
+  describe 'MinExpiresHeader' do
+    it "should parse from standard header name 'Min-Expires'" do
+      header = Header.parse_line('Min-Expires: 60')
+      header.should be_an_instance_of Header::MinExpiresHeader
+    end
+
+    it "should return 'Min-Expires' for default_name" do
+      header = Header.parse_line('Min-Expires: 60')
+      header.default_name.should == 'Min-Expires'
+    end
+
+    it 'should lazy-parse Min-Expires value as integer seconds' do
+      header = Header.parse_line('Min-Expires: 120')
+      parsed = header.parsed_value
+      parsed.object.should == 120
+    end
+
+    it 'should parse Min-Expires: 0 correctly' do
+      header = Header.parse_line('Min-Expires: 0')
+      header.parsed_value.object.should == 0
+    end
+  end
+
+  # ===== CallIDHeader compact_name Tests =====
+  describe "CallIDHeader compact_name" do
+    it "should return 'i' for compact_name" do
+      header = Header.parse_line('Call-ID: abc123@example.com')
+      header.compact_name.should == 'i'
+    end
+
+    it "should parse compact form 'i' as CallIDHeader" do
+      header = Header.parse_line('i: call-xyz789@192.168.1.1')
+      header.should be_an_instance_of Header::CallIDHeader
+      header.compact_name.should == 'i'
+    end
+  end
+
+  # ===== ViaHeader params Tests =====
+  describe 'ViaHeader params in parsed_value' do
+    it 'should include params key in parsed_value object' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 10.0.0.1:5060;branch=z9hG4bK123456')
+      parsed = header.parsed_value
+      parsed.object.should include('params')
+    end
+
+    it 'should extract branch parameter from Via header' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 10.0.0.1:5060;branch=z9hG4bK123456')
+      parsed = header.parsed_value
+      parsed.object['params']['branch'].should == 'z9hG4bK123456'
+    end
+
+    it 'should extract rport parameter from Via header' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 10.0.0.1:5060;rport=5060')
+      parsed = header.parsed_value
+      parsed.object['params']['rport'].should == '5060'
+    end
+
+    it 'should extract received parameter from Via header' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 10.0.0.1:5060;branch=z9hG4bKabc;received=192.168.1.1;rport=5555')
+      parsed = header.parsed_value
+      parsed.object['params']['received'].should == '192.168.1.1'
+    end
+
+    it 'should return an empty params hash when no params present' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 10.0.0.1:5060')
+      parsed = header.parsed_value
+      parsed.object['params'].should == {}
+    end
+
+    it 'should still expose version, protocol, host, port as before' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bK999')
+      parsed = header.parsed_value
+      parsed.object['version'].should == '2.0'
+      parsed.object['protocol'].should == 'UDP'
+      parsed.object['host'].should == '192.168.1.1'
+      parsed.object['port'].should == 5060
+    end
+  end
 end
