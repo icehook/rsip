@@ -46,27 +46,8 @@ module RSIP
       CANONICAL_SIP_VERSION = "SIP/2.0"
 
       # --- RFC 3261 Section 8 / Section 25: SIP Methods ---
-      # Prefer to share the strict method list with RSIP::Message::Parser when available
-      STRICT_REQUEST_METHODS = if defined?(RSIP::Message::Parser::STRICT_REQUEST_METHODS)
-        RSIP::Message::Parser::STRICT_REQUEST_METHODS
-      else
-        %w[
-          INVITE
-          ACK
-          BYE
-          CANCEL
-          REGISTER
-          OPTIONS
-          REFER
-          SUBSCRIBE
-          NOTIFY
-          INFO
-          PRACK
-          UPDATE
-          MESSAGE
-          PUBLISH
-        ].freeze
-      end
+      # Strict method list is shared with RSIP::Message::Parser to keep a single source of truth.
+      STRICT_REQUEST_METHODS = RSIP::Message::Parser::STRICT_REQUEST_METHODS
 
       # RFC 3261 defines six core methods (case-sensitive per spec).
       CORE_METHODS = %w[
@@ -84,7 +65,7 @@ module RSIP
       EXTENDED_METHODS = (STRICT_REQUEST_METHODS - CORE_METHODS).freeze
 
       # All RFC-recognized standard SIP methods (core + common extensions).
-      STANDARD_METHODS = (CORE_METHODS + EXTENDED_METHODS).freeze
+      STANDARD_METHODS = STRICT_REQUEST_METHODS
 
       # Strict method pattern: matches only STANDARD_METHODS (case-sensitive).
       STRICT_METHOD_PATTERN = /\A(?:#{STANDARD_METHODS.join("|")})\z/
