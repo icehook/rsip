@@ -26,6 +26,19 @@ describe RSIP::Grammar do
       r.match?("foo").should be true
     end
 
+    it "enforces full-string matching even for unanchored input patterns" do
+      r = RSIP::Grammar::PatternRule.new(:r, /foo/)
+      r.match?("foo").should be true
+      r.match?("foobar").should be false
+      r.match?("barfoo").should be false
+    end
+
+    it "stores the pattern as an anchored Regexp" do
+      r = RSIP::Grammar::PatternRule.new(:r, /foo/)
+      r.pattern.source.should start_with("\\A(?:")
+      r.pattern.source.should end_with(")\\z")
+    end
+
     describe "#match?" do
       it "returns true when the full input matches" do
         rule.match?("HELLO").should be true
@@ -48,6 +61,11 @@ describe RSIP::Grammar do
 
       it "returns nil on failure" do
         rule.match("NOPE").should be_nil
+      end
+
+      it "does not match a substring" do
+        r = RSIP::Grammar::PatternRule.new(:r, /foo/)
+        r.match("foobar").should be_nil
       end
     end
   end

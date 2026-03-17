@@ -246,6 +246,8 @@ describe RSIP::Message do
       request = Message.parse(msg)
       request.body.should == body_with_crlf_crlf
     end
+  end
+
   it "RFCABNFError is a subclass of SIPParserError" do
     RFCABNFError.ancestors.should include(SIPParserError)
   end
