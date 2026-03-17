@@ -12,5 +12,5 @@ platforms :jruby do
 end
 
 platforms :ruby do
-  gem 'yajl-ruby', '~> 1.2.0'
+  gem 'yajl-ruby', '>= 1.2.0'
 end
