@@ -146,11 +146,11 @@ module RSIP
       "SIP-Version = \"SIP\" \"/\" 1*DIGIT \".\" 1*DIGIT"
     )
 
-    # RFC 3261 s.8 / s.25: Method (strict - only RFC-defined standard methods)
+    # RFC 3261 s.8 / s.25: Method (strict - SIP standard methods from STANDARD_METHODS)
     define_rule(
       :method_strict,
       SIPGrammar::STRICT_METHOD_PATTERN,
-      "Method = INVITE / ACK / OPTIONS / BYE / CANCEL / REGISTER (strict)"
+      "Method = SIP standard methods (strict; matches STANDARD_METHODS)"
     )
 
     # RFC 3261 s.8 / s.25: Method (lenient - any token, allows extension-method)
