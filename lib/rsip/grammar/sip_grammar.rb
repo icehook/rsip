@@ -200,7 +200,7 @@ module RSIP
     define_rule(
       :message_header,
       SIPGrammar::MESSAGE_HEADER_PATTERN,
-      "message-header = field-name HCOLON field-value CRLF"
+      "message-header = field-name HCOLON field-value"
     )
 
     # RFC 3261 s.7.1 / s.25: Request-Line = Method SP Request-URI SP SIP-Version CRLF
