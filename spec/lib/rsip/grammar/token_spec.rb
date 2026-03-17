@@ -1,110 +1,116 @@
 require "spec_helper"
 
 describe RSIP::Grammar::Token do
-  describe "literal matching" do
+  describe "anonymous literal token" do
     let(:token) { RSIP::Grammar::Token.new("INVITE") }
 
-    it "matches input that starts with the literal" do
-      token.match?("INVITE sip:bob@biloxi.com SIP/2.0").should be true
+    it "has no name" do
+      token.name.should be_nil
     end
 
-    it "matches input that equals the literal exactly" do
-      token.match?("INVITE").should be true
+    it "stores the literal as the pattern" do
+      token.pattern.should == "INVITE"
     end
 
-    it "does not match input that does not start with the literal" do
-      token.match?("BYE sip:bob@biloxi.com SIP/2.0").should be false
+    it "matches an identical input string" do
+      token.match?("INVITE").should == true
+    end
+
+    it "does not match a different string" do
+      token.match?("BYE").should == false
+    end
+
+    it "does not match a partial input" do
+      token.match?("INVIT").should == false
     end
 
     it "does not match an empty string" do
-      token.match?("").should be false
+      token.match?("").should == false
     end
 
-    it "does not match nil" do
-      token.match?(nil).should be false
-    end
-
-    it "returns matched string and remaining input from consume" do
-      matched, remaining = token.consume("INVITE sip:bob@biloxi.com")
-      matched.should == "INVITE"
-      remaining.should == " sip:bob@biloxi.com"
-    end
-
-    it "returns nil from consume when no match" do
-      token.consume("BYE sip:bob@example.com").should be_nil
-    end
-
-    it "returns nil from consume for empty input" do
-      token.consume("").should be_nil
-    end
-
-    it "returns nil from consume for nil input" do
-      token.consume(nil).should be_nil
+    it "is case-sensitive" do
+      token.match?("invite").should == false
     end
   end
 
-  describe "character class (Regexp) matching" do
-    let(:alpha_token) { RSIP::Grammar::Token.new(/[A-Za-z]+/) }
-    let(:digit_token) { RSIP::Grammar::Token.new(/[0-9]+/) }
-    let(:single_char) { RSIP::Grammar::Token.new(/[A-Z]/) }
+  describe "named literal token" do
+    let(:token) { RSIP::Grammar::Token.new(:CRLF, "\r\n") }
 
-    it "matches input starting with alphabetic characters" do
-      alpha_token.match?("INVITE").should be true
+    it "stores the symbolic name" do
+      token.name.should == :CRLF
     end
 
-    it "matches input starting with digits" do
-      digit_token.match?("200 OK").should be true
+    it "stores the literal pattern" do
+      token.pattern.should == "\r\n"
     end
 
-    it "does not match when input does not start with the character class" do
-      digit_token.match?("OK").should be false
+    it "matches the CRLF sequence" do
+      token.match?("\r\n").should == true
     end
 
-    it "does not match nil" do
-      alpha_token.match?(nil).should be false
-    end
-
-    it "does not match empty string" do
-      alpha_token.match?("").should be false
-    end
-
-    it "returns matched string and remaining input from consume" do
-      matched, remaining = alpha_token.consume("INVITE sip:bob")
-      matched.should == "INVITE"
-      remaining.should == " sip:bob"
-    end
-
-    it "returns nil from consume when no match" do
-      digit_token.consume("OK").should be_nil
-    end
-
-    it "does not match a regexp that starts mid-string" do
-      single_char.match?("1A").should be false
-    end
-
-    it "handles case-insensitive regexp flags" do
-      ci_token = RSIP::Grammar::Token.new(/invite/i)
-      ci_token.match?("INVITE").should be true
-      ci_token.match?("invite").should be true
+    it "does not match a bare newline" do
+      token.match?("\n").should == false
     end
   end
 
-  describe "initialization" do
-    it "accepts a String value" do
-      expect { RSIP::Grammar::Token.new("ACK") }.not_to raise_error
+  describe "named regexp (character-class) token" do
+    let(:token) { RSIP::Grammar::Token.new(:WSP, /[ \t]/) }
+
+    it "stores the symbolic name" do
+      token.name.should == :WSP
     end
 
-    it "accepts a Regexp value" do
-      expect { RSIP::Grammar::Token.new(/[A-Z]+/) }.not_to raise_error
+    it "matches a space" do
+      token.match?(" ").should == true
     end
 
-    it "raises ArgumentError for an unsupported value type" do
-      expect { RSIP::Grammar::Token.new(42) }.to raise_error(ArgumentError)
+    it "matches a tab" do
+      token.match?("\t").should == true
     end
 
-    it "exposes the value via attr_reader" do
-      token = RSIP::Grammar::Token.new("BYE")
-      token.value.should == "BYE"
+    it "does not match a letter" do
+      token.match?("a").should == false
+    end
+  end
+
+  describe "anonymous regexp token" do
+    let(:token) { RSIP::Grammar::Token.new(/\d+/) }
+
+    it "has no name" do
+      token.name.should be_nil
+    end
+
+    it "matches a digit string" do
+      token.match?("404").should == true
+    end
+
+    it "does not match a non-digit string" do
+      token.match?("abc").should == false
+    end
+
+    it "does not match an empty string" do
+      token.match?("").should == false
+    end
+  end
+
+  describe "#to_regexp" do
+    it "returns a Regexp for a string pattern" do
+      RSIP::Grammar::Token.new("SIP").to_regexp.should be_an_instance_of Regexp
+    end
+
+    it "returns a Regexp for a Regexp pattern" do
+      RSIP::Grammar::Token.new(:ALPHA, /[A-Za-z]/).to_regexp.should be_an_instance_of Regexp
+    end
+
+    it "escapes special regex characters in literal patterns" do
+      token = RSIP::Grammar::Token.new("SIP/2.0")
+      token.match?("SIP/2.0").should == true
+      token.match?("SIPx2X0").should == false
+    end
+
+    it "raises SIPParserError for an unsupported pattern type" do
+      token = RSIP::Grammar::Token.new(:BAD, 42)
+      expect { token.to_regexp }.to raise_error(RSIP::SIPParserError)
     end
   end
 end

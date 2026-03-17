@@ -1,40 +1,29 @@
 module RSIP
   module Grammar
-    # Represents an ABNF alternation combinator (the "/" operator).
-    # Tries each alternative in order and returns the result for the first
-    # one that matches, analogous to ordered choice in PEG grammars.
-    # Supports arbitrary nesting of Token, Rule, Sequence, and other Choice elements.
+    # Alternation combinator (the "|" operator in ABNF, RFC 2234 Section 3.2).
     #
-    # RFC 2234 s.3.2: "Rule1 / Rule2" -- alternatives are tested left to right.
+    # A Choice matches an input string when *any* one of its alternatives matches.
+    # Alternatives may be Token, Rule, Sequence, or nested Choice objects.
+    #
+    # Example (RFC 3261 Section 25 Method):
+    #   Choice.new(Token.new("INVITE"), Token.new("BYE"), Token.new("ACK"))
     class Choice
       attr_reader :alternatives
 
+      # @param alternatives [Array<#match?, #to_regexp>] one or more matchable objects
       def initialize(*alternatives)
-        raise ArgumentError, "Choice requires at least one alternative" if alternatives.empty?
-
-        alternatives.each do |alt|
-          unless alt.respond_to?(:consume)
-            raise ArgumentError, "Each alternative must respond to consume"
-          end
-        end
-
         @alternatives = alternatives
       end
 
-      # Returns [matched_string, remaining_string] for the first matching
-      # alternative, or nil when no alternative matches.
-      def consume(input)
-        @alternatives.each do |alt|
-          result = alt.consume(input)
-          return result if result
-        end
-
-        nil
+      # Returns true when any alternative fully matches +input+.
+      def match?(input)
+        @alternatives.any? { |a| a.match?(input) }
       end
 
-      # Returns true when at least one alternative matches +input+.
-      def match?(input)
-        !consume(input).nil?
+      # Returns a non-capturing alternation Regexp built from all alternatives.
+      def to_regexp
+        combined = @alternatives.map { |a| a.to_regexp.source }.join("|")
+        /(?:#{combined})/
       end
     end
   end

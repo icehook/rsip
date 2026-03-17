@@ -1,31 +1,33 @@
 module RSIP
   module Grammar
-    # Represents a named ABNF rule that wraps another grammar element.
-    # A Rule associates a name (e.g., "Method", "SIP-Version") with its
-    # definition (a Token, Choice, Sequence, or another Rule), enabling
-    # readable composition and reuse of grammar components.
+    # A named ABNF rule (RFC 3261 Section 25 / RFC 2234 Section 2).
     #
-    # RFC 3261 Section 25 / RFC 2234 s.2 rule naming conventions.
+    # A Rule wraps any matchable definition (Token, Choice, Sequence, or another
+    # Rule) under a symbolic name that documents its RFC origin.
+    #
+    # Example:
+    #   method = Rule.new(:Method, Choice.new(Token.new("INVITE"), Token.new("BYE")))
+    #   method.match?("INVITE")  # => true
+    #   method.match?("FOO")     # => false
     class Rule
       attr_reader :name, :definition
 
+      # @param name       [Symbol, String] the ABNF rule name (e.g., :Method, "SIP-Version")
+      # @param definition [#match?, #to_regexp] the rule body
       def initialize(name, definition)
-        raise ArgumentError, "Rule name must be a String" unless name.is_a?(String)
-        raise ArgumentError, "Rule definition must respond to consume" unless definition.respond_to?(:consume)
-
         @name = name
         @definition = definition
       end
 
-      # Delegates to the underlying definition.
-      # Returns [matched_string, remaining_string] on success, or nil on failure.
-      def consume(input)
-        @definition.consume(input)
+      # Returns true when +input+ is fully matched by the rule's definition.
+      def match?(input)
+        @definition.match?(input)
       end
 
-      # Returns true when +input+ starts with a match for this rule.
-      def match?(input)
-        !consume(input).nil?
+      # Delegates to the definition's Regexp, enabling Rule objects to be nested
+      # inside Choice and Sequence combinators.
+      def to_regexp
+        @definition.to_regexp
       end
     end
   end

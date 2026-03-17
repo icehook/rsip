@@ -1,47 +1,31 @@
 module RSIP
   module Grammar
-    # Represents an ABNF concatenation combinator (sequence of rules).
-    # All elements must match in order, each consuming its portion of the
-    # input before the next element is attempted.
-    # Supports arbitrary nesting of Token, Rule, Choice, and other Sequence elements.
+    # Concatenation combinator (implicit concatenation in ABNF, RFC 2234 Section 3.1).
     #
-    # RFC 2234 s.3.1: "Rule1 Rule2" -- concatenation, left to right.
+    # A Sequence matches an input string when it is exactly the concatenation of
+    # its elements in order.  Elements may be Token, Rule, Choice, or nested
+    # Sequence objects.
+    #
+    # Example (RFC 3261 SIP-Version):
+    #   Sequence.new(Token.new("SIP"), Token.new("/"), Token.new("2.0"))
     class Sequence
       attr_reader :elements
 
+      # @param elements [Array<#match?, #to_regexp>] one or more matchable objects
       def initialize(*elements)
-        raise ArgumentError, "Sequence requires at least one element" if elements.empty?
-
-        elements.each do |el|
-          unless el.respond_to?(:consume)
-            raise ArgumentError, "Each element must respond to consume"
-          end
-        end
-
         @elements = elements
       end
 
-      # Attempts to consume each element in order.
-      # Returns [full_matched_string, remaining_string] only when every element
-      # succeeds, otherwise returns nil.
-      def consume(input)
-        matched = ""
-        remaining = input.to_s
-
-        @elements.each do |element|
-          result = element.consume(remaining)
-          return nil unless result
-
-          matched += result[0]
-          remaining = result[1]
-        end
-
-        [matched, remaining]
+      # Returns true when +input+ exactly matches the concatenation of all elements.
+      def match?(input)
+        !!(input.to_s =~ /\A(?:#{to_regexp.source})\z/)
       end
 
-      # Returns true when all elements match consecutively in +input+.
-      def match?(input)
-        !consume(input).nil?
+      # Returns a non-capturing Regexp that is the concatenation of each element's
+      # pattern, suitable for embedding inside larger composite patterns.
+      def to_regexp
+        combined = @elements.map { |e| e.to_regexp.source }.join
+        /(?:#{combined})/
       end
     end
   end
