@@ -46,8 +46,23 @@ module RSIP
       CANONICAL_SIP_VERSION = "SIP/2.0"
 
       # --- RFC 3261 Section 8 / Section 25: SIP Methods ---
-      # Strict method list is shared with RSIP::Message::Parser to keep a single source of truth.
-      STRICT_REQUEST_METHODS = RSIP::Message::Parser::STRICT_REQUEST_METHODS
+      # Strict method list, aligned with RSIP::Message::Parser::STRICT_REQUEST_METHODS.
+      STRICT_REQUEST_METHODS = %w[
+        INVITE
+        ACK
+        BYE
+        CANCEL
+        OPTIONS
+        REGISTER
+        REFER
+        SUBSCRIBE
+        NOTIFY
+        INFO
+        PRACK
+        UPDATE
+        MESSAGE
+        PUBLISH
+      ].freeze
 
       # RFC 3261 defines six core methods (case-sensitive per spec).
       CORE_METHODS = %w[
