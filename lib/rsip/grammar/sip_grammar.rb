@@ -35,7 +35,8 @@ module RSIP
 
       # token = 1*(alphanum / "-" / "." / "!" / "%" / "*" / "_" / "+" / "`" / "'" / "~")
       # RFC 3261 Section 25.1
-      TOKEN = /[A-Za-z0-9\-\.!%\*_\+`'~]+/
+      TOKEN_CHAR_CLASS = "A-Za-z0-9\\-\\.!%\\*_\\+`'~".freeze
+      TOKEN = /[#{TOKEN_CHAR_CLASS}]+/
 
       # --- RFC 3261 Section 25 SIP-Version ---
       # SIP-Version = "SIP" "/" 1*DIGIT "." 1*DIGIT
@@ -90,7 +91,7 @@ module RSIP
 
       # Lenient method pattern: matches any valid token (extension-method allowed).
       # extension-method = token (RFC 3261 Section 25)
-      LENIENT_METHOD_PATTERN = /\A[A-Za-z0-9\-\.!%\*_\+`'~]+\z/
+      LENIENT_METHOD_PATTERN = /\A[#{TOKEN_CHAR_CLASS}]+\z/
 
       # --- RFC 3261 Section 7.2 / Section 25: Status-Code and Reason-Phrase ---
       # Status-Code = 3DIGIT
