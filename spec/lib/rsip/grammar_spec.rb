@@ -1,8 +1,8 @@
 require "spec_helper"
 
 describe RSIP::Grammar do
-  describe "Rule" do
-    let(:rule) { RSIP::Grammar::Rule.new(:test_rule, /\AHELLO\z/, "Test rule") }
+  describe "PatternRule" do
+    let(:rule) { RSIP::Grammar::PatternRule.new(:test_rule, /\AHELLO\z/, "Test rule") }
 
     it "stores name as symbol" do
       rule.name.should == :test_rule
@@ -17,13 +17,26 @@ describe RSIP::Grammar do
     end
 
     it "accepts a Regexp directly" do
-      r = RSIP::Grammar::Rule.new(:r, /\Afoo\z/)
+      r = RSIP::Grammar::PatternRule.new(:r, /\Afoo\z/)
       r.match?("foo").should be true
     end
 
     it "accepts a string pattern and converts to Regexp" do
-      r = RSIP::Grammar::Rule.new(:r, "\\Afoo\\z")
+      r = RSIP::Grammar::PatternRule.new(:r, "\\Afoo\\z")
       r.match?("foo").should be true
+    end
+
+    it "enforces full-string matching even for unanchored input patterns" do
+      r = RSIP::Grammar::PatternRule.new(:r, /foo/)
+      r.match?("foo").should be true
+      r.match?("foobar").should be false
+      r.match?("barfoo").should be false
+    end
+
+    it "stores the pattern as an anchored Regexp" do
+      r = RSIP::Grammar::PatternRule.new(:r, /foo/)
+      r.pattern.source.should start_with("\\A(?:")
+      r.pattern.source.should end_with(")\\z")
     end
 
     describe "#match?" do
@@ -36,7 +49,7 @@ describe RSIP::Grammar do
       end
 
       it "converts non-string input to string before matching" do
-        r = RSIP::Grammar::Rule.new(:r, /\A123\z/)
+        r = RSIP::Grammar::PatternRule.new(:r, /\A123\z/)
         r.match?(123).should be true
       end
     end
@@ -48,6 +61,11 @@ describe RSIP::Grammar do
 
       it "returns nil on failure" do
         rule.match("NOPE").should be_nil
+      end
+
+      it "does not match a substring" do
+        r = RSIP::Grammar::PatternRule.new(:r, /foo/)
+        r.match("foobar").should be_nil
       end
     end
   end
@@ -62,12 +80,12 @@ describe RSIP::Grammar do
     end
 
     it "registers the rule under the given name" do
-      RSIP::Grammar.rule(:temp_rule).should be_a RSIP::Grammar::Rule
+      RSIP::Grammar.rule(:temp_rule).should be_a RSIP::Grammar::PatternRule
     end
 
     it "returns the Rule from define_rule" do
       r = RSIP::Grammar.define_rule(:temp_rule2, /\Afoo\z/)
-      r.should be_a RSIP::Grammar::Rule
+      r.should be_a RSIP::Grammar::PatternRule
       RSIP::Grammar::RULES.delete(:temp_rule2)
     end
 

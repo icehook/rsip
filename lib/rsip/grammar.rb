@@ -2,42 +2,50 @@ module RSIP
   # ABNF grammar rule definition system.
   # Provides a registry and DSL for named grammar rules derived from RFC ABNF notation.
   # Used by RSIP::Grammar::SIPGrammar to register RFC 3261 Section 25 rules.
+  #
+  # This module also loads the grammar-001 combinator primitives (Token, Choice,
+  # Sequence, Rule) which can be used to compose structured ABNF parsers.
   module Grammar
     extend self
 
-    # Represents a single named ABNF grammar rule backed by a Regexp pattern.
-    class Rule
+    # Represents a single named ABNF validation rule backed by a Regexp pattern.
+    # PatternRule always performs full-string matching: regardless of whether the
+    # caller supplies \A/\z anchors, the pattern is wrapped so that match? and
+    # match only succeed when the entire input matches the rule.
+    class PatternRule
       attr_reader :name, :pattern, :description
 
       def initialize(name, pattern, description = nil)
         @name = name.to_sym
-        @pattern = Regexp === pattern ? pattern : Regexp.new(pattern)
-        @anchored_pattern = Regexp.new("\\A(?:#{@pattern.source})\\z", @pattern.options)
+        raw = pattern.is_a?(Regexp) ? pattern : Regexp.new(pattern)
+        # Enforce full-string anchoring so both match and match? always validate
+        # the complete input, regardless of whether the caller supplied \A/\z.
+        @pattern = Regexp.new("\\A(?:#{raw.source})\\z", raw.options)
         @description = description
       end
 
-      # Returns a MatchData object if input matches the rule pattern, nil otherwise.
+      # Returns a MatchData object if the full input matches this rule's pattern.
       def match(input)
         @pattern.match(input.to_s)
       end
 
       # Returns true if the full input string matches this rule's pattern.
       def match?(input)
-        @anchored_pattern.match?(input.to_s)
+        @pattern.match?(input.to_s)
       end
     end
 
     RULES = {}
 
     # Defines and registers a named grammar rule backed by the given Regexp or pattern string.
-    # Returns the Rule instance.
+    # Returns the PatternRule instance.
     def define_rule(name, pattern, description = nil)
-      rule = Rule.new(name, pattern, description)
+      rule = PatternRule.new(name, pattern, description)
       RULES[name.to_sym] = rule
       rule
     end
 
-    # Returns the Rule registered under name, or nil if not defined.
+    # Returns the PatternRule registered under name, or nil if not defined.
     def rule(name)
       RULES[name.to_sym]
     end
@@ -52,4 +60,8 @@ module RSIP
   end
 end
 
+require "rsip/grammar/token"
+require "rsip/grammar/choice"
+require "rsip/grammar/sequence"
+require "rsip/grammar/rule"
 require "rsip/grammar/sip_grammar"
