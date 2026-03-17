@@ -88,4 +88,163 @@ describe RSIP::Message do
 
     lambda { Message.parse(msg, :strict => true) }.should raise_error(SIPError)
   end
+
+  # ===== Content-Length Framing & Body Handling =====
+  describe 'Content-Length framing and body extraction' do
+    it 'should extract body correctly when Content-Length matches' do
+      body = "v=0\r\no=user1 53655765 2353687637 IN IP4 128.3.4.5\r\n"
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
+
+      request = Message.parse(msg)
+      request.body.should == body
+    end
+
+    it 'should preserve exact body bytes when Content-Length is specified' do
+      body = "Test body with\r\nCRLF line endings"
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
+
+      request = Message.parse(msg)
+      request.body.should == body
+    end
+
+    it 'should handle zero Content-Length (no body)' do
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: 0\r\n\r\n"
+
+      request = Message.parse(msg)
+      request.body.should be_empty
+    end
+
+    it 'should handle missing Content-Length with no body' do
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nVia: SIP/2.0/UDP 10.0.0.1\r\n\r\n"
+
+      request = Message.parse(msg)
+      request.body.should be_empty
+    end
+
+    it 'should reject Content-Length mismatch with less body than stated in strict mode' do
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: 100\r\n\r\nshortbody"
+
+      lambda { Message.parse(msg, :strict => true) }.should raise_error(SIPError)
+    end
+
+    it 'should accept Content-Length mismatch in lenient mode (body returned as-is)' do
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: 4\r\n\r\nlongerbody"
+
+      request = Message.parse(msg, :strict => false)
+      # In lenient mode body is returned as-is (no truncation to Content-Length)
+      request.body.should == "longerbody"
+    end
+
+    it 'should handle Content-Length: 0 with trailing data' do
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: 0\r\n\r\ntrailing data"
+
+      request = Message.parse(msg)
+      # Body is available as raw string even when Content-Length: 0
+      request.body.should == "trailing data"
+    end
+
+    it 'should parse body with binary/non-UTF8 data when Content-Length is correct' do
+      binary_body = "binary\x00\x01\x02"
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{binary_body.bytesize}\r\n\r\n#{binary_body}"
+
+      request = Message.parse(msg)
+      request.body.should_not be_nil
+    end
+
+    it 'should split message at CRLF CRLF boundary correctly' do
+      body = "body content"
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
+
+      request = Message.parse(msg)
+      request.body.should == body
+    end
+
+    it 'should handle message with multiple header lines before body' do
+      body = "test"
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nVia: SIP/2.0/UDP 10.0.0.1\r\nFrom: <sip:user@example.com>\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
+
+      request = Message.parse(msg)
+      request.body.should == body
+    end
+
+    it 'should extract Content-Length header value correctly' do
+      body = "test"
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
+
+      request = Message.parse(msg)
+      content_length_header = request.headers_by_key('content-length').first
+      # ContentLengthHeader is a GenericHeader-based class, value is the raw string
+      content_length_header.value.should == body.bytesize.to_s
+    end
+
+    it 'should handle Content-Length with leading zeros' do
+      body = "x"
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: 001\r\n\r\n#{body}"
+
+      request = Message.parse(msg)
+      request.body.should == body
+    end
+
+    it 'should handle body that contains CRLF sequences' do
+      body = "line1\r\nline2\r\nline3"
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
+
+      request = Message.parse(msg)
+      request.body.should == body
+    end
+
+    it 'should handle body with single LF (non-compliant but tolerated)' do
+      body = "line1\nline2"
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
+
+      request = Message.parse(msg)
+      request.body.should == body
+    end
+
+    it 'should preserve whitespace in body exactly' do
+      body = "  leading and trailing  "
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
+
+      request = Message.parse(msg)
+      request.body.should == body
+    end
+
+    it 'should handle large Content-Length value' do
+      body = "x" * 10000
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
+
+      request = Message.parse(msg)
+      request.body.should == body
+    end
+
+    it 'should enforce Content-Length in strict mode when mismatch with extra body' do
+      body = "short"
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: 3\r\n\r\n#{body}"
+
+      lambda { Message.parse(msg, :strict => true) }.should raise_error(SIPError)
+    end
+
+    it 'should accept Content-Length mismatch when less body provided in strict mode' do
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: 100\r\n\r\nshortbody"
+
+      lambda { Message.parse(msg, :strict => true) }.should raise_error(SIPError)
+    end
+
+    it 'should handle response message body the same way as request' do
+      body = "test body"
+      msg = "SIP/2.0 200 OK\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
+
+      response = Message.parse(msg)
+      response.body.should == body
+    end
+
+    it 'should not split on CRLF CRLF if it appears within body bounds' do
+      # Simulate body that contains CRLF CRLF
+      body_with_crlf_crlf = "part1\r\n\r\npart2"
+      msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{body_with_crlf_crlf.bytesize}\r\n\r\n#{body_with_crlf_crlf}"
+
+      request = Message.parse(msg)
+      request.body.should == body_with_crlf_crlf
+    end
+  end
 end

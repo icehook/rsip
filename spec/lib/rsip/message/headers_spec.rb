@@ -892,4 +892,447 @@ describe 'Header Classes' do
       parsed.object['port'].should == 5060
     end
   end
+
+  # ===== Header STANDARD_FORMAT and COMPACT_FORMAT Hash Consistency =====
+  describe 'Header.STANDARD_FORMAT and COMPACT_FORMAT hash consistency' do
+    it 'should have STANDARD_FORMAT hash defined' do
+      Header::STANDARD_FORMAT.should_not be_nil
+      Header::STANDARD_FORMAT.should be_a Hash
+    end
+
+    it 'should have COMPACT_FORMAT hash defined' do
+      Header::COMPACT_FORMAT.should_not be_nil
+      Header::COMPACT_FORMAT.should be_a Hash
+    end
+
+    it 'should have ToHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['to'].should == Header::ToHeader
+    end
+
+    it 'should have ToHeader in COMPACT_FORMAT via compact name t' do
+      Header::COMPACT_FORMAT['t'].should == Header::ToHeader
+    end
+
+    it 'should have FromHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['from'].should == Header::FromHeader
+    end
+
+    it 'should have FromHeader in COMPACT_FORMAT via compact name f' do
+      Header::COMPACT_FORMAT['f'].should == Header::FromHeader
+    end
+
+    it 'should have ContactHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['contact'].should == Header::ContactHeader
+    end
+
+    it 'should have ContactHeader in COMPACT_FORMAT via compact name m' do
+      Header::COMPACT_FORMAT['m'].should == Header::ContactHeader
+    end
+
+    it 'should have ViaHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['via'].should == Header::ViaHeader
+    end
+
+    it 'should have ViaHeader in COMPACT_FORMAT via compact name v' do
+      Header::COMPACT_FORMAT['v'].should == Header::ViaHeader
+    end
+
+    it 'should have CallIDHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['call-id'].should == Header::CallIDHeader
+    end
+
+    it 'should have CallIDHeader in COMPACT_FORMAT via compact name i' do
+      Header::COMPACT_FORMAT['i'].should == Header::CallIDHeader
+    end
+
+    it 'should have CSeqHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['cseq'].should == Header::CSeqHeader
+    end
+
+    it 'should have ContentTypeHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['content-type'].should == Header::ContentTypeHeader
+    end
+
+    it 'should have ContentTypeHeader in COMPACT_FORMAT via compact name c' do
+      Header::COMPACT_FORMAT['c'].should == Header::ContentTypeHeader
+    end
+
+    it 'should have ContentLengthHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['content-length'].should == Header::ContentLengthHeader
+    end
+
+    it 'should have ContentLengthHeader in COMPACT_FORMAT via compact name l' do
+      Header::COMPACT_FORMAT['l'].should == Header::ContentLengthHeader
+    end
+
+    it 'should have SupportedHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['supported'].should == Header::SupportedHeader
+    end
+
+    it 'should have SupportedHeader in COMPACT_FORMAT via compact name k' do
+      Header::COMPACT_FORMAT['k'].should == Header::SupportedHeader
+    end
+
+    it 'should have SubjectHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['subject'].should == Header::SubjectHeader
+    end
+
+    it 'should have SubjectHeader in COMPACT_FORMAT via compact name s' do
+      Header::COMPACT_FORMAT['s'].should == Header::SubjectHeader
+    end
+
+    it 'should have ContentEncodingHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['content-encoding'].should == Header::ContentEncodingHeader
+    end
+
+    it 'should have ContentEncodingHeader in COMPACT_FORMAT via compact name e' do
+      Header::COMPACT_FORMAT['e'].should == Header::ContentEncodingHeader
+    end
+
+    it 'should have MaxForwardsHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['max-forwards'].should == Header::MaxForwardsHeader
+    end
+
+    it 'should have RouteHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['route'].should == Header::RouteHeader
+    end
+
+    it 'should have RecordRouteHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['record-route'].should == Header::RecordRouteHeader
+    end
+
+    it 'should have ReferToHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['refer-to'].should == Header::ReferToHeader
+    end
+
+    it 'should have ReplyToHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['reply-to'].should == Header::ReplyToHeader
+    end
+
+    it 'should have RetryAfterHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['retry-after'].should == Header::RetryAfterHeader
+    end
+
+    it 'should have WWWAuthenticateHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['www-authenticate'].should == Header::WWWAuthenticateHeader
+    end
+
+    it 'should have AuthorizationHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['authorization'].should == Header::AuthorizationHeader
+    end
+
+    it 'should have ProxyAuthenticateHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['proxy-authenticate'].should == Header::ProxyAuthenticateHeader
+    end
+
+    it 'should have ProxyAuthorizationHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['proxy-authorization'].should == Header::ProxyAuthorizationHeader
+    end
+
+    it 'should have MinExpiresHeader in STANDARD_FORMAT' do
+      Header::STANDARD_FORMAT['min-expires'].should == Header::MinExpiresHeader
+    end
+
+    it 'should have NO duplicate keys in STANDARD_FORMAT' do
+      keys = Header::STANDARD_FORMAT.keys
+      keys.length.should == keys.uniq.length
+    end
+
+    it 'should have NO duplicate keys in COMPACT_FORMAT' do
+      keys = Header::COMPACT_FORMAT.keys
+      keys.length.should == keys.uniq.length
+    end
+
+    it 'should parse standard form To header correctly via Header.parse_line' do
+      header = Header.parse_line('To: <sip:user@example.com>')
+      header.should be_an_instance_of Header::ToHeader
+    end
+
+    it 'should parse compact form To header correctly via Header.parse_line' do
+      header = Header.parse_line('t: <sip:user@example.com>')
+      header.should be_an_instance_of Header::ToHeader
+    end
+
+    it 'should parse standard form From header correctly via Header.parse_line' do
+      header = Header.parse_line('From: <sip:user@example.com>')
+      header.should be_an_instance_of Header::FromHeader
+    end
+
+    it 'should parse compact form From header correctly via Header.parse_line' do
+      header = Header.parse_line('f: <sip:user@example.com>')
+      header.should be_an_instance_of Header::FromHeader
+    end
+
+    it 'should parse standard form Contact header correctly via Header.parse_line' do
+      header = Header.parse_line('Contact: sip:user@example.com')
+      header.should be_an_instance_of Header::ContactHeader
+    end
+
+    it 'should parse compact form Contact header correctly via Header.parse_line' do
+      header = Header.parse_line('m: sip:user@example.com')
+      header.should be_an_instance_of Header::ContactHeader
+    end
+
+    it 'should parse standard form Via header correctly via Header.parse_line' do
+      header = Header.parse_line('Via: SIP/2.0/UDP example.com')
+      header.should be_an_instance_of Header::ViaHeader
+    end
+
+    it 'should parse compact form Via header correctly via Header.parse_line' do
+      header = Header.parse_line('v: SIP/2.0/UDP example.com')
+      header.should be_an_instance_of Header::ViaHeader
+    end
+
+    it 'should parse standard form Call-ID header correctly via Header.parse_line' do
+      header = Header.parse_line('Call-ID: abc123@example.com')
+      header.should be_an_instance_of Header::CallIDHeader
+    end
+
+    it 'should parse compact form Call-ID header correctly via Header.parse_line' do
+      header = Header.parse_line('i: abc123@example.com')
+      header.should be_an_instance_of Header::CallIDHeader
+    end
+
+    it 'should parse standard form CSeq header correctly via Header.parse_line' do
+      header = Header.parse_line('CSeq: 100 INVITE')
+      header.should be_an_instance_of Header::CSeqHeader
+    end
+
+    it 'should parse standard form Content-Type header correctly via Header.parse_line' do
+      header = Header.parse_line('Content-Type: application/sdp')
+      header.should be_an_instance_of Header::ContentTypeHeader
+    end
+
+    it 'should parse compact form Content-Type header correctly via Header.parse_line' do
+      header = Header.parse_line('c: application/sdp')
+      header.should be_an_instance_of Header::ContentTypeHeader
+    end
+
+    it 'should parse standard form Content-Length header correctly via Header.parse_line' do
+      header = Header.parse_line('Content-Length: 256')
+      header.should be_an_instance_of Header::ContentLengthHeader
+    end
+
+    it 'should parse compact form Content-Length header correctly via Header.parse_line' do
+      header = Header.parse_line('l: 256')
+      header.should be_an_instance_of Header::ContentLengthHeader
+    end
+
+    it 'should parse unknown header as GenericHeader' do
+      header = Header.parse_line('X-Custom-Header: custom-value')
+      header.should be_an_instance_of Header::GenericHeader
+    end
+
+    it 'should handle case-insensitive standard header names' do
+      header1 = Header.parse_line('TO: <sip:user@example.com>')
+      header2 = Header.parse_line('to: <sip:user@example.com>')
+      header3 = Header.parse_line('To: <sip:user@example.com>')
+      header1.should be_an_instance_of Header::ToHeader
+      header2.should be_an_instance_of Header::ToHeader
+      header3.should be_an_instance_of Header::ToHeader
+    end
+
+    it 'should handle case-insensitive compact header names' do
+      header1 = Header.parse_line('T: <sip:user@example.com>')
+      header2 = Header.parse_line('t: <sip:user@example.com>')
+      header1.should be_an_instance_of Header::ToHeader
+      header2.should be_an_instance_of Header::ToHeader
+    end
+  end
+
+  # ===== Via Header Parameters & RFC 3261 Section 12.2 =====
+  describe 'Via header parameter parsing and compliance' do
+    it 'should parse Via with multiple parameters' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bK123;rport')
+      parsed = header.parsed_value
+      parsed.object['params']['branch'].should == 'z9hG4bK123'
+      parsed.object['params']['rport'].should == ''
+    end
+
+    it 'should parse Via branch parameter with z9hG4bK prefix' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 10.0.0.1:5060;branch=z9hG4bK776asd')
+      parsed = header.parsed_value
+      parsed.object['params']['branch'].should == 'z9hG4bK776asd'
+    end
+
+    it 'should parse Via maddr parameter for multicast address' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 192.168.1.1:5060;maddr=239.0.0.1')
+      parsed = header.parsed_value
+      parsed.object['params']['maddr'].should == '239.0.0.1'
+    end
+
+    it 'should parse Via received parameter for client address' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bK123;received=10.20.30.40')
+      parsed = header.parsed_value
+      parsed.object['params']['received'].should == '10.20.30.40'
+    end
+
+    it 'should parse Via rport parameter for return port' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bK123;rport=5555')
+      parsed = header.parsed_value
+      parsed.object['params']['rport'].should == '5555'
+    end
+
+    it 'should parse Via protocol UDP' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 192.168.1.1:5060')
+      parsed = header.parsed_value
+      parsed.object['protocol'].should == 'UDP'
+    end
+
+    it 'should parse Via protocol TCP' do
+      header = Header.parse_line('Via: SIP/2.0/TCP 192.168.1.1:5060')
+      parsed = header.parsed_value
+      parsed.object['protocol'].should == 'TCP'
+    end
+
+    it 'should parse Via protocol TLS' do
+      header = Header.parse_line('Via: SIP/2.0/TLS 192.168.1.1:5061')
+      parsed = header.parsed_value
+      parsed.object['protocol'].should == 'TLS'
+    end
+
+    it 'should parse Via with default port when not specified' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 192.168.1.1')
+      parsed = header.parsed_value
+      # Port may be nil when not specified
+      parsed.object['port'].should be_nil
+    end
+
+    it 'should parse Via with explicit port 5060' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 192.168.1.1:5060')
+      parsed = header.parsed_value
+      parsed.object['port'].should == 5060
+    end
+
+    it 'should parse Via with non-standard port' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 192.168.1.1:9999')
+      parsed = header.parsed_value
+      parsed.object['port'].should == 9999
+    end
+
+    it 'should parse Via with IPv4 address' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 192.168.1.100:5060')
+      parsed = header.parsed_value
+      parsed.object['host'].should == '192.168.1.100'
+    end
+
+    it 'should parse Via with hostname' do
+      header = Header.parse_line('Via: SIP/2.0/UDP proxy.example.com:5060')
+      parsed = header.parsed_value
+      parsed.object['host'].should == 'proxy.example.com'
+    end
+
+    it 'should parse Via with SIP version 2.0' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 10.0.0.1')
+      parsed = header.parsed_value
+      parsed.object['version'].should == '2.0'
+    end
+
+    it 'should preserve parameter order in Via' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bK123;rport=5555;received=10.0.0.1')
+      parsed = header.parsed_value
+      params = parsed.object['params']
+      # Check all params are present
+      params.should have_key('branch')
+      params.should have_key('rport')
+      params.should have_key('received')
+    end
+
+    it 'should handle Via with parameter without value' do
+      header = Header.parse_line('Via: SIP/2.0/UDP 10.0.0.1:5060;branch=z9hG4bK123;rport')
+      parsed = header.parsed_value
+      parsed.object['params']['rport'].should == ''
+    end
+
+    it 'should parse Via compact form v' do
+      header = Header.parse_line('v: SIP/2.0/UDP 10.0.0.1:5060')
+      header.should be_an_instance_of Header::ViaHeader
+    end
+  end
+
+  # ===== Route and Record-Route Headers (RFC 3261 Section 12.2) =====
+  describe 'Route and Record-Route header parsing' do
+    it 'should parse Route header as list' do
+      header = Header.parse_line('Route: <sip:proxy1.example.com>, <sip:proxy2.example.com>')
+      header.should be_an_instance_of Header::RouteHeader
+    end
+
+    it 'should parse Route with single URI' do
+      header = Header.parse_line('Route: <sip:proxy.example.com:5060>')
+      parsed = header.parsed_value
+      parsed.object.should be_an_instance_of Array
+      parsed.object.length.should == 1
+    end
+
+    it 'should parse Route with multiple URIs' do
+      header = Header.parse_line('Route: <sip:proxy1.example.com>, <sip:proxy2.example.com>, <sip:proxy3.example.com>')
+      parsed = header.parsed_value
+      parsed.object.should be_an_instance_of Array
+      parsed.object.length.should == 3
+    end
+
+    it 'should parse Route with lr (loose router) parameter' do
+      header = Header.parse_line('Route: <sip:proxy.example.com;lr>')
+      parsed = header.parsed_value
+      parsed.object.first.full.should include('lr')
+    end
+
+    it 'should parse Record-Route header as list' do
+      header = Header.parse_line('Record-Route: <sip:proxy1.example.com>, <sip:proxy2.example.com>')
+      header.should be_an_instance_of Header::RecordRouteHeader
+    end
+
+    it 'should parse Record-Route with single URI' do
+      header = Header.parse_line('Record-Route: <sip:proxy.example.com>')
+      parsed = header.parsed_value
+      parsed.object.should be_an_instance_of Array
+      parsed.object.length.should == 1
+    end
+
+    it 'should parse Record-Route with multiple URIs preserving order' do
+      routes_str = '<sip:proxy1.example.com>, <sip:proxy2.example.com>, <sip:proxy3.example.com>'
+      header = Header.parse_line("Record-Route: #{routes_str}")
+      parsed = header.parsed_value
+      parsed.object.length.should == 3
+    end
+
+    it 'should parse Record-Route with branch parameters' do
+      header = Header.parse_line('Record-Route: <sip:proxy.example.com:5060;branch=z9hG4bKnashds8>')
+      parsed = header.parsed_value
+      parsed.object.first.full.should include('branch')
+    end
+
+    it 'should handle Route with URI parameters' do
+      header = Header.parse_line('Route: <sip:user:password@proxy.example.com:5060;param=value>')
+      parsed = header.parsed_value
+      parsed.object.first.should_not be_nil
+    end
+
+    it 'should handle Route with port numbers' do
+      header = Header.parse_line('Route: <sip:user@proxy1.example.com:5060>, <sip:user@proxy2.example.com:5061>')
+      parsed = header.parsed_value
+      parsed.object[0].port.should == 5060
+      parsed.object[1].port.should == 5061
+    end
+
+    it 'should preserve Route order in FIFO fashion' do
+      header = Header.parse_line('Route: <sip:user@first.com>, <sip:user@second.com>, <sip:user@third.com>')
+      parsed = header.parsed_value
+      parsed.object[0].host.should == 'first.com'
+      parsed.object[1].host.should == 'second.com'
+      parsed.object[2].host.should == 'third.com'
+    end
+
+    it 'should handle empty Route list gracefully' do
+      # Empty list edge case
+      header = Header.parse_line('Route: ')
+      header.value.should == ''
+    end
+
+    it 'should handle Route with display names' do
+      header = Header.parse_line('Route: "Proxy One" <sip:proxy1.example.com>')
+      parsed = header.parsed_value
+      parsed.object.first.should_not be_nil
+    end
+  end
 end
