@@ -1,0 +1,676 @@
+require 'spec_helper'
+
+include RSIP::Message
+
+describe "Header Classes" do
+  # ===== ToHeader Tests =====
+  describe "ToHeader" do
+    it "should parse from standard header name 'To'" do
+      header = Header.parse_line("To: <sip:user@example.com>")
+      header.should be_an_instance_of Header::ToHeader
+    end
+
+    it "should parse from compact header name 't'" do
+      header = Header.parse_line("t: <sip:user@example.com>")
+      header.should be_an_instance_of Header::ToHeader
+    end
+
+    it "should return 'To' for default_name" do
+      header = Header.parse_line("To: <sip:user@example.com>")
+      header.default_name.should == 'To'
+    end
+
+    it "should return 't' for compact_name" do
+      header = Header.parse_line("To: <sip:user@example.com>")
+      header.compact_name.should == 't'
+    end
+
+    it "should lazy-parse To header with tag parameter" do
+      header = Header.parse_line("To: <sip:user@example.com>;tag=123456")
+      parsed = header.parsed_value
+      parsed.should be_an_instance_of Header::ParsedValue
+    end
+
+    it "should preserve quoted display name in To header" do
+      header = Header.parse_line('To: "John Doe" <sip:john@example.com>')
+      header.value.should match(/John Doe/)
+    end
+
+    it "should handle To header with multiple parameters" do
+      header = Header.parse_line("To: <sip:user@example.com>;tag=123;param2=value2")
+      header.value.should match(/tag=123/)
+      header.value.should match(/param2=value2/)
+    end
+  end
+
+  # ===== FromHeader Tests =====
+  describe "FromHeader" do
+    it "should parse from standard header name 'From'" do
+      header = Header.parse_line("From: <sip:user@example.com>")
+      header.should be_an_instance_of Header::FromHeader
+    end
+
+    it "should parse from compact header name 'f'" do
+      header = Header.parse_line("f: <sip:user@example.com>")
+      header.should be_an_instance_of Header::FromHeader
+    end
+
+    it "should return 'From' for default_name" do
+      header = Header.parse_line("From: <sip:user@example.com>")
+      header.default_name.should == 'From'
+    end
+
+    it "should return 'f' for compact_name" do
+      header = Header.parse_line("From: <sip:user@example.com>")
+      header.compact_name.should == 'f'
+    end
+
+    it "should lazy-parse From header with tag parameter" do
+      header = Header.parse_line("From: <sip:user@example.com>;tag=456789")
+      parsed = header.parsed_value
+      parsed.should be_an_instance_of Header::ParsedValue
+    end
+
+    it "should preserve From header tag for dialog creation" do
+      header = Header.parse_line("From: \"Alice\" <sip:alice@example.com>;tag=123")
+      header.value.should match(/tag=123/)
+    end
+  end
+
+  # ===== ViaHeader Tests =====
+  describe "ViaHeader" do
+    it "should parse from standard header name 'Via'" do
+      header = Header.parse_line("Via: SIP/2.0/UDP 10.0.0.1:5060")
+      header.should be_an_instance_of Header::ViaHeader
+    end
+
+    it "should parse from compact header name 'v'" do
+      header = Header.parse_line("v: SIP/2.0/UDP 10.0.0.1:5060")
+      header.should be_an_instance_of Header::ViaHeader
+    end
+
+    it "should return 'Via' for default_name" do
+      header = Header.parse_line("Via: SIP/2.0/UDP 10.0.0.1:5060")
+      header.default_name.should == 'Via'
+    end
+
+    it "should return 'v' for compact_name" do
+      header = Header.parse_line("Via: SIP/2.0/UDP 10.0.0.1:5060")
+      header.compact_name.should == 'v'
+    end
+
+    it "should parse Via header with protocol TCP" do
+      header = Header.parse_line("Via: SIP/2.0/TCP 10.0.0.1:5061")
+      header.value.should match(/TCP/)
+    end
+
+    it "should parse Via header with branch parameter" do
+      header = Header.parse_line("Via: SIP/2.0/UDP 10.0.0.1:5060;branch=z9hG4bK123456")
+      header.value.should match(/branch=z9hG4bK123456/)
+    end
+
+    it "should parse Via header with rport parameter" do
+      header = Header.parse_line("Via: SIP/2.0/UDP 10.0.0.1:5060;rport=5060")
+      header.value.should match(/rport=5060/)
+    end
+
+    it "should lazy-parse Via header version protocol host port" do
+      header = Header.parse_line("Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bK999")
+      parsed = header.parsed_value
+      parsed.should be_an_instance_of Header::ParsedValue
+      parsed.object.should include('version')
+      parsed.object.should include('protocol')
+      parsed.object.should include('host')
+      parsed.object.should include('port')
+    end
+
+    it "should handle Via header without explicit port" do
+      header = Header.parse_line("Via: SIP/2.0/UDP 10.0.0.1")
+      header.value.should match(/10\.0\.0\.1/)
+    end
+
+    it "should preserve Via header parameter order" do
+      header = Header.parse_line("Via: SIP/2.0/UDP 10.0.0.1:5060;branch=z9hG4bKabc;received=192.168.1.1;rport=5555")
+      header.value.should match(/branch=z9hG4bKabc.*received=192\.168\.1\.1.*rport=5555/)
+    end
+  end
+
+  # ===== ContactHeader Tests =====
+  describe "ContactHeader" do
+    it "should parse from standard header name 'Contact'" do
+      header = Header.parse_line("Contact: <sip:user@10.0.0.1:5060>")
+      header.should be_an_instance_of Header::ContactHeader
+    end
+
+    it "should parse from compact header name 'm'" do
+      header = Header.parse_line("m: <sip:user@10.0.0.1:5060>")
+      header.should be_an_instance_of Header::ContactHeader
+    end
+
+    it "should return 'Contact' for default_name" do
+      header = Header.parse_line("Contact: <sip:user@10.0.0.1:5060>")
+      header.default_name.should == 'Contact'
+    end
+
+    it "should return 'm' for compact_name" do
+      header = Header.parse_line("Contact: <sip:user@10.0.0.1:5060>")
+      header.compact_name.should == 'm'
+    end
+
+    it "should parse Contact header with expires parameter" do
+      header = Header.parse_line("Contact: <sip:user@10.0.0.1>;expires=3600")
+      header.value.should match(/expires=3600/)
+    end
+
+    it "should lazy-parse Contact header with multiple addresses (comma-separated)" do
+      header = Header.parse_line("Contact: <sip:user1@10.0.0.1>, <sip:user2@10.0.0.2>")
+      parsed = header.parsed_value
+      parsed.should be_an_instance_of Header::ParsedValue
+      parsed.object.should be_an_instance_of Array
+      parsed.object.length.should == 2
+    end
+
+    it "should parse Contact header with display name and port" do
+      header = Header.parse_line('Contact: "Alice" <sip:alice@10.0.0.1:5061>')
+      header.value.should match(/Alice/)
+      header.value.should match(/5061/)
+    end
+  end
+
+  # ===== CSeqHeader Tests =====
+  describe "CSeqHeader" do
+    it "should parse CSeq header with sequence and method" do
+      header = Header.parse_line("CSeq: 1 INVITE")
+      header.should be_an_instance_of Header::CSeqHeader
+    end
+
+    it "should return 'CSeq' for default_name" do
+      header = Header.parse_line("CSeq: 1 INVITE")
+      header.default_name.should == 'CSeq'
+    end
+
+    it "should lazy-parse CSeq header extracting sequence number and method" do
+      header = Header.parse_line("CSeq: 42 BYE")
+      parsed = header.parsed_value
+      parsed.should be_an_instance_of Header::ParsedValue
+      parsed.object['seq'].should == 42
+      parsed.object['method'].should == 'BYE'
+    end
+
+    it "should parse CSeq with OPTIONS method" do
+      header = Header.parse_line("CSeq: 100 OPTIONS")
+      parsed = header.parsed_value
+      parsed.object['method'].should == 'OPTIONS'
+    end
+
+    it "should parse CSeq with large sequence number" do
+      header = Header.parse_line("CSeq: 999999 ACK")
+      parsed = header.parsed_value
+      parsed.object['seq'].should == 999999
+    end
+
+    it "should handle CSeq with whitespace variations" do
+      header = Header.parse_line("CSeq:  123   REGISTER")
+      parsed = header.parsed_value
+      parsed.object['seq'].should == 123
+      parsed.object['method'].should == 'REGISTER'
+    end
+  end
+
+  # ===== CallIDHeader Tests =====
+  describe "CallIDHeader" do
+    it "should parse from standard header name 'Call-ID'" do
+      header = Header.parse_line("Call-ID: call-abc123@192.168.1.1")
+      header.should be_an_instance_of Header::CallIDHeader
+    end
+
+    it "should parse from compact header name 'i'" do
+      header = Header.parse_line("i: call-xyz789@192.168.1.1")
+      header.should be_an_instance_of Header::CallIDHeader
+    end
+
+    it "should return 'Call-ID' for default_name" do
+      header = Header.parse_line("Call-ID: call123@example.com")
+      header.default_name.should == 'Call-ID'
+    end
+
+    it "should preserve Call-ID with special characters" do
+      header = Header.parse_line("Call-ID: 8052373-3546475198-453386@ny75_msc1.example.net")
+      header.value.should match(/8052373-3546475198-453386/)
+      header.value.should match(/ny75_msc1.example.net/)
+    end
+
+    it "should handle Call-ID with hyphens and underscores" do
+      header = Header.parse_line("Call-ID: abc-def_123@host.com")
+      header.value.should match(/abc-def_123/)
+    end
+  end
+
+  # ===== ContentTypeHeader Tests =====
+  describe "ContentTypeHeader" do
+    it "should parse from standard header name 'Content-Type'" do
+      header = Header.parse_line("Content-Type: application/sdp")
+      header.should be_an_instance_of Header::ContentTypeHeader
+    end
+
+    it "should parse from compact header name 'c'" do
+      header = Header.parse_line("c: application/sdp")
+      header.should be_an_instance_of Header::ContentTypeHeader
+    end
+
+    it "should return 'Content-Type' for default_name" do
+      header = Header.parse_line("Content-Type: application/sdp")
+      header.default_name.should == 'Content-Type'
+    end
+
+    it "should return 'c' for compact_name" do
+      header = Header.parse_line("Content-Type: application/sdp")
+      header.compact_name.should == 'c'
+    end
+
+    it "should preserve Content-Type with parameters (charset)" do
+      header = Header.parse_line("Content-Type: text/plain; charset=UTF-8")
+      header.value.should match(/charset=UTF-8/)
+    end
+
+    it "should handle Content-Type application/json" do
+      header = Header.parse_line("Content-Type: application/json")
+      header.value.should match(/application\/json/)
+    end
+  end
+
+  # ===== ContentLengthHeader Tests =====
+  describe "ContentLengthHeader" do
+    it "should parse from standard header name 'Content-Length'" do
+      header = Header.parse_line("Content-Length: 512")
+      header.should be_an_instance_of Header::ContentLengthHeader
+    end
+
+    it "should parse from compact header name 'l'" do
+      header = Header.parse_line("l: 256")
+      header.should be_an_instance_of Header::ContentLengthHeader
+    end
+
+    it "should return 'Content-Length' for default_name" do
+      header = Header.parse_line("Content-Length: 512")
+      header.default_name.should == 'Content-Length'
+    end
+
+    it "should return 'l' for compact_name" do
+      header = Header.parse_line("Content-Length: 512")
+      header.compact_name.should == 'l'
+    end
+
+    it "should preserve numeric Content-Length value" do
+      header = Header.parse_line("Content-Length: 1024")
+      header.value.should match(/1024/)
+    end
+
+    it "should handle Content-Length: 0 for empty body" do
+      header = Header.parse_line("Content-Length: 0")
+      header.value.should match(/0/)
+    end
+  end
+
+  # ===== SupportedHeader Tests (via compact form) =====
+  describe "SupportedHeader (via 'k' compact form)" do
+    it "should parse from compact header name 'k'" do
+      header = Header.parse_line("k: replaces")
+      header.should be_an_instance_of Header::SupportedHeader
+    end
+
+    it "should have SupportedHeader with compact_name 'k'" do
+      header = Header.parse_line("k: timer")
+      header.compact_name.should == 'k'
+    end
+
+    it "should handle k header with multiple comma-separated tokens" do
+      header = Header.parse_line("k: timer, replaces, 100rel")
+      header.value.should match(/timer/)
+      header.value.should match(/replaces/)
+      header.value.should match(/100rel/)
+    end
+
+    it "should preserve k header with single token" do
+      header = Header.parse_line("k: replaces")
+      header.value.should match(/replaces/)
+    end
+  end
+
+  # ===== RouteHeader Tests =====
+  describe "RouteHeader" do
+    it "should parse Route header with SIP URI" do
+      header = Header.parse_line("Route: <sip:proxy.example.com;lr>")
+      header.should be_an_instance_of Header::RouteHeader
+    end
+
+    it "should return 'Route' for default_name" do
+      header = Header.parse_line("Route: <sip:proxy.example.com;lr>")
+      header.default_name.should == 'Route'
+    end
+
+    it "should lazy-parse Route header with multiple URIs" do
+      header = Header.parse_line("Route: <sip:proxy1.com;lr>, <sip:proxy2.com;lr>")
+      parsed = header.parsed_value
+      parsed.should be_an_instance_of Header::ParsedValue
+      parsed.object.should be_an_instance_of Array
+      parsed.object.length.should == 2
+    end
+
+    it "should preserve Route header lr parameter" do
+      header = Header.parse_line("Route: <sip:proxy.example.com;lr>")
+      header.value.should match(/lr/)
+    end
+  end
+
+  # ===== RecordRouteHeader Tests =====
+  describe "RecordRouteHeader" do
+    it "should parse Record-Route header" do
+      header = Header.parse_line("Record-Route: <sip:proxy1.example.com;lr>")
+      header.should be_an_instance_of Header::RecordRouteHeader
+    end
+
+    it "should return 'Record-Route' for default_name" do
+      header = Header.parse_line("Record-Route: <sip:proxy1.example.com;lr>")
+      header.default_name.should == 'Record-Route'
+    end
+
+    it "should lazy-parse Record-Route with multiple proxies" do
+      header = Header.parse_line("Record-Route: <sip:proxy1.com;lr>, <sip:proxy2.com;lr>")
+      parsed = header.parsed_value
+      parsed.should be_an_instance_of Header::ParsedValue
+      parsed.object.should be_an_instance_of Array
+    end
+
+    it "should preserve Record-Route parameters" do
+      header = Header.parse_line("Record-Route: <sip:proxy.example.com;ftag=abc123;lr>")
+      header.value.should match(/ftag=abc123/)
+      header.value.should match(/lr/)
+    end
+  end
+
+  # ===== ReferToHeader Tests =====
+  describe "ReferToHeader" do
+    it "should parse Refer-To header" do
+      header = Header.parse_line("Refer-To: <sip:user@example.com>")
+      header.should be_an_instance_of Header::ReferToHeader
+    end
+
+    it "should return 'Refer-To' for default_name" do
+      header = Header.parse_line("Refer-To: <sip:user@example.com>")
+      header.default_name.should == 'Refer-To'
+    end
+
+    it "should lazy-parse Refer-To with display name" do
+      header = Header.parse_line('Refer-To: "Alice" <sip:alice@example.com>')
+      parsed = header.parsed_value
+      parsed.should be_an_instance_of Header::ParsedValue
+    end
+  end
+
+  # ===== PAssertedIdentityHeader Tests =====
+  describe "PAssertedIdentityHeader" do
+    it "should parse P-Asserted-Identity header" do
+      header = Header.parse_line("P-Asserted-Identity: <sip:user@example.com>")
+      header.should be_an_instance_of Header::PAssertedIdentityHeader
+    end
+
+    it "should return 'P-Asserted-Identity' for default_name" do
+      header = Header.parse_line("P-Asserted-Identity: <sip:user@example.com>")
+      header.default_name.should == 'P-Asserted-Identity'
+    end
+
+    it "should preserve P-Asserted-Identity with quoted display name" do
+      header = Header.parse_line('P-Asserted-Identity: "Bob" <sip:bob@example.com>')
+      header.value.should match(/Bob/)
+    end
+  end
+
+  # ===== PChargeInfoHeader Tests =====
+  describe "PChargeInfoHeader" do
+    it "should parse P-Charge-Info header" do
+      header = Header.parse_line("P-Charge-Info: <sip:billing@example.com>")
+      header.should be_an_instance_of Header::PChargeInfoHeader
+    end
+
+    it "should return 'P-Charge-Info' for default_name" do
+      header = Header.parse_line("P-Charge-Info: <sip:billing@example.com>")
+      header.default_name.should == 'P-Charge-Info'
+    end
+
+    it "should preserve P-Charge-Info URI" do
+      header = Header.parse_line("P-Charge-Info: <sip:+14155552671@example.com>")
+      header.value.should match(/\+14155552671/)
+    end
+  end
+
+  # ===== PPreferredIdentityHeader Tests =====
+  describe "PPreferredIdentityHeader" do
+    it "should parse P-Preferred-Identity header" do
+      header = Header.parse_line("P-Preferred-Identity: <sip:user@example.com>")
+      header.should be_an_instance_of Header::PPreferredIdentityHeader
+    end
+
+    it "should return 'P-Preferred-Identity' for default_name" do
+      header = Header.parse_line("P-Preferred-Identity: <sip:user@example.com>")
+      header.default_name.should == 'P-Preferred-Identity'
+    end
+  end
+
+  # ===== MaxForwardsHeader Tests =====
+  describe "MaxForwardsHeader" do
+    it "should parse Max-Forwards header" do
+      header = Header.parse_line("Max-Forwards: 70")
+      header.should be_an_instance_of Header::MaxForwardsHeader
+    end
+
+    it "should return 'Max-Forwards' for default_name" do
+      header = Header.parse_line("Max-Forwards: 70")
+      header.default_name.should == 'Max-Forwards'
+    end
+
+    it "should preserve Max-Forwards numeric value" do
+      header = Header.parse_line("Max-Forwards: 67")
+      header.value.should match(/67/)
+    end
+  end
+
+  # ===== GenericHeader Tests =====
+  describe "GenericHeader (unmapped headers)" do
+    it "should parse unmapped header as GenericHeader" do
+      header = Header.parse_line("X-Custom-Header: custom-value")
+      header.should be_an_instance_of Header::GenericHeader
+    end
+
+    it "should preserve custom header names case-insensitively" do
+      header = Header.parse_line("X-Custom-Header: value")
+      header.key.downcase.should == 'x-custom-header'
+    end
+
+    it "should handle User-Agent as GenericHeader" do
+      header = Header.parse_line("User-Agent: Asterisk PBX")
+      header.should be_an_instance_of Header::GenericHeader
+      header.value.should match(/Asterisk PBX/)
+    end
+
+    it "should handle Allow-Events as GenericHeader" do
+      header = Header.parse_line("Allow-Events: refer")
+      header.value.should match(/refer/)
+    end
+
+    it "should handle Date as GenericHeader" do
+      header = Header.parse_line("Date: Thu, 25 Oct 2012 17:53:18 GMT")
+      header.value.should match(/Thu/)
+    end
+
+    it "should handle Server as GenericHeader" do
+      header = Header.parse_line("Server: KETEL Research SRS 1.9.65-11112116")
+      header.value.should match(/KETEL/)
+    end
+  end
+
+  # ===== Header Parsing Edge Cases =====
+  describe "Header parsing edge cases" do
+    it "should handle header with empty value" do
+      header = Header.parse_line("X-Empty:")
+      header.should_not be_nil
+      header.key.downcase.should == 'x-empty'
+      header.value.should == ""
+    end
+
+    it "should handle header with spaces around colon" do
+      header = Header.parse_line("To  :  <sip:user@example.com>")
+      header.should be_an_instance_of Header::ToHeader
+    end
+
+    it "should handle header with tabs and spaces" do
+      header = Header.parse_line("From\t:\t<sip:user@example.com>")
+      header.should be_an_instance_of Header::FromHeader
+    end
+
+    it "should preserve multi-line header (folded) in raw value" do
+      # This tests CRLF folding behavior
+      folded = "To: <sip:user@example.com>;\r\n tag=123"
+      header = Header.parse_line(folded)
+      header.should be_an_instance_of Header::ToHeader
+    end
+
+    it "should handle header with quoted string containing colon" do
+      header = Header.parse_line('To: "User:Name" <sip:user@example.com>')
+      header.value.should match(/User:Name/)
+    end
+
+    it "should preserve case in header names for serialization" do
+      header = Header.parse_line("Call-ID: abc123@example.com")
+      header.default_name.should == 'Call-ID'
+    end
+  end
+
+  # ===== ParsedValue Integration Tests =====
+  describe "ParsedValue lazy evaluation" do
+    it "should not parse header value until accessed" do
+      header = Header.parse_line("Via: SIP/2.0/UDP 10.0.0.1:5060;branch=z9hG4bK123")
+      # Value should be raw string initially
+      header.value.should be_a String
+      # parsed_value should return ParsedValue
+      parsed = header.parsed_value
+      parsed.should be_an_instance_of Header::ParsedValue
+    end
+
+    it "should cache parsed value after first access" do
+      header = Header.parse_line("CSeq: 1 INVITE")
+      parsed1 = header.parsed_value
+      parsed2 = header.parsed_value
+      # Both calls should return the same instance (cached)
+      parsed1.object_id.should == parsed2.object_id
+    end
+
+    it "should parse To header address of record with parameters" do
+      header = Header.parse_line("To: <sip:user@example.com>;tag=123;expires=3600")
+      parsed = header.parsed_value
+      # Should contain URI and parameters
+      parsed.should be_a Header::ParsedValue
+    end
+
+    it "should handle Contact header with comma-separated URIs" do
+      header = Header.parse_line("Contact: <sip:a@10.0.0.1>, <sip:b@10.0.0.2>, <sip:c@10.0.0.3>")
+      parsed = header.parsed_value
+      parsed.object.should be_an_instance_of Array
+      parsed.object.length.should == 3
+    end
+  end
+
+  # ===== Compact Header Round-Trip Tests =====
+  describe "Compact header round-trip preservation" do
+    it "should serialize Via header preserving key" do
+      header = Header.parse_line("v: SIP/2.0/UDP 10.0.0.1:5060")
+      serialized = header.serialize
+      serialized.should include('v:')
+    end
+
+    it "should serialize To header preserving key" do
+      header = Header.parse_line("t: <sip:user@example.com>")
+      serialized = header.serialize
+      serialized.should include('t:')
+    end
+
+    it "should serialize From header preserving key" do
+      header = Header.parse_line("f: <sip:user@example.com>;tag=123")
+      serialized = header.serialize
+      serialized.should include('f:')
+    end
+
+    it "should serialize Contact header preserving key" do
+      header = Header.parse_line("m: <sip:user@10.0.0.1>")
+      serialized = header.serialize
+      serialized.should include('m:')
+    end
+
+    it "should preserve non-compact header format when parsed as standard name" do
+      header = Header.parse_line("Via: SIP/2.0/UDP 10.0.0.1:5060")
+      serialized = header.serialize
+      # Standard Via should serialize with 'Via', not 'v'
+      serialized.downcase.should include('via:')
+    end
+  end
+
+  # ===== Repeated Headers Tests =====
+  describe "Repeated headers handling" do
+    it "should recognize all Via headers from INVITE fixture" do
+      msg = Message.parse(INVITE)
+      via_headers = msg.headers_by_key('via')
+      via_headers.should_not be_nil
+      via_headers.should be_an_instance_of Array
+    end
+
+    it "should recognize all Contact headers from INVITE fixture" do
+      msg = Message.parse(INVITE)
+      contact_headers = msg.headers_by_key('contact')
+      contact_headers.length.should > 1
+    end
+
+    it "should recognize all Allow-Events headers from INVITE fixture" do
+      msg = Message.parse(INVITE)
+      allow_events = msg.headers_by_key('allow-events')
+      allow_events.length.should > 1
+    end
+
+    it "should parse multiple Record-Route headers in INVITE_WITH_COMPACT_HEADERS" do
+      msg = Message.parse(INVITE_WITH_COMPACT_HEADERS)
+      rr_headers = msg.headers_by_key('record-route')
+      rr_headers.should_not be_empty
+    end
+
+    it "should access each repeated header individually" do
+      msg = Message.parse(INVITE)
+      via_headers = msg.headers_by_key('via')
+      via_headers.each do |h|
+        h.should be_an_instance_of Header::ViaHeader
+      end
+    end
+  end
+
+  # ===== Header Serialization Tests =====
+  describe "Header serialization format" do
+    it "should serialize header with colon separator" do
+      header = Header.parse_line("To: <sip:user@example.com>")
+      serialized = header.serialize
+      serialized.should include(':')
+    end
+
+    it "should preserve header value in serialization" do
+      original_value = "<sip:user@example.com>"
+      header = Header.parse_line("To: #{original_value}")
+      serialized = header.serialize
+      # Serialized format is "Key: Value"
+      serialized.should include('user@example.com')
+    end
+
+    it "should have string serialization format" do
+      header = Header.parse_line("Call-ID: abc123@example.com")
+      serialized = header.serialize
+      serialized.should be_a String
+      serialized.should match(/Call-ID:/)
+    end
+  end
+end

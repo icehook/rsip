@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 RSIP is a Ruby gem for parsing and building SIP (Session Initiation Protocol) messages. It intentionally does not aim for full RFC compliance — it focuses on practical, real-world telecom use cases (NPDI, routing numbers, ANI extraction, dial codes, etc.).
 
-**Version:** 0.2.8 | **Author:** klarrimore@icehook.com | **Repo:** github.com/icehook/rsip
+**Version:** 0.2.9 | **Author:** <klarrimore@icehook.com> | **Repo:** github.com/icehook/rsip
 
 ## Common Commands
 

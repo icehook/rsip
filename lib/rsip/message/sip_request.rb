@@ -130,7 +130,7 @@ module RSIP
         base_headers = @headers_map.values_at(*SIPResponse::BASE_HEADER_KEYS)
         base_headers.flatten!.compact!
         headers = Header.order_by_line_number base_headers
-        headers += additional_headers
+        headers += additional_headers if additional_headers.is_a?(Array)
 
         SIPResponse.build('2.0', status, headers, options)
       end
