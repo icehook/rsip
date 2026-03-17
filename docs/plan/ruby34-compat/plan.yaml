@@ -1,0 +1,168 @@
+plan_id: ruby34-compat
+objective: Clean up fix/ruby34-compat branch and ship -- remove duplicate header classes, move pry to development dependency, and open a pull request
+created_at: "2026-03-18"
+created_by: gem-planner
+status: completed
+research_confidence: high
+
+tldr: |
+  Cleanup and verification are complete on fix/ruby34-compat and PR #7 is open against master.
+  Duplicate header classes were removed, pry was moved to a development dependency, and parser string normalization no longer mutates caller-provided strings.
+  The full RSpec suite passes under Ruby 3.4.9 via mise exec ruby@3.4-dev with no deprecation warnings.
+
+open_questions: []
+
+pre_mortem:
+  overall_risk_level: low
+  critical_failure_modes:
+    - scenario: Removing duplicate header classes changes Ruby's class reopening behavior
+      likelihood: low
+      impact: low
+      mitigation: The duplicates are exact copies -- Ruby reopens the class and redefines identical methods. Removing the second copy has no runtime effect. Tests confirm.
+    - scenario: Moving pry to dev dep breaks downstream consumers who relied on it transitively
+      likelihood: low
+      impact: low
+      mitigation: pry is never required in lib/ code, so no runtime path depends on it. Any downstream consumer using pry independently already has their own dependency.
+  assumptions:
+    - All 605 existing tests continue to pass after cleanup
+    - No downstream consumers depend on rsip pulling in pry at runtime
+
+implementation_specification:
+  code_structure: Minimal edits to two existing files only
+  affected_areas:
+    - lib/rsip/message/headers/header.rb (remove duplicate class definitions)
+    - rsip.gemspec (move pry from add_runtime_dependency to add_development_dependency)
+  component_details:
+    - component: Header module
+      responsibility: Remove 7 duplicate class definitions (lines ~420-475) that are exact copies of earlier definitions (~360-415)
+      interfaces: []
+    - component: Gemspec
+      responsibility: Move pry from runtime to development dependency
+      interfaces: []
+  dependencies: []
+  integration_points:
+    - Existing test suite validates no regressions
+
+tasks:
+  - id: task-001
+    title: Remove duplicate header class definitions
+    description: |
+      Remove the second occurrence of 7 duplicate class definitions in lib/rsip/message/headers/header.rb:
+      ContentEncodingHeader, ReplyToHeader, RetryAfterHeader, WWWAuthenticateHeader,
+      AuthorizationHeader, ProxyAuthenticateHeader, ProxyAuthorizationHeader.
+      These are exact copies that Ruby silently reopens. Removing them cleans up the file with no behavior change.
+    agent: gem-implementer
+    priority: high
+    status: completed
+    dependencies: []
+    context_files:
+      - "lib/rsip/message/headers/header.rb": "Lines ~360-475 contain both first and duplicate definitions"
+    estimated_effort: small
+    estimated_files: 1
+    estimated_lines: 60
+    focus_area: header cleanup
+    verification:
+      - bundle exec rspec passes with 605 examples, 0 failures
+      - grep confirms each class is defined exactly once
+    acceptance_criteria:
+      - Each of the 7 header classes appears exactly once in header.rb
+      - All tests pass unchanged
+    failure_modes:
+      - scenario: Wrong copy removed (first instead of second)
+        likelihood: low
+        impact: medium
+        mitigation: Verify by diffing that STANDARD_FORMAT references remain after the surviving definitions
+    tech_stack:
+      - ruby
+    test_coverage: existing suite covers all header types
+    requires_review: false
+    review_depth: null
+    security_sensitive: false
+
+  - id: task-002
+    title: Move pry from runtime to development dependency
+    description: |
+      In rsip.gemspec, change `gem.add_runtime_dependency 'pry'` to `gem.add_development_dependency 'pry'`.
+      pry is never required in any lib/ file and should not be shipped as a runtime dependency.
+    agent: gem-implementer
+    priority: medium
+    status: completed
+    dependencies: []
+    context_files:
+      - "rsip.gemspec": "Last line has gem.add_runtime_dependency 'pry'"
+    estimated_effort: small
+    estimated_files: 1
+    estimated_lines: 1
+    focus_area: gem hygiene
+    verification:
+      - bundle exec rspec passes
+      - gemspec no longer lists pry as runtime dep
+    acceptance_criteria:
+      - pry appears only as add_development_dependency in gemspec
+      - Tests still pass
+    failure_modes:
+      - scenario: Bundle resolution fails after moving pry
+        likelihood: low
+        impact: low
+        mitigation: Run bundle install after change; pry is already available via Gemfile dev group
+    tech_stack:
+      - ruby
+    test_coverage: null
+    requires_review: false
+    review_depth: null
+    security_sensitive: false
+
+  - id: task-003
+    title: Run full test suite and verify clean state
+    description: |
+      Run bundle exec rspec after tasks 001 and 002 to confirm all 605 tests still pass
+      with zero failures and zero deprecation warnings.
+    agent: gem-implementer
+    priority: high
+    status: completed
+    dependencies:
+      - task-001
+      - task-002
+    context_files: []
+    estimated_effort: small
+    estimated_files: 0
+    estimated_lines: 0
+    focus_area: verification
+    verification:
+      - 605 examples, 0 failures
+      - No deprecation warnings in output
+    acceptance_criteria:
+      - Full green test suite
+    failure_modes: []
+    tech_stack:
+      - ruby
+    test_coverage: full suite
+    requires_review: false
+    review_depth: null
+    security_sensitive: false
+
+  - id: task-004
+    title: Commit cleanup and open pull request
+    description: |
+      Stage and commit the cleanup changes, push to origin/fix/ruby34-compat, and open a
+      pull request against master summarizing the Ruby 3.4 compatibility work.
+    agent: gem-implementer
+    priority: high
+    status: completed
+    dependencies:
+      - task-003
+    context_files: []
+    estimated_effort: small
+    estimated_files: 0
+    estimated_lines: 0
+    focus_area: shipping
+    verification:
+      - PR is open on GitHub targeting master
+    acceptance_criteria:
+      - PR created with clear description of changes
+    failure_modes: []
+    tech_stack: []
+    test_coverage: null
+    requires_review: true
+    review_depth: standard
+    security_sensitive: false

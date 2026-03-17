@@ -1,4 +1,5 @@
 ---
+name: 'Secure Coding and OWASP Guidelines'
 applyTo: '*'
 description: "Comprehensive secure coding instructions for all languages and frameworks, based on OWASP Top 10 and industry best practices."
 ---

@@ -1,0 +1,491 @@
+plan_id: rfc3261-3263-complete
+objective: Implement comprehensive RFC 3261 (SIP Protocol) and RFC 3263 (SIP Server Location) support with focus on message grammar, parsing, validation, and DNS-based server resolution
+created_at: "2026-03-18"
+created_by: gem-planner
+status: planning
+research_confidence: high
+target_version: "0.4.0"
+
+summary: |
+  RFC 3261 defines the SIP protocol grammar, message framing, header structure, and processing rules.
+  RFC 3263 defines DNS-based SIP server location using SRV/NAPTR records and transport selection.
+  
+  The rsip gem currently implements basic SIP message parsing (~1845 LOC) with focus on telecom use cases.
+  This plan expands coverage to full RFC compliance while preserving the gem's lenient-by-default, 
+  real-world-focused philosophy. Target: v0.4.0 with ~3500 LOC library code.
+
+rfc_overview:
+  rfc3261:
+    title: "Session Initiation Protocol (SIP)"
+    key_sections:
+      - "Section 7: SIP Messages (Request/Response structure)"
+      - "Section 7.1: Requests (METHOD line format)"
+      - "Section 7.2: Responses (Status line format)"
+      - "Section 7.3: Header Fields (standard and compact forms)"
+      - "Section 7.4: Message bodies (SDP, multipart)"
+      - "Section 7.5: Framing SIP messages (CRLF semantics)"
+      - "Section 8: General User Agent Behavior (UAC/UAS)"
+      - "Section 8.1: UAC request generation (routing, headers)"
+      - "Section 8.2: UAS response generation"
+      - "Section 12: Dialogs (dialog state, sequencing)"
+      - "Section 13: Session Initiation (INVITE handling)"
+      - "Section 25: ABNF syntax (grammar definitions)"
+    scope_for_rsip: "Parsing, validation, and serialization of RFC-compliant SIP messages"
+  
+  rfc3263:
+    title: "SIP: Locating SIP Servers"
+    key_sections:
+      - "Section 4: Client Usage (DNS procedures)"
+      - "Section 4.1: Transport protocol selection (NAPTR)"
+      - "Section 4.2: Port and IP address determination (SRV)"
+      - "Section 4.3: RFC 2782 SRV process details"
+      - "Section 5: Server usage (backup identification)"
+      - "Section 6: Constructing SIP URIs"
+    scope_for_rsip: "DNS resolution, SRV/NAPTR record handling, server location logic"
+
+architecture_overview:
+  current_state:
+    - "Message parser: ~350 LOC (request/response/URI parsing via regex)"
+    - "Header support: ~500 LOC (30+ standard header classes)"
+    - "SIPRequest/SIPResponse: ~200 LOC (helpers for telecom domain)"
+    - "SIPURI: ~150 LOC (URI parsing, parameter extraction)"
+    - "Test coverage: 607 specs, 100% green on Ruby 3.4.9"
+  
+  target_state:
+    - "ABNF grammar engine: ~300 LOC (modular RFC grammar validation)"
+    - "Extended message processing: ~400 LOC (dialog state, transaction handling)"
+    - "Resolver module: ~250 LOC (DNS SRV/NAPTR, RFC 3263)"
+    - "Transport selection: ~150 LOC (protocol negotiation per RFC 3263 Section 4.1)"
+    - "Serialization engines: ~200 LOC (message building with grammar validation)"
+    - "Test coverage: 900+ specs maintaining full green"
+
+grammar_implementation_plan:
+  goal: "Define and validate SIP message structure against RFC 3261 ABNF grammar"
+  
+  phase_1_abnf_foundation:
+    title: "ABNF Grammar Engine (v0.3.0)"
+    rationale: "RFC 3261 Section 25 defines SIP grammar in ABNF format. Implementing a modular ABNF validator allows runtime grammar checking."
+    
+    tasks:
+      - id: grammar-001
+        title: "Create ABNF token definition system"
+        description: |
+          Define ABNF rule structure and token matching. RFC 3261 uses ABNF per RFC 2234.
+          Example rules from RFC 3261 Section 25:
+          ```
+          Request = Request-Line *( message-header ) CRLF [ message-body ]
+          Request-Line = Method SP Request-URI SP SIP-Version CRLF
+          Method = INVITEm / ACK / BYE / CANCEL / REGISTER / extension-method
+          ```
+          Create `RSIP::Grammar::Token`, `RSIP::Grammar::Rule`, `RSIP::Grammar::Choice` classes.
+        priority: high
+        effort: medium
+        estimated_lines: 200
+        affected_files:
+          - "lib/rsip/grammar/"
+      
+      - id: grammar-002
+        title: "Implement RFC 3261 ABNF grammar rules"
+        description: |
+          Port RFC 3261 Section 25 grammar rules into Ruby definitions.
+          Focus on core message structure rules:
+          - Request / Response / message-body / message-header
+          - SIP-Version / Method / Status-Code
+          - Compact header form mapping (RFC 3261 Section 7.3.3)
+        priority: high
+        effort: high
+        estimated_lines: 350
+        affected_files:
+          - "lib/rsip/grammar/rfc3261.rb"
+      
+      - id: grammar-003
+        title: "Add grammar validation to parser"
+        description: |
+          Introduce optional `:validate_grammar => true` option to `Message.parse`.
+          When enabled, parsed message is validated against RFC 3261 ABNF rules.
+          Lenient mode (default): validation is optional and non-blocking.
+          Strict mode: validation raises `RSIP::RFCABNFError` on rule violations.
+        priority: medium
+        effort: small
+        estimated_lines: 100
+        affected_files:
+          - "lib/rsip/message/parser.rb"
+          - "spec/lib/rsip/message/grammar_validation_spec.rb"
+
+  phase_2_message_framing:
+    title: "Enhanced Message Framing & Serialization (v0.3.5)"
+    rationale: "RFC 3261 Section 7.5 defines SIP message framing with CRLF semantics. Current parser preserves CRLF but serialization is incomplete."
+    
+    tasks:
+      - id: frame-001
+        title: "Implement RFC 3261 Section 7.5 message framing"
+        description: |
+          Framing rules from RFC 3261 Section 7.5:
+          - Request-Line / Response-Line ends with CRLF
+          - Each header field ends with CRLF  
+          - Empty line (CRLF CRLF) separates headers from body
+          - Body is exact size per Content-Length header (RFC 3261 Section 7.4.2)
+          
+          Create `RSIP::Message::Framing` module with:
+          - `frame_headers(headers)` → CRLF-delimited string
+          - `frame_body(body, content_length)` → exact-length body
+          - `validate_framing(raw_message)` → boolean
+        priority: high
+        effort: medium
+        estimated_lines: 150
+        affected_files:
+          - "lib/rsip/message/framing.rb"
+      
+      - id: frame-002
+        title: "Build complete message serialization"
+        description: |
+          Implement bidirectional serialization for SIPRequest and SIPResponse.
+          - `request.to_sip_string()` → RFC-compliant request string
+          - `response.to_sip_string()` → RFC-compliant response string
+          - Preserve header order (required for dialog RFC 3261 Section 12.2)
+          - Support body/SDP serialization
+        priority: high
+        effort: medium
+        estimated_lines: 120
+        affected_files:
+          - "lib/rsip/message/sip_request.rb"
+          - "lib/rsip/message/sip_response.rb"
+          - "spec/lib/rsip/message/serialization_spec.rb"
+
+  phase_3_dialog_and_transactions:
+    title: "Dialog & Transaction State (v0.4.0)"
+    rationale: "RFC 3261 Section 12 (Dialogs) and implicit transaction state are key for stateful SIP processing."
+    
+    tasks:
+      - id: dialog-001
+        title: "Implement SIP Dialog model (RFC 3261 Section 12)"
+        description: |
+          RFC 3261 Section 12 defines dialog state and sequencing.
+          Create `RSIP::Dialog` class to track:
+          - Dialog ID (from Call-ID + tag pair per RFC 3261 Section 12.1.2)
+          - Dialog state (early / confirmed / terminated)
+          - Previous CSeq sequence number (RFC 3261 Section 12.2.2)
+          - Route set (from Record-Route headers, RFC 3261 Section 12.2.1)
+          - Remote target URI (from Contact header, RFC 3261 Section 12.2.1.1)
+        priority: medium
+        effort: medium
+        estimated_lines: 200
+        affected_files:
+          - "lib/rsip/dialog.rb"
+          - "spec/lib/rsip/dialog_spec.rb"
+      
+      - id: dialog-002
+        title: "Dialog validation and request routing"
+        description: |
+          - Validate CSeq increment on in-dialog requests (RFC 3261 Section 12.2.2)
+          - Route requests via Route set + Remote-Target-URI (RFC 3261 Section 12.2.1)
+          - Detect request frame loops (max-forwards, via-branch)
+        priority: medium
+        effort: medium
+        estimated_lines: 150
+        affected_files:
+          - "lib/rsip/dialog.rb"
+
+messaging_implementation_plan:
+  goal: "Complete RFC 3261 message handling across all message types"
+  
+  phase_1_request_methods:
+    title: "All RFC 3261 Request Methods"
+    current_coverage: "INVITE, ACK, BYE, CANCEL, REGISTER (basic)"
+    target_coverage: "All 12 core + extension methods with specific processing rules"
+    
+    tasks:
+      - id: methods-001
+        title: "Expand STRICT_REQUEST_METHODS constant"
+        description: |
+          Current: INVITE ACK BYE CANCEL REGISTER OPTIONS PRACK NOTIFY MESSAGE SUBSCRIBE REFER UPDATE INFO PUBLISH
+          Add domain-specific helpers per RFC 3261:
+          - INVITE → session initiation (Section 13)
+          - ACK → request acknowledgment (Section 13.2.2.4)
+          - BYE → session termination (Section 15 implicit)
+          - CANCEL → request cancellation (Section 9)
+          - REGISTER → contact registration (Section 10)
+          - OPTIONS → capability query (Section 11)
+          - SUBSCRIBE/NOTIFY → event notification (RFC 3265, extension)
+          - REFER → out-of-dialog request (RFC 3515, extension)
+          - PRACK/UPDATE → provisional/session update (RFC 3262/3311, extension)
+        priority: medium
+        effort: small
+        estimated_lines: 50
+        affected_files:
+          - "lib/rsip/message/parser.rb"
+      
+      - id: methods-002
+        title: "Add method-specific processing helpers"
+        description: |
+          Extend SIPRequest to support method-specific validation/extraction:
+          - `invite?` / `ack?` / `bye?` / ... predicate methods
+          - `invite_target()` → Request-URI for INVITE (RFC 3261 Section 8.1.1.1)
+          - `transaction_id()` → compute from CSeq/Via for matching (RFC 3261 Section 17 implicit)
+        priority: low
+        effort: small
+        estimated_lines: 60
+        affected_files:
+          - "lib/rsip/message/sip_request.rb"
+
+  phase_2_response_codes:
+    title: "Comprehensive Response Code Handling"
+    current_coverage: "Basic 1xx/2xx/3xx/4xx/5xx/6xx (no semantic processing)"
+    target_coverage: "RFC-compliant response semantics per status code"
+    
+    tasks:
+      - id: responses-001
+        title: "Implement response code semantics (RFC 3261 Section 7.2)"
+        description: |
+          Categorize and validate responses per RFC 3261:
+          - 1xx (Provisional): 100/180/181/182/183 (RFC 3261 Section 8.1.3.1)
+          - 2xx (Success): 200/202 (RFC 3261 Section 8.1.3)
+          - 3xx (Redirection): 300/301/302/305/380 (RFC 3261 Section 8.1.3.4)
+          - 4xx (Client Error): 400-493 (RFC 3261 Section 8.1.3.5)
+          - 5xx (Server Error): 500-513 (RFC 3261 Section 8.1.3.6)
+          - 6xx (Global Failure): 600-606 (RFC 3261 Section 8.1.3.7)
+          
+          Create `RSIP::ResponseCode` enum with:
+          - `category` → "provisional" | "success" | "redirect" | "client_error" | "server_error" | "global_failure"
+          - `reason_phrase` → canonical RFC phrase
+          - `can_fork?` → whether request can fork on this response
+          - `dialog_handling` → whether response affects dialog state
+        priority: medium
+        effort: medium
+        estimated_lines: 180
+        affected_files:
+          - "lib/rsip/response_code.rb"
+          - "lib/rsip/message/sip_response.rb"
+      
+      - id: responses-002
+        title: "Response-specific header handling"
+        description: |
+          RFC 3261 specifies mandatory/conditional headers per response:
+          - `BASE_HEADER_KEYS` in SIPResponse already exists, expand it
+          - 2xx response to INVITE MUST include Contact (RFC 3261 Section 8.2.6.2)
+          - 1xx response MUST NOT close dialog (RFC 3261 Section 12.1)
+          - Error responses have specific header requirements (RFC 3261 Section 8.1.3)
+        priority: medium
+        effort: small
+        estimated_lines: 80
+        affected_files:
+          - "lib/rsip/message/sip_response.rb"
+
+  phase_3_header_completeness:
+    title: "Complete RFC 3261 Header Set"
+    current_coverage: "30+ headers implemented"
+    target_coverage: "All 31 standard headers per RFC 3261 Section 7.3.3"
+    
+    tasks:
+      - id: headers-001
+        title: "Add missing RFC 3261 standard headers"
+        description: |
+          RFC 3261 Section 7.3.3 lists all standard headers. Current coverage:
+          Implemented: To, From, Via, Contact, Route, Record-Route, CSeq, Call-ID, 
+                      Content-Type, Content-Length, Max-Forwards, P-Asserted-Identity, 
+                      P-Charge-Info, P-Preferred-Identity, Refer-To, Subject, 
+                      Allow, Accept, Accept-Encoding, Accept-Language, Expires, 
+                      Min-Expires, Date, Require, Proxy-Require, Unsupported, Supported, 
+                      User-Agent, Server, Warning, Reply-To, Retry-After, 
+                      WWW-Authenticate, Authorization, Proxy-Authenticate, Proxy-Authorization, 
+                      Content-Encoding
+          
+          Verify all 31 are covered and parse_value is correct for each.
+        priority: high
+        effort: medium
+        estimated_lines: 200
+        affected_files:
+          - "lib/rsip/message/headers/header.rb"
+
+  phase_4_body_handling:
+    title: "Message Body & SDP Support"
+    current_coverage: "Basic body storage, no SDP parsing"
+    target_coverage: "RFC 3261 Section 7.4 body handling + SDP basics"
+    
+    tasks:
+      - id: body-001
+        title: "Implement RFC 3261 Section 7.4 body handling"
+        description: |
+          Body requirements per RFC 3261 Section 7.4:
+          - Content-Type determines interpretation (default application/sdp for INVITE)
+          - Content-Length MUST match actual body octets (RFC 3261 Section 7.4.2)
+          - Multipart bodies must be handled (RFC 3261 Section 7.4, RFC 2046)
+          - Create `RSIP::Message::Body` class with:
+            + `content` → raw bytes
+            + `content_type` → parsed MIME type
+            + `validate_length()` → boolean check vs Content-Length
+        priority: medium
+        effort: medium
+        estimated_lines: 150
+        affected_files:
+          - "lib/rsip/message/body.rb"
+          - "spec/lib/rsip/message/body_spec.rb"
+      
+      - id: body-002
+        title: "Add basic SDP parsing support"
+        description: |
+          SDP is sent in INVITE/200 OK bodies. Add minimal SDP support:
+          - `RSIP::SDP` class to parse SDP from body
+          - Extract media lines (audio/video/etc) and codecs
+          - Not full SDP compliance, focus on call routing use cases
+        priority: low
+        effort: medium
+        estimated_lines: 120
+        affected_files:
+          - "lib/rsip/sdp.rb"
+
+dns_resolution_plan:
+  goal: "Implement RFC 3263 server location logic"
+  
+  phase_1_resolver_foundation:
+    title: "DNS Resolver Backend (v0.3.5)"
+    current_coverage: "Resolver module exists, has two backends (Resolv, DNSResolver)"
+    target_coverage: "Full RFC 3263 Section 4 client usage logic"
+    
+    tasks:
+      - id: dns-001
+        title: "Implement RFC 3263 Section 4.1 transport selection"
+        description: |
+          Transport selection algorithm per RFC 3263 Section 4.1:
+          1. If URI has transport parameter (e.g., sip:...;transport=tcp), use it
+          2. If URI has numeric IP and explicit port, use UDP (SIP) or TCP (SIPS)
+          3. If no transport/port, perform NAPTR query for domain
+             - NAPTR service fields: SIP+D2U, SIP+D2T, SIP+D2S; SIPS+D2U, SIPS+D2T
+             - Discard records not matching SIP/SIPS scheme
+             - Replacement field references SRV record for transport
+          4. Fall back to SRV query if no NAPTR
+          5. Fall back to numeric IP:5060 if no NAPTR/SRV
+          
+          Create `RSIP::Resolver::TransportSelector` with:
+          - `select_transport(uri, supported_transports)` → transport, port, ip_list
+        priority: high
+        effort: high
+        estimated_lines: 250
+        affected_files:
+          - "lib/rsip/message/resolver.rb"
+          - "lib/rsip/resolver/transport_selector.rb"
+      
+      - id: dns-002
+        title: "Implement RFC 3263 Section 4.2 SRV resolution"
+        description: |
+          SRV resolution per RFC 3263 Section 4.2 and RFC 2782:
+          - Query _sip._tcp.example.com, _sip._udp.example.com, etc based on transport
+          - Sort results by priority (lower is preferred)
+          - Round-robin across equal-priority records by weight
+          - Create `RSIP::Resolver::SRVResolver` with:
+            + `resolve_srv(service, domain)` → sorted list of (host, port, priority, weight)
+        priority: high
+        effort: medium
+        estimated_lines: 150
+        affected_files:
+          - "lib/rsip/resolver/srv_resolver.rb"
+      
+      - id: dns-003
+        title: "Implement RFC 3263 Section 5 backup server logic"
+        description: |
+          Server usage per RFC 3263 Section 5:
+          - When proxy receives response from upstream, identify backup via DNS
+          - If primary fails, identify backup to send response to
+          - Cache policy: cache successful results for call duration
+          - Create `RSIP::Resolver::FailoverCache` with:
+            + `mark_success(server)` → cache as available
+            + `mark_failure(server)` → exclude for TTL period
+            + `get_next_server(domain)` → next available server
+        priority: medium
+        effort: medium
+        estimated_lines: 120
+        affected_files:
+          - "lib/rsip/resolver/failover_cache.rb"
+
+  phase_2_uri_construction:
+    title: "RFC 3263 Section 6: Constructing SIP URIs"
+    
+    tasks:
+      - id: uri-001
+        title: "URI construction helpers per domain"
+        description: |
+          RFC 3263 Section 6 defines URI construction rules.
+          Add `RSIP::URIBuilder` with:
+          - `from_hostname(domain)` → sip:domain (adds default port/transport)
+          - `from_user(user, domain)` → sip:user@domain (AOR construction)
+          - `add_transport(uri, transport)` → adds ;transport=X param
+          - `add_user_params(uri, params)` → merges user-part params
+        priority: low
+        effort: small
+        estimated_lines: 80
+        affected_files:
+          - "lib/rsip/uri_builder.rb"
+
+testing_strategy:
+  goal: "Maintain 100% test pass rate and >80% code coverage"
+  
+  per_phase:
+    grammar:
+      new_specs: 120
+      regression_suite: extend existing parser specs
+      fixtures: RFC 3261 Section 25 example messages
+    
+    messaging:
+      new_specs: 180  
+      regression_suite: existing body/header specs
+      fixtures: full INVITE/200/ACK flows, error responses
+    
+    dns:
+      new_specs: 100
+      regression_suite: existing resolver specs
+      fixtures: SRV/NAPTR mock records, failover scenarios
+
+  testing_priorities:
+    - "All new header classes must have parse/serialization specs"
+    - "Dialog state machine must be tested with state transition matrix"
+    - "DNS resolution must test RFC 2782 priority/weight ordering"
+    - "Serialization must round-trip: parse(serialize(X)) == X"
+    - "Backward compatibility: all existing specs must pass"
+
+deliverables:
+  version_0_3_0: "ABNF grammar engine + basic validation"
+  version_0_3_5: "Message framing + RFC 3263 transport selection"
+  version_0_4_0: "Complete message handling + dialog state + full DNS resolution"
+
+open_questions:
+  - question: "Should rsip track transaction state (RFC 3261 Section 17), or leave that to caller?"
+    context: "Transaction state machine is complex and may be out of scope; transactions are implicit in dialogs."
+    recommendation: "Out of scope for v0.4.0; document as caller responsibility."
+  
+  - question: "How deeply should SDP parsing go?"
+    context: "Full SDP compliance is complex; rsip focuses on telecom routing use cases."
+    recommendation: "Minimal parse: extract media lines and codecs. Full SDP parsing delegated to specialist library."
+  
+  - question: "Should we support RFC 3265 (SUBSCRIBE/NOTIFY) or keep it as extension?"
+    context: "SUBSCRIBE/NOTIFY are not in RFC 3261 core; defined in separate RFC 3265."
+    recommendation: "Keep as optional extension; mark clearly in docs. Don't slow core path."
+
+risks_and_mitigations:
+  - risk: "ABNF grammar engine is large and complex"
+    likelihood: "medium"
+    impact: "medium"
+    mitigation: "Start with minimal ABNF subset (request/response lines), expand iteratively"
+  
+  - risk: "DNS resolution adds external dependency (requires DNS library)"
+    likelihood: "low"
+    impact: "high"
+    mitigation: "Use Ruby stdlib `Resolv` (already present); make DNS optional via config"
+  
+  - risk: "Dialog state machine introduces statefulness, breaks stateless proxy assumption"
+    likelihood: "low"
+    impact: "medium"
+    mitigation: "Make Dialog optional; stateless proxies can ignore it. Document clearly."
+
+success_criteria:
+  - "All 607 existing tests pass on Ruby 3.4+"
+  - "New test suite expands to 900+ specs, all green"
+  - "Code coverage maintained >90% on lib/"
+  - "Backward compatibility: no breaking API changes to public methods"
+  - "Performance: Message.parse() stays under 10ms for typical INVITE message"
+  - "Documentation: CLAUDE.md and RFC section cross-references added"
+
+notes:
+  - "This plan is intentionally conservative: avoid full RFC 3261 compliance, focus on real-world telecom correctness."
+  - "The gem's philosophy of lenient parsing + strict validation (on demand) is preserved throughout."
+  - "All timeline and LOC estimates assume one developer, 40 hrs/week; adjust for team size."
+  - "Consider reaching out to author (klarrimore@icehook.com) before major refactors."

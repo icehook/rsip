@@ -1,4 +1,5 @@
 ---
+name: 'Markdown Content Standards'
 description: 'Documentation and content creation standards'
 applyTo: '**/*.md'
 ---
