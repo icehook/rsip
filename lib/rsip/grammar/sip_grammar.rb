@@ -121,7 +121,8 @@ module RSIP
 
       # message-header = field-name HCOLON field-value CRLF
       # Simplified pattern for header line validation (without trailing CRLF).
-      MESSAGE_HEADER_PATTERN = /\A[A-Za-z0-9\-\.!%\*_\+`'~]+[ \t]*:.*\z/
+      # Disallow bare CR/LF in field-value to avoid header injection / malformed lines.
+      MESSAGE_HEADER_PATTERN = /\A[A-Za-z0-9\-\.!%\*_\+`'~]+#{HCOLON_PATTERN.source}[^\r\n]*\z/
 
       # --- RFC 3261 Section 25 / Section 7.1: Request-Line ---
       # Request-Line = Method SP Request-URI SP SIP-Version CRLF
