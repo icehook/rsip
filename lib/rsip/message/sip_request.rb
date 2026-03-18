@@ -124,6 +124,24 @@ module RSIP
         @data
       end
 
+      def self.serialize_sip(start_line, headers, body_content, content_length_override = nil)
+        lines = [start_line]
+        (headers || []).each do |h|
+          next unless h
+          if content_length_override && h.is_a?(Header::ContentLengthHeader)
+            lines << "#{h.key}: #{content_length_override}"
+          else
+            lines << h.serialize
+          end
+        end
+
+        result = lines.join("\r\n") + "\r\n\r\n"
+        if body_content && !body_content.empty?
+          result += body_content
+        end
+        result
+      end
+
       def to_sip_string(options = {})
         include_body = options.fetch(:body, true)
 
@@ -141,34 +159,21 @@ module RSIP
           content_length = body_content.bytesize
         end
 
-        lines = [request_line]
-        (@headers || []).each do |h|
-          next unless h
-          if h.is_a?(Header::ContentLengthHeader)
-            lines << "#{h.key}: #{content_length}"
-          else
-            lines << h.serialize
-          end
-        end
-
-        result = lines.join("\r\n") + "\r\n\r\n"
-        if include_body && body_content && !body_content.empty?
-          result += body_content
-        end
-        result
+        self.class.serialize_sip(
+          request_line,
+          @headers || [],
+          include_body ? body_content : nil,
+          content_length
+        )
       end
 
       def self.build(method, uri, version = "2.0", headers = [], body = nil)
         request_uri = uri.is_a?(SIPURI) ? uri.full : uri.to_s
         top = "#{method} #{request_uri} SIP/#{version}"
 
-        lines = [top]
-        headers.each do |header|
-          lines << header.serialize if header
-        end
+        body_content = body ? body.to_s : nil
 
-        data = lines.join("\r\n") << "\r\n\r\n"
-        data << body if body
+        data = serialize_sip(top, headers, body_content)
 
         heading = Parser.parse_request_line(top) || {}.with_indifferent_access
 
