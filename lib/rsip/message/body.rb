@@ -1,12 +1,18 @@
 module RSIP
   module Message
-    # RFC 3261 Section 7.4: SIP message body handling.
     # Represents the body of a SIP message with MIME type interpretation,
     # Content-Length validation, and multipart body parsing support.
-    # RFC Ref: RFC 3261 Section 7.4, RFC 3261 Section 7.4.2, RFC 2046
+    #
+    # RFC 3261 Section 7.4: SIP message body handling.
+    # RFC 3261 Section 7.4.1: the default Content-Type for INVITE/200 OK is application/sdp.
+    # RFC 3261 Section 7.4.2: the body byte length MUST match the Content-Length header.
+    # RFC 2046: MIME multipart body format.
     class Body
       # Represents a parsed MIME type per RFC 2045.
       # Provides access to type, subtype, and parameter values.
+      #
+      # RFC 2045 Section 5: MIME Content-Type field.
+      # RFC 2046: definition of MIME media types and subtypes.
       class MIMEType
         attr_reader :type, :subtype, :params
 
@@ -21,19 +27,29 @@ module RSIP
           @params = params.transform_keys { |k| k.to_s.downcase }
         end
 
-        # Returns "type/subtype" without parameters.
+        # Returns the "type/subtype" string without parameters.
+        # RFC 2045 Section 5: the full media type is "type/subtype".
+        # @return [String]
         def full_type
           "#{@type}/#{@subtype}"
         end
 
+        # Returns the full MIME type string including parameters.
+        # @return [String]
         def to_s
           parts = [full_type]
           @params.each { |k, v| parts << "#{k}=#{v}" }
           parts.join("; ")
         end
 
-        # Parses a Content-Type header value string into a MIMEType.
+        # Parses a Content-Type header value string into a {MIMEType}.
         # Returns nil if the string is blank or cannot be parsed.
+        #
+        # RFC 2045 Section 5: Content-Type: type/subtype; param=value.
+        # RFC 2046: media type and subtype syntax.
+        #
+        # @param str [String, nil] raw Content-Type header value
+        # @return [MIMEType, nil]
         def self.parse(str)
           return nil if str.nil? || str.strip.empty?
 
@@ -52,8 +68,9 @@ module RSIP
         end
       end
 
-      # RFC 3261 Section 7.4.1: default body type for INVITE and 200 OK
-      # when no Content-Type header is present.
+      # Default Content-Type string when none is provided.
+      # RFC 3261 Section 7.4.1: the default body type for INVITE/200 OK is application/sdp.
+      # @return [String]
       DEFAULT_CONTENT_TYPE_STR = "application/sdp".freeze
 
       attr_reader :content
@@ -65,21 +82,32 @@ module RSIP
         @raw_content_type = content_type_str
       end
 
-      # Returns the parsed MIMEType for this body.
-      # Falls back to application/sdp (RFC 3261 s.7.4.1) when no type is given.
+      # Returns the parsed {MIMEType} for this body.
+      # Falls back to application/sdp when no Content-Type is given.
+      #
+      # RFC 3261 Section 7.4.1: default Content-Type for INVITE/200 OK is application/sdp.
+      #
+      # @return [MIMEType]
       def content_type
         @content_type ||= MIMEType.parse(@raw_content_type || DEFAULT_CONTENT_TYPE_STR)
       end
 
       # Returns the byte length of the body content.
-      # RFC 3261 Section 7.4.2: body MUST match Content-Length in octets.
+      # RFC 3261 Section 7.4.2: Content-Length MUST equal body length in octets (bytes).
+      #
+      # @return [Integer]
       def length
         @content.bytesize
       end
 
       # Returns true if this body's byte length matches the Content-Length header value.
       # Returns true when content_length_header is nil (no validation performed).
-      # RFC 3261 Section 7.4.2
+      #
+      # RFC 3261 Section 7.4.2: the Content-Length header field MUST equal the
+      # number of octets in the message-body.
+      #
+      # @param content_length_header [GenericHeader, nil] the Content-Length header object, or nil
+      # @return [Boolean]
       def validate_against_header(content_length_header)
         return true if content_length_header.nil?
 
@@ -87,15 +115,21 @@ module RSIP
         length == declared
       end
 
-      # Returns true if this body's MIME type is multipart (RFC 2046 Section 5).
+      # Returns true if this body's MIME type is multipart.
+      # RFC 2046 Section 5: multipart media types encapsulate multiple body parts.
+      # @return [Boolean]
       def multipart?
         content_type && content_type.type == "multipart"
       end
 
-      # Parses a multipart body and returns an array of Body objects, one per part.
-      # Each part is a Body whose content_type reflects the part's Content-Type header.
-      # Returns an empty array if not multipart or if the boundary parameter is absent.
-      # RFC 2046 Section 5.1
+      # Parses a multipart body and returns an array of {Body} objects, one per part.
+      # Each part is a {Body} whose content_type reflects the part's Content-Type header.
+      # Returns an empty array when not multipart or when the boundary parameter is absent.
+      #
+      # RFC 2046 Section 5.1: multipart bodies are delimited by boundary strings.
+      # RFC 2046 Section 5.1.1: the boundary parameter is mandatory for multipart types.
+      #
+      # @return [Array<Body>] parsed body parts; empty when not multipart or boundary absent
       def parse_multipart
         return [] unless multipart?
 

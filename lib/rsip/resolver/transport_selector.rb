@@ -11,27 +11,35 @@ module RSIP
     #   6. SRV fallback per supported transport
     #   7. A/AAAA fallback at default port
     #
-    # Usage:
+    # RFC 3263 Section 4.1: transport selection for SIP URIs.
+    # RFC 3261 Section 19.1: sips: scheme requires TLS.
+    #
+    # @example
     #   selector = RSIP::Resolver::TransportSelector.new
     #   result   = selector.select_transport("sip:user@example.com", [:udp, :tcp])
-    #   # => { transport: "tcp", port: 5060, servers: [{host: "sip1.example.com", port: 5060}] }
+    #   # => { transport: "tcp", port: 5060, servers: [...] }
     class TransportSelector
       # Initialize with an optional resolver backend (useful for testing).
       #
+      # RFC 3263 Section 4: resolver options control DNS backend and transport preferences.
+      #
       # @param options [Hash] options forwarded to RSIP::Message::Resolver.resolve
-      #   :backend            - a custom resolver backend
-      #   :prefer_resolv_backend - use Ruby stdlib Resolv instead of dnsresolver
+      # @option options [Object] :backend custom resolver backend
+      # @option options [Boolean] :prefer_resolv_backend use Ruby stdlib Resolv instead of dnsresolver
       def initialize(options = {})
         @options = (options || {}).with_indifferent_access
       end
 
       # Select transport and candidate servers for a SIP URI following RFC 3263 Section 4.1.
       #
+      # RFC 3263 Section 4.1: transport selection algorithm.
+      # RFC 3263 Section 4.2: determining port and IP address from DNS results.
+      #
       # @param uri [String, RSIP::Message::SIPURI] the SIP URI to resolve
       # @param supported_transports [Array<Symbol>] ordered list of transports the caller supports,
       #   e.g. [:udp, :tcp, :tls]. Defaults to [:udp, :tcp, :tls, :sctp] when nil or empty.
       # @return [Hash, nil] a hash with keys :transport (String), :port (Integer), and
-      #   :servers (Array of {host: String, port: Integer}), or nil when no candidates found.
+      #   :servers (Array of Hashes with :host and :port keys), or nil when no candidates found.
       def select_transport(uri, supported_transports = nil)
         resolve_options = @options.dup
         if supported_transports && !supported_transports.empty?

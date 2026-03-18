@@ -1,38 +1,76 @@
 module RSIP
   module Message
+    # Regex-based SIP message parser providing low-level parsing of request lines,
+    # response lines, SIP URIs, address-of-record strings, and URI user parts.
+    #
+    # This module is mixed into other modules via `include Header` and uses
+    # `extend self` for direct module-level method calls.
+    #
+    # @see RSIP::Message::SIPURI
+    # @see RSIP::Message::Header
     module Parser
       include Header
       extend self
 
+      # Characters allowed in mark productions (RFC 2396 Section 2.3).
       MARK = ['-', '_', '.', '!', '~', '*', '\'', '(', ')']
+      # Unreserved characters: letters, digits, and mark characters.
       UNRESERVED = [*('a'..'z'), *('A'..'Z'), *(0..9)]
+      # Reserved characters as defined by RFC 2396 Section 2.2.
       RESERVED = [';', '/', '?', ':', '@', '&', '=', '+', '$', ',']
+      # User-unreserved characters for the SIP user part (RFC 3261 Section 25.1).
       USER_UNRESERVED = ['&', '=', '+', '$', ',', ';', '?', '/']
+      # Matches an address-of-record: display-name <addr-spec> or bare addr-spec.
       URI_FROM_AOR_REGEXP = /((?:[\w\-.!%*_+`'~]+)(?:\s+[\w\-.!%*_+`'~]+)*|"[^"\\]*(?:\\.[^"\\]*)*")?\s*<\s*([^>]*)\s*>|((?:[^\s@"<]@)?[^\s]+)/
+      # Matches a full SIP or tel URI with optional user, host, port, params, and headers.
       URI_REGEXP = /^(tel|sips?):(?:([^\s>:@]+)(?::([^\s@>]+))?@*)?([\w\-.]*)(?::(\d+))?((?:;[^\s=?>;]+(?:=[^\s?;]+)?)*)(\?([^\s&=>]+=[^\s&=>]+)(&[^\s&=>]+=[^\s&=>]+)*)?$/
+      # Matches URI parameter segments (;key or ;key=value).
       PARAMS_REGEXP = /\s*;\s*([\w\-.!%*_+`'~]+)(?:\s*=\s*([\w\-.!%*_+`'~]+|"[^"\\]*(\\.[^"\\]*)*"))?/
+      # Matches the user part of a SIP URI including optional parameters.
       USER_REGEXP = %r{^([&=+$,;?/]*[^&=+$,;?/]+)([&=+$,;?/a-zA-Z\d]*)}
+      # Matches a SIP Request-Line: method SP Request-URI SP SIP-Version.
       REQUEST_LINE_REGEXP = %r{^([\w\-.!%*_+`'~]+)\s([^\s]+)\sSIP\s*/\s*(\d+\.\d+)}
+      # Matches a SIP Status-Line: SIP-Version SP Status-Code SP Reason-Phrase.
       RESPONSE_LINE_REGEXP = %r{^SIP/(\d+\.\d+)\s+(\d+)\s*(.*)\s*$}
+      # RFC 3261 Section 8.1.1: methods recognized in strict parsing mode.
+      # @return [Array<String>]
       STRICT_REQUEST_METHODS = %w(INVITE ACK BYE CANCEL REGISTER OPTIONS PRACK NOTIFY MESSAGE SUBSCRIBE REFER UPDATE INFO PUBLISH).freeze
+      # Transports accepted in strict URI parsing mode (RFC 3261 Section 18).
+      # @return [Array<String>]
       STRICT_URI_TRANSPORTS = %w(udp tcp sctp tls).freeze
 
+      # @return [Array<String>] mark characters
       def mark
         MARK
       end
 
+      # @return [Array] unreserved characters (letters, digits, and mark)
       def unreserved
         UNRESERVED + mark
       end
 
+      # @return [Array<String>] reserved characters
       def reserved
         RESERVED
       end
 
+      # @return [Array<String>] user-unreserved characters
       def user_unreserved
         USER_UNRESERVED
       end
 
+      # Parses a SIP Request-Line string into a heading hash.
+      # In lenient mode any method is accepted. In strict mode only
+      # {STRICT_REQUEST_METHODS} are accepted and the URI must be valid.
+      #
+      # RFC 3261 Section 7.1: A SIP request Request-Line is
+      # "Method SP Request-URI SP SIP-Version CRLF".
+      # RFC 3261 Section 8.1.1: The Request-URI MUST NOT contain angle brackets.
+      #
+      # @param data [String] Request-Line string (e.g., "INVITE sip:bob@example.com SIP/2.0")
+      # @param options [Hash] parsing options
+      # @option options [Boolean] :strict (false) validate method and URI strictly
+      # @return [HashWithIndifferentAccess, nil] hash with `:method`, `:uri`, `:version` keys, or nil on failure
       def parse_request_line(data, options = {})
         options = (options || {}).with_indifferent_access
         m = data.match REQUEST_LINE_REGEXP if data
@@ -51,6 +89,17 @@ module RSIP
         { method: m[1], uri: uri, version: m[3] }.with_indifferent_access
       end
 
+      # Parses a SIP Status-Line string into a heading hash.
+      # In strict mode the status code must be in the 100-699 range.
+      #
+      # RFC 3261 Section 7.2: A SIP response Status-Line is
+      # "SIP-Version SP Status-Code SP Reason-Phrase CRLF".
+      # RFC 3261 Section 7.2: Status codes are three-digit integers in the range 100-699.
+      #
+      # @param data [String] Status-Line string (e.g., "SIP/2.0 200 OK")
+      # @param options [Hash] parsing options
+      # @option options [Boolean] :strict (false) validate status code range
+      # @return [HashWithIndifferentAccess, nil] hash with `:version`, `:status`, `:reason` keys, or nil on failure
       def parse_response_line(data, options = {})
         options = (options || {}).with_indifferent_access
         m = data.match RESPONSE_LINE_REGEXP if data
@@ -65,6 +114,17 @@ module RSIP
         { version: m[1], status: m[2], reason: m[3] }.with_indifferent_access
       end
 
+      # Extracts the raw URI string from an address-of-record value.
+      # Handles both angle-bracket format (e.g., `"Display Name" <sip:user@host>`)
+      # and bare URI format (e.g., `sip:user@host`).
+      # Tolerates non-UTF-8 input by replacing invalid bytes.
+      #
+      # RFC 3261 Section 8.1.1.3: The Request-URI can appear as an addr-spec or name-addr.
+      # RFC 3261 Section 20.10: The To header uses name-addr or addr-spec.
+      # RFC 3261 Section 19.1.1: SIP URI syntax.
+      #
+      # @param data [String] raw address-of-record header value
+      # @return [String, nil] extracted URI string, or nil when no match
       def parse_uri_from_address_of_record(data)
         return unless data
 
@@ -74,16 +134,32 @@ module RSIP
         m[2] || m[3] if m
       end
 
+      # Extracts and parses the URI from an address-of-record value.
+      # Combines {#parse_uri_from_address_of_record} and {#parse_uri}.
+      #
+      # @param data [String] raw address-of-record header value
+      # @return [SIPURI, nil] parsed URI, or nil when no URI is found
       def parse_address_of_record(data)
         s = parse_uri_from_address_of_record data
 
         parse_uri s if s
       end
 
+      # Splits a parameter string on the {PARAMS_REGEXP} delimiter.
+      # Used for splitting URI parameter segments.
+      #
+      # @param data [String] raw parameter string (e.g., ";lr;transport=tcp")
+      # @param _params [Hash] unused; reserved for future use
+      # @return [Array<String>, nil] split tokens, or nil when +data+ is nil
       def parse_params(data, _params = {})
         data.split(PARAMS_REGEXP) if data
       end
 
+      # Parses the user part of a SIP URI into a {SIPURI::SIPUser} object.
+      # Extracts the user string and any semicolon-separated parameters.
+      #
+      # @param data [String] raw user string (e.g., "+15551234567;rn=15555550000")
+      # @return [SIPURI::SIPUser, nil] parsed user object, or nil when no match
       def parse_user(data)
         m = data.match USER_REGEXP if data
 
@@ -96,6 +172,21 @@ module RSIP
                                                                end) })
       end
 
+      # Parses a SIP or tel URI string into a {SIPURI} object.
+      # Normalizes encoding, URL-decodes percent-encoded characters,
+      # and tolerates non-UTF-8 input.
+      # In strict mode, validates the transport parameter against {STRICT_URI_TRANSPORTS}.
+      #
+      # RFC 3261 Section 19.1: SIP and SIPS URI components:
+      # "sip:user:password@host:port;uri-parameters?headers".
+      # RFC 3966: tel URI for telephone numbers.
+      # RFC 3261 Section 18.1: transport parameter must be "udp", "tcp", "sctp", or "tls"
+      # in strict mode.
+      #
+      # @param s [String] raw SIP URI string
+      # @param options [Hash] parsing options
+      # @option options [Boolean] :strict (false) validate transport parameter
+      # @return [SIPURI, nil] parsed URI, or nil when the string does not match {URI_REGEXP}
       def parse_uri(s = '', options = {})
         options = (options || {}).with_indifferent_access
         normalized_uri = s.to_s.encode('UTF-8', invalid: :replace, undef: :replace)
@@ -128,10 +219,20 @@ module RSIP
                    })
       end
 
+      # Returns all prefixes of +code+ as an ordered array of strings.
+      # For example, `explode_string("123")` => `["1", "12", "123"]`.
+      #
+      # @param code [String] string to explode into prefix array
+      # @return [Array<String>] all prefixes from length 1 to full length
       def explode_string(code)
         code.length.times.to_a.map! { |i| code[0, i + 1] }
       end
 
+      # Converts a value into a {SIPURI} object.
+      # Accepts nil, an existing SIPURI, a Hash of URI attributes, or a String.
+      #
+      # @param value [nil, SIPURI, Hash, String] URI value to convert
+      # @return [SIPURI, nil] converted URI, or nil when +value+ is nil or unparseable
       def value_to_sip_uri(value)
         if !value
           nil

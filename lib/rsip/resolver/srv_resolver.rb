@@ -26,8 +26,11 @@ module RSIP
       # Resolve SRV records for the given service and domain, returning an
       # ordered array following RFC 2782 priority/weight rules.
       #
-      # The full DNS name queried is "#{service_name}.#{domain}", for example
+      # The full DNS name queried is "<service_name>.<domain>", for example
       # resolve_srv("_sip._tcp", "example.com") queries "_sip._tcp.example.com".
+      #
+      # RFC 2782: SRV record priority and weight ordering algorithm.
+      # RFC 3263 Section 4.2: SRV query format for SIP server location.
       #
       # @param service_name [String] SRV service prefix, e.g. "_sip._tcp"
       # @param domain [String] the domain to query, e.g. "example.com"

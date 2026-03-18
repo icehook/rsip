@@ -1,10 +1,28 @@
 module RSIP
   module Message
+    # Represents a parsed SIP response message (RFC 3261 Section 7.2).
+    #
+    # Provides access to status code, reason phrase, version, headers, and body.
+    # Supports building new responses via {.build} and serialization via {#to_sip_string}.
+    #
+    # @example Build a 200 OK response from an INVITE
+    #   response = request.build_sip_response(200)
+    #   response.status_code  # => 200
+    #   response.reason       # => "OK"
     class SIPResponse
+      # Header names that are copied from a request into its response.
+      # RFC 3261 Section 8.2.6.2
+      # @return [Array<String>]
       BASE_HEADER_KEYS = %w[to from call-id cseq via max-forwards]
 
+      # @return [String] raw SIP message string
+      # @return [HashWithIndifferentAccess] parsed first-line heading
+      # @return [Array<GenericHeader>] ordered array of parsed header objects
       attr_accessor :data, :heading, :headers
 
+      # @param data [String, nil] raw SIP message string
+      # @param heading [Hash] parsed status-line heading with `:version`, `:status`, and `:reason` keys
+      # @param headers [Array<GenericHeader>] ordered array of header objects
       def initialize(data = nil, heading = {}, headers = [])
         @data = data
         @heading = (heading || {}).with_indifferent_access
@@ -13,6 +31,8 @@ module RSIP
         init_headers_map
       end
 
+      # Builds the internal headers map from the headers array on initialization.
+      # @return [void]
       def init_headers_map
         @headers_map = {}.with_indifferent_access
 
@@ -29,27 +49,45 @@ module RSIP
         end
       end
 
+      # Returns the SIP version string (e.g., "2.0").
+      # @return [String, nil]
       def version
         @heading[:version]
       end
 
+      # Returns the numeric status code. Alias for {#status_code}.
+      # @return [Integer, nil]
       def status
         status_code
       end
 
+      # Returns the numeric status code as an Integer.
+      # @return [Integer, nil]
       def status_code
         @heading[:status].to_i if @heading[:status]
       end
 
+      # Returns the reason phrase string (e.g., "OK", "Not Found").
+      # @return [String, nil]
       def reason
         @heading[:reason]
       end
 
+      # Returns all headers matching the given name.
+      # Accepts both standard header names and compact forms.
+      # Lookup is case-insensitive.
+      #
+      # @param key [String, Symbol] header name to look up
+      # @return [Array<GenericHeader>] matching headers; empty array if none
       def headers_by_key(key)
         k = key.is_a?(String) ? key.downcase : key
         @headers_map && @headers_map.has_key?(k) ? @headers_map[k] : []
       end
 
+      # Returns all SIP URIs parsed from headers matching the given name.
+      #
+      # @param key [String, Symbol] header name to look up
+      # @return [Array<SIPURI>] parsed SIP URIs; empty array if none
       def sip_uris_by_key(key)
         uris = []
 
@@ -62,13 +100,17 @@ module RSIP
         uris
       end
 
+      # Returns the raw body string (everything after the CRLF-CRLF separator).
+      # @return [String, nil]
       def body
         @data.to_s.split("\r\n\r\n", 2)[1]
       end
 
-      # Returns a Body object wrapping the raw body with MIME type interpretation.
+      # Returns a {Body} object wrapping the raw body with MIME type interpretation.
       # Defaults to application/sdp for 200 OK when no Content-Type header is present.
       # RFC 3261 Section 7.4.1
+      #
+      # @return [Body, nil] parsed body, or nil when body is absent or empty
       def parsed_body
         body_str = body
         return nil if body_str.nil? || body_str.empty?
@@ -84,14 +126,25 @@ module RSIP
         Body.new(body_str, ct_str)
       end
 
+      # Returns the raw SIP message string.
+      # @return [String, nil]
       def serialize
         @data
       end
 
+      # Returns the raw SIP message string (alias for {#serialize}).
+      # @return [String, nil]
       def to_s
         @data
       end
 
+      # Serializes this response to a complete raw SIP string.
+      # Recalculates Content-Length to match the actual body bytesize.
+      # Adds a Content-Length header if one is not already present.
+      #
+      # @param options [Hash] serialization options
+      # @option options [Boolean] :body (true) include body in output
+      # @return [String] complete raw SIP response string
       def to_sip_string(options = {})
         options = (options || {}).with_indifferent_access
         include_body = options.fetch(:body, true)
@@ -129,6 +182,14 @@ module RSIP
         result
       end
 
+      # Builds a new {SIPResponse} from its component parts.
+      #
+      # @param version [String] SIP version string (e.g., "2.0")
+      # @param status [Integer, String] response status code
+      # @param headers [Array<GenericHeader>] header objects to include
+      # @param options [Hash] build options
+      # @option options [String] :reason override reason phrase (default: derived from {RSIP::RESPONSE_CODES})
+      # @return [SIPResponse]
       def self.build(version, status, headers = [], options = {})
         heading = { version: version, status: status,
                     reason: options[:reason] || RSIP.response_codes[status.to_i] }

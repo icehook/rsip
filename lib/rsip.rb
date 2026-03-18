@@ -30,9 +30,22 @@ require 'rsip/dialog'
 require 'rsip/sdp'
 require 'rsip/response_code'
 
+# Top-level namespace for the RSIP SIP parsing and building library.
+#
+# Provides utility methods for DNS resolution helpers, a registry of RFC 3261
+# response codes, and serves as the root namespace for all RSIP modules and classes.
+#
+# @example Parse a SIP request
+#   message = RSIP::Message.parse(raw_sip_string)
+#   message.method  # => "INVITE"
+#
+# @example Look up a response code reason phrase
+#   RSIP::RESPONSE_CODES[200]  # => "OK"
 module RSIP
   extend self
 
+  # RFC 3261 Section 21: Canonical mapping of SIP response status codes to reason phrases.
+  # @return [Hash{Integer => String}]
   RESPONSE_CODES = {
     100 => 'Trying',
     180 => 'Ringing',
@@ -89,10 +102,18 @@ module RSIP
     605 => 'Not Acceptable'
   }
 
+  # Returns the canonical RFC 3261 response code mapping.
+  #
+  # @return [Hash{Integer => String}] mapping of status code integers to reason phrase strings
   def response_codes
     RESPONSE_CODES
   end
 
+  # Resolves a fully-qualified domain name to a single IP address string.
+  # Returns the input unchanged when it is already a numeric IP address.
+  #
+  # @param fqdn [String] hostname or IP address string
+  # @return [String] resolved IP address, or the original string if already numeric
   def fqdn_to_ip(fqdn)
     if Resolv::AddressRegex =~ fqdn
       fqdn
@@ -101,6 +122,11 @@ module RSIP
     end
   end
 
+  # Resolves a fully-qualified domain name to all associated IP address strings.
+  # Returns the input unchanged when it is already a numeric IP address.
+  #
+  # @param fqdn [String] hostname or IP address string
+  # @return [Array<String>, String] array of resolved IP addresses, or the original string if already numeric
   def fqdn_to_ips(fqdn)
     if Resolv::AddressRegex =~ fqdn
       fqdn
@@ -109,6 +135,11 @@ module RSIP
     end
   end
 
+  # Performs a reverse DNS lookup for an IP address, returning the FQDN.
+  # Returns the input unchanged when it is not a numeric IP address.
+  #
+  # @param ip [String] IP address string
+  # @return [String] resolved hostname, or the original string if not a numeric IP
   def ip_to_fqdn(ip)
     if Resolv::AddressRegex =~ ip
       Resolv.getname(ip)

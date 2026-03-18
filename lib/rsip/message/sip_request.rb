@@ -1,10 +1,31 @@
 module RSIP
   module Message
+    # Represents a parsed SIP request message (RFC 3261 Section 7.1).
+    #
+    # Provides access to request method, request URI, headers, and body.
+    # Includes telecom-specific helpers for ANI, dial code, routing number (RN),
+    # NPDI, and prefix extraction, making it suitable for carrier-grade SIP routing.
+    #
+    # @example Access a parsed INVITE
+    #   req = RSIP::Message.parse(raw_sip_string)
+    #   req.method         # => "INVITE"
+    #   req.request_uri    # => #<RSIP::Message::SIPURI ...>
+    #   req.ani            # => "+15551234567"
+    #   req.rn             # => "15555550000"
     class SIPRequest
+      # Headers inspected in order when extracting the ANI (originating number).
+      # RFC 3261 P-Charge-Info, P-Preferred-Identity, P-Asserted-Identity, From.
+      # @return [Array<String>]
       ANI_HEADERS = %w[p-charge-info p-preferred-identity p-asserted-identity from]
 
+      # @return [String] raw SIP message string
+      # @return [HashWithIndifferentAccess] parsed first-line heading (:method, :uri, :version)
+      # @return [Array<GenericHeader>] ordered array of parsed header objects
       attr_accessor :data, :heading, :headers
 
+      # @param data [String, nil] raw SIP message string
+      # @param heading [Hash] parsed first-line heading with `:method`, `:uri`, and `:version` keys
+      # @param headers [Array<GenericHeader>] ordered array of header objects
       def initialize(data = nil, heading = {}, headers = [])
         @data = data
         @heading = (heading || {}).with_indifferent_access
@@ -13,6 +34,10 @@ module RSIP
         init_headers_map
       end
 
+      # Builds the internal headers map from the headers array on initialization.
+      # Groups headers by canonical name for O(1) lookup via {#headers_by_key}.
+      # Compact header names are resolved to their standard names.
+      # @return [void]
       def init_headers_map
         return unless @headers
 
@@ -27,17 +52,23 @@ module RSIP
         end
       end
 
+      # Returns the SIP request method string (e.g., "INVITE", "BYE").
+      # @return [String, nil]
       def method
         @heading[:method]
       end
 
       # RFC 3261 predicate methods for each supported request method.
+      # Defines `invite?`, `ack?`, `bye?`, `cancel?`, `register?`, etc.
+      # @return [Boolean]
       Parser::STRICT_REQUEST_METHODS.each do |m|
         define_method("#{m.downcase}?") { method == m }
       end
 
       # RFC 3261 Section 8.1.1.1 - Returns the Request-URI for INVITE requests.
       # Returns nil for non-INVITE messages.
+      #
+      # @return [SIPURI, nil]
       def invite_target
         return unless invite?
 
@@ -47,6 +78,9 @@ module RSIP
       # RFC 3261 Section 17.2.3 - Computes a transaction identifier from the
       # branch parameter of the top Via header and the request method.
       # Returns nil if the top Via header or its branch parameter is missing.
+      # INVITE, ACK, and CANCEL are grouped under "INVITE" for transaction matching.
+      #
+      # @return [String, nil] transaction ID string of the form "branch:method", or nil
       def transaction_id
         branch = _top_via_branch
         return unless branch
@@ -61,6 +95,11 @@ module RSIP
         "#{branch}:#{txn_method}"
       end
 
+      # Returns the parsed Request-URI as a {SIPURI} object.
+      # The URI is parsed from the heading on first access unless +reload+ is true.
+      #
+      # @param reload [Boolean] when true, returns the raw cached value instead of re-parsing
+      # @return [SIPURI, nil]
       def request_uri(reload = false)
         if reload
           @request_uri
@@ -69,11 +108,22 @@ module RSIP
         end
       end
 
+      # Returns all headers matching the given name.
+      # Accepts both standard header names (e.g., "Via") and compact forms (e.g., "v").
+      # Lookup is case-insensitive.
+      #
+      # @param key [String, Symbol] header name to look up
+      # @return [Array<GenericHeader>] matching headers in message order; empty array if none
       def headers_by_key(key)
         k = key.is_a?(String) ? key.downcase : key
         @headers_map[k] || []
       end
 
+      # Returns all SIP URIs parsed from headers matching the given name.
+      # Uses {#headers_by_key} and extracts URIs via each header's `parsed_value`.
+      #
+      # @param key [String, Symbol] header name to look up
+      # @return [Array<SIPURI>] parsed SIP URIs; empty array if none
       def sip_uris_by_key(key)
         uris = []
 
@@ -86,38 +136,78 @@ module RSIP
         uris
       end
 
+      # Returns the dialing prefix extracted from the Request-URI user part.
+      # Delegates to the cached `@prefix` writer if set, otherwise uses the Request-URI.
+      #
+      # @param regexp [Regexp] pattern used to extract the prefix; default captures everything before the last non-word character
+      # @return [String, nil]
       def prefix(regexp = /^(.+\W{1})/)
         @prefix || request_uri.user.prefix(regexp)
       end
 
+      # @!attribute [w] prefix
+      #   Overrides the prefix extracted from the Request-URI user part.
+      # @!attribute [w] dialcode
+      #   Overrides the dial code extracted from the Request-URI user part.
+      # @!attribute [w] rn
+      #   Overrides the routing number (RN) from the Request-URI.
+      # @!attribute [w] npdi
+      #   Overrides the NPDI parameter value from the Request-URI.
+      # @!attribute [w] ani
+      #   Overrides the originating number (ANI).
       attr_writer :prefix, :dialcode, :rn, :npdi, :ani
 
+      # Returns the dial code extracted from the Request-URI user part.
+      # Uses the cached `@dialcode` writer value if set.
+      #
+      # @param regexp [Regexp] pattern used to extract the dial code portion
+      # @return [String, nil]
       def dialcode(regexp = /([\s\-+a-zA-Z0-9]*)$/)
         @dialcode || request_uri.user.dialcode(regexp)
       end
 
+      # Returns the {SIPURI::SIPUser} object for the Request-URI user part.
+      # @return [SIPURI::SIPUser, nil]
       def user
         request_uri.user
       end
 
+      # Returns the routing number (RN) from the Request-URI.
+      # Uses the cached `@rn` writer value if set.
+      #
+      # @param regexp [Regexp, nil] optional pattern to extract a portion of the RN value
+      # @return [String, nil]
       def rn(regexp = nil)
         @rn || request_uri.rn(regexp)
       end
 
+      # Returns true when the Request-URI indicates Number Portability Database Indication (NPDI).
+      # @return [Boolean]
       def npdi?
         request_uri.npdi?
       end
 
+      # Returns the NPDI parameter value from the Request-URI.
+      # Uses the cached `@npdi` writer value if set.
+      # @return [String, nil, false]
       def npdi
         @npdi || request_uri.npdi
       end
 
+      # Returns the Call-ID header value as a string.
+      # @return [String, nil]
       def call_id
         return unless header = headers_by_key('call-id')[0]
 
         header.parsed_value.object
       end
 
+      # Returns the originating number (ANI) by searching {ANI_HEADERS} in order.
+      # Returns the first non-nil dial code found in any of those headers.
+      # Uses the cached `@ani` writer value if set.
+      #
+      # @param regexp [Regexp] pattern applied to the extracted user part
+      # @return [String, nil]
       def ani(regexp = /(.*)/)
         return @ani if @ani
 
@@ -133,6 +223,13 @@ module RSIP
         nil
       end
 
+      # Builds a {SIPResponse} from this request by copying mandatory headers.
+      # Copies To, From, Call-ID, CSeq, Via, and Max-Forwards headers.
+      #
+      # @param status [Integer, String] SIP response status code
+      # @param additional_headers [Array<GenericHeader>] extra headers to append
+      # @param options [Hash] options forwarded to {SIPResponse.build}
+      # @return [SIPResponse]
       def build_sip_response(status, additional_headers = [], options = {})
         base_headers = @headers_map.values_at(*SIPResponse::BASE_HEADER_KEYS)
         base_headers.flatten!.compact!
@@ -142,41 +239,40 @@ module RSIP
         SIPResponse.build('2.0', status, headers, options)
       end
 
+      # Returns the raw body string (everything after the CRLF-CRLF separator).
+      # @return [String, nil]
       def body
         @data.to_s.split("\r\n\r\n", 2)[1]
       end
 
-      # Returns a Body object wrapping the raw body with MIME type interpretation.
-      # Defaults to application/sdp for INVITE when no Content-Type header is present.
-      # RFC 3261 Section 7.4.1
-      def parsed_body
-        body_str = body
-        return nil if body_str.nil? || body_str.empty?
-
-        ct_header = headers_by_key("content-type").first
-        ct_str = ct_header ? ct_header.value : nil
-
-        if ct_str.nil? && invite?
-          ct_str = Body::DEFAULT_CONTENT_TYPE_STR
-        end
-
-        Body.new(body_str, ct_str)
-      end
-
+      # Returns an {RSIP::SDP} wrapper around the body content, or nil when the body is empty.
+      # @return [RSIP::SDP, nil]
       def sdp
         body_content = body
         return nil if body_content.nil? || body_content.empty?
         RSIP::SDP.new(body_content)
       end
 
+      # Returns the raw SIP message string.
+      # @return [String, nil]
       def serialize
         @data
       end
 
+      # Returns the raw SIP message string (alias for {#serialize}).
+      # @return [String, nil]
       def to_s
         @data
       end
 
+      # Serializes a SIP request from its component parts into a raw SIP string.
+      # Overrides the Content-Length header value with +content_length_override+ when provided.
+      #
+      # @param start_line [String] the Request-Line (e.g., "INVITE sip:bob@example.com SIP/2.0")
+      # @param headers [Array<GenericHeader>, nil] header objects to serialize
+      # @param body_content [String, nil] body string to append after the blank line
+      # @param content_length_override [Integer, nil] override value for Content-Length header
+      # @return [String] complete raw SIP request string with CRLF framing
       def self.serialize_sip(start_line, headers, body_content, content_length_override = nil)
         lines = [start_line]
         (headers || []).each do |h|
@@ -195,6 +291,12 @@ module RSIP
         result
       end
 
+      # Serializes this request to a complete raw SIP string.
+      # Recalculates Content-Length to match the actual body bytesize.
+      #
+      # @param options [Hash] serialization options
+      # @option options [Boolean] :body (true) include body in output
+      # @return [String] complete raw SIP request string
       def to_sip_string(options = {})
         options = (options || {}).with_indifferent_access
         include_body = options.fetch(:body, true)
@@ -221,6 +323,14 @@ module RSIP
         )
       end
 
+      # Builds a new {SIPRequest} from its component parts.
+      #
+      # @param method [String] SIP method name (e.g., "INVITE")
+      # @param uri [String, SIPURI] Request-URI
+      # @param version [String] SIP version string (default: "2.0")
+      # @param headers [Array<GenericHeader>] header objects
+      # @param body [String, nil] body content
+      # @return [SIPRequest]
       def self.build(method, uri, version = "2.0", headers = [], body = nil)
         request_uri = uri.is_a?(SIPURI) ? uri.full : uri.to_s
         top = "#{method} #{request_uri} SIP/#{version}"
@@ -238,6 +348,8 @@ module RSIP
 
       # Extracts the branch parameter from the top Via header.
       # Returns nil if no Via header exists or no branch parameter is present.
+      #
+      # @return [String, nil]
       def _top_via_branch
         via_headers = headers_by_key("via")
         return unless via_headers && !via_headers.empty?
