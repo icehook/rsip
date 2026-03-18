@@ -40,7 +40,11 @@ module RSIP
 
         uri = self.class.new
         uri.attributes[:schema] = (options.has_key?(:schema) ? options[:schema] : schema).clone
-        uri.attributes[:user] = options.has_key?(:user) ? user.regenerate(options[:user]) : user.regenerate
+        if options.has_key?(:user)
+          uri.attributes[:user] = user ? user.regenerate(options[:user]) : options[:user]
+        else
+          uri.attributes[:user] = user ? user.regenerate : nil
+        end
         uri.attributes[:password] = (options.has_key?(:password) ? options[:password] : password).clone
         uri.attributes[:host] = (options.has_key?(:host) ? options[:host] : host).clone
         uri.attributes[:port] = options.has_key?(:port) ? options[:port] : port
@@ -61,14 +65,18 @@ module RSIP
       # Called automatically by {#regenerate}. May also be called after manually editing attributes.
       # @return [void]
       def build_full!
-        a = ["#{schema}:", user.full, password, "@#{host}"]
+        if user
+          a = ["#{schema}:", user.full, password, "@#{host}"]
+        else
+          a = ["#{schema}:", host]
+        end
         a << ":#{port}" if port
         p = params_string
         a << ";#{p}" unless p.blank?
         h = headers_string
         a << "?#{h}" unless h.blank?
         a.compact!
-        @attributes[:full] = !a.blank? ? a.join : ''
+        @attributes[:full] = !a.blank? ? a.join : ""
       end
 
       # Returns the full URI string as originally parsed or rebuilt by {#build_full!}.
