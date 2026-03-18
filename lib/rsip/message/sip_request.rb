@@ -51,7 +51,14 @@ module RSIP
         branch = _top_via_branch
         return unless branch
 
-        "#{branch}:#{method}"
+        txn_method =
+          if invite? || ack? || cancel?
+            "INVITE"
+          else
+            method
+          end
+
+        "#{branch}:#{txn_method}"
       end
 
       def request_uri(reload = false)
