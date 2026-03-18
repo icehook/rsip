@@ -1,13 +1,38 @@
 module RSIP
+  # Entry point for parsing raw SIP message strings.
+  #
+  # Supports both SIP requests (RFC 3261 Section 7.1) and SIP responses
+  # (RFC 3261 Section 7.2). All header values are parsed lazily on first access.
+  #
+  # @example Parse a SIP INVITE request
+  #   msg = RSIP::Message.parse(raw_string)
+  #   msg.method  # => "INVITE"
+  #
+  # @example Parse in strict mode
+  #   msg = RSIP::Message.parse(raw_string, strict: true)
   module Message
     extend self
 
     # RFC 3261 Section 7: Only SIP/2.0 is defined.
+    # @return [String]
     REQUIRED_SIP_VERSION = "2.0".freeze
 
     # RFC 3261 Sections 8.1.1 and 20: mandatory headers for all SIP messages.
+    # @return [Array<String>]
     REQUIRED_MESSAGE_HEADERS = %w[via to from call-id cseq].freeze
 
+    # Parses a raw SIP message string into a {SIPRequest} or {SIPResponse}.
+    #
+    # In lenient mode (default), unrecognized methods, status codes, and
+    # transports are accepted. In strict mode (`:strict => true`), they raise
+    # {SIPError} or return nil.
+    #
+    # @param data [String] raw SIP message string including headers and optional body
+    # @param options [Hash] parsing options
+    # @option options [Boolean] :strict (false) enable strict RFC 3261 validation
+    # @option options [Boolean] :validate_grammar (false) enable RFC 3261 ABNF grammar checks
+    # @return [SIPRequest, SIPResponse] parsed message object
+    # @raise [SIPError] if the message is nil, empty, or cannot be classified as request or response
     def parse(data, options = {})
       options = (options || {}).with_indifferent_access
       raise SIPError.new('Bad Message Type') if data.nil? || data.empty?
@@ -58,6 +83,11 @@ module RSIP
     # Output: Hash with indifferent access containing either :request or :response key
     # RFC Ref: RFC 3261 Section 7.1 (Requests), 7.2 (Responses)
     # Raises: SIPError if neither request nor response format matches
+    #
+    # @param first_line [String] non-blank, stripped first line of the SIP message
+    # @param options [Hash] parsing options forwarded from {.parse}
+    # @return [HashWithIndifferentAccess] hash with `:request` or `:response` key
+    # @raise [SIPError] if the line matches neither a request-line nor a status-line
     def _extract_heading(first_line, options = {})
       heading = {}.with_indifferent_access
 
@@ -73,6 +103,9 @@ module RSIP
     # Output: Array of Header objects, maintaining order and filtering nils
     # RFC Ref: RFC 3261 Section 7.3 (Header Fields)
     # Side Effect: Line numbering preserved from original message
+    #
+    # @param header_lines [Array<Hash>] array of hashes with `:line` (String) and `:number` (Integer) keys
+    # @return [Array<GenericHeader>] ordered array of parsed header objects
     def _collect_headers(header_lines)
       headers = []
 
@@ -88,8 +121,14 @@ module RSIP
     # Preserves: I3 (Type-Based Instantiation), I7 (Message Body Preservation)
     # Input: data (full message string), heading (Hash with request/response key), headers (Array)
     # Output: SIPRequest or SIPResponse instance
-    # RFC Ref: RFC 3261 Section 7.1–7.2 (Message Types)
+    # RFC Ref: RFC 3261 Section 7.1-7.2 (Message Types)
     # Raises: SIPError if heading contains neither request nor response
+    #
+    # @param data [String] full raw SIP message string
+    # @param heading [HashWithIndifferentAccess] heading hash with `:request` or `:response` key
+    # @param headers [Array<GenericHeader>] parsed header objects
+    # @return [SIPRequest, SIPResponse]
+    # @raise [SIPError] if the heading contains neither `:request` nor `:response`
     def _instantiate_message(data, heading, headers)
       if heading[:request]
         SIPRequest.new data, heading[:request], headers
@@ -100,6 +139,9 @@ module RSIP
       end
     end
 
+    # @param message [SIPRequest, SIPResponse] parsed message to validate
+    # @param options [Hash] parsing options from {.parse}
+    # @return [void]
     def _validate_strict_message!(message, options = {})
       return unless options[:strict]
 
@@ -111,6 +153,11 @@ module RSIP
     # Lenient mode (:validate_grammar => true): violations are collected but parsing continues.
     # Strict mode (:validate_grammar => true, :strict => true): raises RFCABNFError on first violation.
     # RFC Ref: RFC 3261 Section 25 (ABNF Grammar)
+    #
+    # @param message [SIPRequest, SIPResponse] parsed message to validate
+    # @param options [Hash] parsing options from {.parse}
+    # @return [void]
+    # @raise [RFCABNFError] in strict mode when a grammar violation is found
     def _validate_grammar!(message, options = {})
       return unless options[:validate_grammar]
 
@@ -123,6 +170,9 @@ module RSIP
     # Collects RFC 3261 grammar violations from a parsed message.
     # Checks SIP version (RFC 3261 s.7), required headers (RFC 3261 s.8.1.1),
     # and response status code range (RFC 3261 s.7.2).
+    #
+    # @param message [SIPRequest, SIPResponse] parsed message to inspect
+    # @return [Array<String>] array of human-readable violation descriptions; empty when valid
     def _collect_grammar_violations(message)
       violations = []
 
@@ -150,6 +200,9 @@ module RSIP
       violations
     end
 
+    # @param message [SIPRequest, SIPResponse]
+    # @return [void]
+    # @raise [SIPError] if Content-Length is non-numeric or does not match body bytesize
     def _validate_content_length!(message)
       content_length = _first_header_for(message, 'content-length')
       return unless content_length
@@ -162,6 +215,9 @@ module RSIP
       raise SIPError.new('Bad Message Type') unless declared == body.bytesize
     end
 
+    # @param message [SIPRequest]
+    # @return [void]
+    # @raise [SIPError] if CSeq method does not match the request method
     def _validate_cseq_for_request!(message)
       return unless message.is_a?(SIPRequest)
 
@@ -175,6 +231,9 @@ module RSIP
       raise SIPError.new('Bad Message Type') if method.nil? || method != message.method
     end
 
+    # @param message [SIPRequest, SIPResponse]
+    # @param key [String] header name to look up
+    # @return [GenericHeader, nil] first matching header, or nil when absent
     def _first_header_for(message, key)
       headers = message.headers_by_key(key)
       return nil if headers.nil? || headers.empty?

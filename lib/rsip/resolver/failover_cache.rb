@@ -17,6 +17,9 @@ module RSIP
     #   cache.mark_success("sip1.example.com:5060")
     #   cache.available?("sip1.example.com:5060")  # => true
     class FailoverCache
+      # Default TTL in seconds for which a failed server is excluded from selection.
+      # RFC 3263 Section 5: implementations should cache failure information
+      # for a reasonable period to avoid repeatedly trying known-bad servers.
       DEFAULT_TTL = 30
 
       # @param options [Hash]

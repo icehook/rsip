@@ -23,6 +23,12 @@ bundle exec rspec spec/lib/rsip/message/sip_request_spec.rb
 # Run a specific example by line number
 bundle exec rspec spec/lib/rsip/message/sip_request_spec.rb:42
 
+# Generate YARD documentation
+bundle exec yard doc
+
+# Check YARD coverage (lists undocumented objects)
+bundle exec yard stats --list-undoc
+
 # Performance benchmarks
 ruby perf/bm.rb
 
@@ -69,8 +75,21 @@ Raw SIP string → Message.parse() → SIPRequest or SIPResponse
 
 Runtime: `activesupport ~> 4.0.0`, `multi_json >= 1.1`, `hashie >= 2.1.1`, `i18n ~> 0.6.1`, `pry`. Platform-specific JSON: `yajl-ruby` (MRI) / `json-jruby` (JRuby).
 
-Dev: `rspec ~> 3.0`, `ffaker >= 1.13.0`.
+Dev: `rspec ~> 3.0`, `ffaker >= 1.13.0`, `yard >= 0.9.20`.
 
 ## Test Data
 
 `spec/support/blueprints.rb` contains full SIP message fixtures: `INVITE` (with SDP body), `INVITE_WITH_COMPACT_HEADERS`, and `REDIRECT` (300 response). These are the primary test inputs.
+
+## YARD Documentation
+
+All public methods, classes, and modules in `lib/` carry YARD docstrings. Every method that implements RFC behavior cites the relevant RFC and section directly in the docstring, for example:
+
+```ruby
+# RFC 3261 Section 17.2.3: transaction ID = branch + method.
+# @param ...
+# @return ...
+```
+
+Run `bundle exec yard doc` to regenerate HTML docs into `doc/yard/` (excluded from version control).
+Run `bundle exec yard stats --list-undoc` to check documentation coverage.

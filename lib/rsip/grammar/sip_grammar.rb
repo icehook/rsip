@@ -3,6 +3,14 @@ module RSIP
     # RFC 3261 Section 25 ABNF grammar rules defined as Ruby constants and Grammar::Rule instances.
     # Character class rules are derived from RFC 2234 (ABNF for Syntax Specifications) as referenced
     # by RFC 3261 Section 25.1.
+    #
+    # All constants in this module are direct transliterations of the ABNF productions
+    # defined in RFC 3261 Section 25 and RFC 2234. They are used by {RSIP::Grammar.validate}
+    # and exposed via {RSIP::Grammar.rule} for programmatic grammar checking.
+    #
+    # RFC 3261 Section 25: ABNF grammar for SIP.
+    # RFC 2234: ABNF for Syntax Specifications.
+    # RFC 3966: tel URI syntax.
     module SIPGrammar
       # --- RFC 2234 / RFC 3261 Section 25.1 Core ABNF Character Rules ---
 
@@ -34,8 +42,9 @@ module RSIP
       SWS = /(?:(?:[ \t]*\r\n)?[ \t]+)?/
 
       # token = 1*(alphanum / "-" / "." / "!" / "%" / "*" / "_" / "+" / "`" / "'" / "~")
-      # RFC 3261 Section 25.1
+      # RFC 3261 Section 25.1 / RFC 2234 Section 2.3: terminal token character class.
       TOKEN_CHAR_CLASS = "A-Za-z0-9\\-\\.!%\\*_\\+`'~".freeze
+      # @return [Regexp] matches one or more token characters per RFC 3261 Section 25.1
       TOKEN = /[#{TOKEN_CHAR_CLASS}]+/
 
       # --- RFC 3261 Section 25 SIP-Version ---

@@ -1,18 +1,27 @@
 module RSIP
   module Message
-    # RFC 3261 Section 7.5: Message Framing
-    # Provides utilities for framing SIP message components (headers, body)
+    # RFC 3261 Section 7.5: Message Framing utilities.
+    # Provides helpers for framing SIP message components (headers, body)
     # and validating the structural integrity of raw SIP messages.
+    #
+    # RFC 3261 Section 7.5: SIP messages are framed by CRLF sequences.
+    # RFC 3261 Section 7.4.2: Content-Length MUST equal the body byte count.
     module Framing
       extend self
 
+      # CRLF line terminator as required by RFC 3261 Section 7.
+      # RFC 3261 Section 7.1 and 7.2: all lines in a SIP message are terminated by CRLF.
       CRLF = "\r\n".freeze
+      # Double CRLF separator between the header section and the message body.
+      # RFC 3261 Section 7: the empty line separating headers from body MUST be CRLF-CRLF.
       HEADER_BODY_SEPARATOR = "\r\n\r\n".freeze
 
-      # RFC 3261 Section 7.5: Each header field line is CRLF-terminated.
-      # Preserves header order as required by RFC 3261 Section 12.2 (dialog state).
-      # Input: headers - Array of header objects responding to #serialize, or Strings
-      # Output: String with each header line CRLF-terminated; empty string for empty input
+      # Serializes an array of header objects into a CRLF-terminated header block string.
+      # RFC 3261 Section 7.5: each header field line is CRLF-terminated.
+      # RFC 3261 Section 12.2: header ordering must be preserved for dialog state.
+      #
+      # @param headers [Array<GenericHeader, String>, nil] header objects responding to #serialize, or strings
+      # @return [String] CRLF-terminated header lines; empty string for nil or empty input
       def frame_headers(headers)
         return "" if headers.nil? || headers.empty?
 
@@ -23,10 +32,14 @@ module RSIP
         lines.join(CRLF) + CRLF
       end
 
-      # RFC 3261 Sections 7.5 and 7.4.2: Message body must match Content-Length exactly.
-      # Input: body_content (String or nil), content_length (Integer, String, or nil)
-      # Output: body_content as-is when valid
-      # Raises: SIPParserError if body bytesize does not match declared content_length
+      # Validates the body content against a declared Content-Length value and returns it.
+      # RFC 3261 Section 7.4.2: the body MUST match Content-Length in octets.
+      # RFC 3261 Section 7.5: body follows the CRLF-CRLF header/body separator.
+      #
+      # @param body_content [String, nil] body string to validate
+      # @param content_length [Integer, String, nil] declared content length; nil skips validation
+      # @return [String] body_content as-is when valid (or when content_length is nil)
+      # @raise [SIPParserError] if body bytesize does not match the declared content_length
       def frame_body(body_content, content_length)
         body = body_content.to_s
 
@@ -43,15 +56,18 @@ module RSIP
         body
       end
 
-      # RFC 3261 Section 7.5: Validates structural integrity of a raw SIP message.
-      # Checks:
-      #   - Message is non-nil and non-empty
-      #   - CRLF CRLF separator between headers and body is present
-      #   - A Request-Line or Status-Line is present as the first line
-      #   - Body bytesize matches Content-Length header value when present
-      # Input: raw_message (String)
-      # Output: true if valid
-      # Raises: SIPParserError with a descriptive message if any check fails
+      # Validates the structural integrity of a raw SIP message string.
+      # RFC 3261 Section 7.5: checks that the message is non-empty, has the
+      # CRLF-CRLF header/body separator, has a Request-Line or Status-Line,
+      # and that the body bytesize matches the Content-Length header when present.
+      #
+      # RFC 3261 Section 7: SIP message structure.
+      # RFC 3261 Section 7.4.2: Content-Length MUST equal body byte count.
+      # RFC 3261 Section 7.5: message framing requirements.
+      #
+      # @param raw_message [String] raw SIP message string to validate
+      # @return [true] when the message is structurally valid
+      # @raise [SIPParserError] with a descriptive message if any check fails
       def validate_framing(raw_message)
         if raw_message.nil? || raw_message.empty?
           raise SIPParserError.new("Message must not be nil or empty (RFC 3261 s.7.5)")

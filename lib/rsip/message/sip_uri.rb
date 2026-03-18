@@ -1,12 +1,40 @@
 module RSIP
   module Message
+    # Represents a parsed SIP or tel URI (RFC 3261 Section 19.1, RFC 3966).
+    #
+    # Stores all URI components (schema, user, password, host, port, params,
+    # headers) in an attribute hash and exposes them via accessor methods.
+    # The {#regenerate} method creates modified copies without mutating the receiver.
+    #
+    # @example Parse a SIP URI
+    #   uri = RSIP::Message::Parser.parse_uri("sip:+15551234567;rn=15555550000@example.com")
+    #   uri.user.user   # => "+15551234567"
+    #   uri.host        # => "example.com"
+    #   uri.rn          # => "15555550000"
     class SIPURI
+      # @return [HashWithIndifferentAccess] all URI attribute values
       attr_accessor :attributes
 
+      # @param attributes [Hash] URI component hash; keys: :schema, :user, :password,
+      #   :host, :port, :params, :headers, :full
       def initialize(attributes = {})
         @attributes = attributes.with_indifferent_access
       end
 
+      # Returns a new {SIPURI} with attributes replaced by +options+.
+      # Does not mutate the receiver. Supports merging or blacklisting params.
+      #
+      # @param options [Hash] attribute overrides and modifiers
+      # @option options [String] :schema replace the URI schema
+      # @option options [String, Hash] :user replace the user part
+      # @option options [String] :password replace the password
+      # @option options [String] :host replace the host
+      # @option options [Integer, nil] :port replace the port
+      # @option options [Hash] :params replace URI parameters
+      # @option options [Hash] :headers replace URI headers
+      # @option options [Hash] :merge_params hash to merge into params
+      # @option options [Array<String>] :blacklisted_params parameter keys to remove
+      # @return [SIPURI] new URI instance with applied options
       def regenerate(options = {})
         options = options.with_indifferent_access
 
@@ -29,6 +57,9 @@ module RSIP
         uri
       end
 
+      # Reconstructs the full URI string from component attributes and stores it in `:full`.
+      # Called automatically by {#regenerate}. May also be called after manually editing attributes.
+      # @return [void]
       def build_full!
         a = ["#{schema}:", user.full, password, "@#{host}"]
         a << ":#{port}" if port
@@ -40,23 +71,33 @@ module RSIP
         @attributes[:full] = !a.blank? ? a.join : ''
       end
 
+      # Returns the full URI string as originally parsed or rebuilt by {#build_full!}.
+      # @return [String, nil]
       def full
         @attributes[:full]
       end
 
+      # Re-parses the current {#full} string, replacing all attributes in place.
+      # @return [void]
       def parse_full!
         uri = Parser.parse_uri(full)
         @attributes = uri.attributes
       end
 
+      # Returns the full URI string with all non-URI-safe characters percent-encoded.
+      # @return [String]
       def uri_encode
         full.gsub(%r{[^a-zA-Z0-9\-_.~:@/;=?&+,]}) { |c| '%%%02X' % c.ord }
       end
 
+      # Returns the URI schema (e.g., "sip", "sips", "tel").
+      # @return [String]
       def schema
         @attributes[:schema] || ''
       end
 
+      # Returns the {SIPUser} object for the user part, or nil when absent.
+      # @return [SIPUser, nil]
       def user
         if @attributes.has_key?(:user) && @attributes[:user].is_a?(SIPUser)
           @attributes[:user]
@@ -65,42 +106,67 @@ module RSIP
         end
       end
 
+      # Returns the URI password component, or empty string when absent.
+      # @return [String]
       def password
         @attributes[:password] || ''
       end
 
+      # Returns the URI host component, or empty string when absent.
+      # @return [String]
       def host
         @attributes[:host] || ''
       end
 
+      # Returns the URI port as an Integer, or nil when not set.
+      # @return [Integer, nil]
       def port
         @attributes[:port] && !@attributes[:port].empty? ? @attributes[:port].to_i : nil
       end
 
+      # Returns the URI parameter hash (key => value or key => nil for valueless params).
+      # @return [Hash]
       def params
         @attributes[:params] || {}
       end
 
+      # Returns URI parameters serialized as a semicolon-separated string.
+      # @param _uri_encode [Boolean] reserved for future URI-encoding support
+      # @return [String]
       def params_string(_uri_encode = false)
         params.collect { |k, v| v == '' || v.nil? ? k : "#{k}=#{v}" }.join(';')
       end
 
+      # Returns the URI header hash (key => value).
+      # @return [Hash]
       def headers
         @attributes[:headers] || {}
       end
 
+      # Returns URI headers serialized as an ampersand-separated string.
+      # @param _uri_encode [Boolean] reserved for future URI-encoding support
+      # @return [String]
       def headers_string(_uri_encode = false)
         headers.collect { |k, v| "#{k}=#{v}" }.join('&')
       end
 
+      # Performs a reverse DNS lookup for the host and returns the FQDN.
+      # @return [String]
       def host_as_fqdn
         RSIP.ip_to_fqdn host
       end
 
+      # Resolves the host to an IP address string.
+      # @return [String]
       def host_as_ip
         RSIP.fqdn_to_ip host
       end
 
+      # Returns the routing number (RN) from URI params or user params.
+      # Optionally applies a regexp to extract a portion of the value.
+      #
+      # @param regexp [Regexp, nil] optional pattern to extract from the RN string
+      # @return [String, nil]
       def rn(regexp = nil)
         rn = params[:rn] || (user ? user.rn : nil)
 
@@ -113,10 +179,15 @@ module RSIP
         end
       end
 
+      # Returns true when NPDI is set and not explicitly "no" or "false".
+      # @return [Boolean]
       def npdi?
         (%w[yes true] << nil).include?(npdi)
       end
 
+      # Returns the NPDI parameter value from URI params or user params.
+      # Returns false when the parameter is not present in either location.
+      # @return [String, nil, false]
       def npdi
         if params.has_key?(:npdi)
           params[:npdi]
@@ -127,13 +198,29 @@ module RSIP
         end
       end
 
+      # Represents the user part of a SIP URI, including optional parameters.
+      #
+      # Stores the raw user string and any semicolon-separated parameters
+      # (e.g., `;rn=15555550000;npdi`). Used by {SIPURI} and the telecom
+      # helpers on {SIPRequest}.
       class SIPUser
+        # @return [HashWithIndifferentAccess] user attribute values (:user, :params, :full)
         attr_accessor :attributes
 
+        # @param attributes [Hash] user component hash; keys: :user, :params, :full
         def initialize(attributes = {})
           @attributes = attributes.with_indifferent_access
         end
 
+        # Returns a new {SIPUser} with attributes replaced by +options+.
+        # Supports merging or blacklisting params.
+        #
+        # @param options [Hash] attribute overrides
+        # @option options [String] :user replace the user string
+        # @option options [Hash] :params replace user parameters
+        # @option options [Hash] :merge_params merge into existing params
+        # @option options [Array<String>] :blacklisted_params parameter keys to remove
+        # @return [SIPUser] new instance
         def regenerate(options = {})
           options = options.with_indifferent_access
 
@@ -151,6 +238,8 @@ module RSIP
           sip_user
         end
 
+        # Reconstructs the full user string from components and stores it in `:full`.
+        # @return [void]
         def build_full!
           a = [user]
           p = params_string
@@ -158,38 +247,63 @@ module RSIP
           @attributes[:full] = !a.blank? ? a.join(';') : ''
         end
 
+        # Returns the full user string including parameters.
+        # @return [String, nil]
         def full
           @attributes[:full]
         end
 
+        # Returns the raw user string without parameters.
+        # @return [String]
         def user
           @attributes[:user] || ''
         end
 
+        # Returns the user string. Alias for {#user}.
+        # @param _uri_encode [Boolean] reserved for future use
+        # @return [String]
         def user_string(_uri_encode = false)
           user || ''
         end
 
+        # Returns the user parameter hash.
+        # @return [Hash]
         def params
           @attributes[:params] || {}
         end
 
+        # Returns user parameters serialized as a semicolon-separated string.
+        # @param _uri_encode [Boolean] reserved for future use
+        # @return [String]
         def params_string(_uri_encode = false)
           params.collect { |k, v| v == '' || v.nil? ? k : "#{k}=#{v}" }.join(';')
         end
 
+        # Returns the dialing prefix extracted from the user string.
+        #
+        # @param regexp [Regexp] pattern to match the prefix; first capture group is returned
+        # @return [String, nil]
         def prefix(regexp = /^(.+\W{1})/)
           m = user.match regexp
 
           m[1] if m
         end
 
+        # Returns the dial code extracted from the user string.
+        #
+        # @param regexp [Regexp] pattern to match the dial code; first capture group is returned
+        # @return [String, nil]
         def dialcode(regexp = /([\s\-+a-zA-Z0-9]*)$/)
           m = user.match regexp
 
           m[1] if m
         end
 
+        # Returns the routing number from user parameters.
+        # Optionally applies a regexp to extract a portion of the value.
+        #
+        # @param regexp [Regexp, nil] optional pattern to apply to the RN value
+        # @return [String, nil]
         def rn(regexp = nil)
           rn = params[:rn]
 
@@ -202,10 +316,14 @@ module RSIP
           end
         end
 
+        # Returns true when NPDI is set and not explicitly "no" or "false".
+        # @return [Boolean]
         def npdi?
           (%w[yes true] << nil).include?(npdi)
         end
 
+        # Returns the NPDI parameter value from user params, or false when absent.
+        # @return [String, nil, false]
         def npdi
           if !params.has_key?(:npdi)
             false

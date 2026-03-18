@@ -1,19 +1,45 @@
 module RSIP
   module Message
+    # Registry of SIP header classes and parsing utilities.
+    #
+    # This module provides:
+    # - Concrete header subclasses for all RFC 3261 headers (To, From, Via, etc.)
+    # - {STANDARD_FORMAT} and {COMPACT_FORMAT} lookup tables mapping header names to classes
+    # - The {.parse_line} factory method for creating header objects from raw lines
+    # - The {.order_by_line_number} sorter for maintaining RFC-required header order
+    #
+    # @see GenericHeader
     module Header
       extend self
 
+      # Matches "Key: value" header lines per RFC 3261 Section 7.3.
       LINE_MATCH_REGEXP = /^(\S*?)\s*:\s*([\s\S]*)$/
+      # Matches a string containing only decimal digits.
       NUMERIC_HEADER_REGEXP = /^\d+$/.freeze
+      # Matches the "type/subtype" portion of a Content-Type value.
       CONTENT_TYPE_REGEXP = %r{^([^/\s]+)/([^;\s]+)}.freeze
+      # Matches each ";key=value" or ";key="value"" parameter in a Content-Type value.
       CONTENT_TYPE_PARAM_REGEXP = /;\s*([^=;\s]+)\s*=\s*(?:"([^"]*)"|((?:[^;\s"])*))/.freeze
+      # Matches the scheme and parameters of a WWW-Authenticate or Authorization header.
       AUTH_CHALLENGE_REGEXP = /^(\S+)\s+(.*)/m.freeze
+      # Matches each auth parameter in the form key=value or key="value".
       AUTH_PARAM_REGEXP = /([^=,\s]+)\s*=\s*(?:"([^"]*)"|((?:[^\s,"])*))/.freeze
 
+      # Splits a comma-separated header value into individual tokens.
+      # Ignores nil and empty tokens.
+      #
+      # @param value [String] raw comma-separated header value (e.g., "text/plain, application/sdp")
+      # @return [Array<String>] individual token strings
       def tokenize_comma_separated(value)
         value.to_s.split(/\s*,\s*/).reject { |token| token.nil? || token.empty? }
       end
 
+      # Parses a WWW-Authenticate, Authorization, Proxy-Authenticate, or
+      # Proxy-Authorization header value into a structured ParsedValue.
+      #
+      # @param v [String, nil] raw authentication header value
+      # @return [ParsedValue] wrapping a Hash with "scheme" and "params" keys,
+      #   or wrapping the raw string when the format is not recognized
       def parse_auth_value(v)
         return unless v
 
@@ -26,69 +52,108 @@ module RSIP
         ParsedValue.new({ "scheme" => m[1], "params" => params })
       end
 
+      # Header for the To field.
+      # RFC 3261 Section 20.39: identifies the logical recipient of the request.
+      # Compact form: "t"
       class ToHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping the parsed {SIPURI}, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new Parser.parse_address_of_record(v)
         end
 
+        # @return [String] "To"
         def default_name
           'To'
         end
 
+        # @return [String] "t" (RFC 3261 Section 20, compact form)
         def compact_name
           't'
         end
       end
 
+      # Header for the From field.
+      # RFC 3261 Section 20.20: indicates the logical identity of the initiator.
+      # Compact form: "f"
       class FromHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping the parsed {SIPURI}, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new Parser.parse_address_of_record(v)
         end
 
+        # @return [String] "From"
         def default_name
           'From'
         end
 
+        # @return [String] "f" (RFC 3261 Section 20, compact form)
         def compact_name
           'f'
         end
       end
 
+      # Header for the Contact field.
+      # RFC 3261 Section 20.10: conveys a URI at which the sender can be contacted.
+      # Accepts a comma-separated list of URIs.
+      # Compact form: "m"
       class ContactHeader < GenericHeader
+        # @param v [String, nil] raw header value (may be comma-separated)
+        # @return [ParsedValue] wrapping an Array of parsed {SIPURI} objects, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new(v.split(/\s*,\s*/).collect { |d| Parser.parse_address_of_record(d) }) if v
         end
 
+        # @return [String] "Contact"
         def default_name
           'Contact'
         end
 
+        # @return [String] "m" (RFC 3261 Section 20, compact form)
         def compact_name
           'm'
         end
       end
 
+      # Header for the Route field.
+      # RFC 3261 Section 20.34: used to force routing through a listed set of proxies.
+      # Accepts a comma-separated list of URIs.
       class RouteHeader < GenericHeader
+        # @param v [String, nil] raw header value (may be comma-separated)
+        # @return [ParsedValue] wrapping an Array of parsed {SIPURI} objects, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new(v.split(/\s*,\s*/).collect { |d| Parser.parse_address_of_record(d) }) if v
         end
 
+        # @return [String] "Route"
         def default_name
           'Route'
         end
       end
 
+      # Header for the Record-Route field.
+      # RFC 3261 Section 20.30: inserted by proxies to ensure future requests remain routed through them.
+      # Accepts a comma-separated list of URIs.
       class RecordRouteHeader < GenericHeader
+        # @param v [String, nil] raw header value (may be comma-separated)
+        # @return [ParsedValue] wrapping an Array of parsed {SIPURI} objects, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new(v.split(/\s*,\s*/).collect { |d| Parser.parse_address_of_record(d) }) if v
         end
 
+        # @return [String] "Record-Route"
         def default_name
           'Record-Route'
         end
       end
 
+      # Header for the CSeq field.
+      # RFC 3261 Section 20.16: contains a sequence number and method name.
+      # Used to identify and order transactions within a dialog.
       class CSeqHeader < GenericHeader
+        # @param v [String, nil] raw header value (e.g., "314159 INVITE")
+        # @return [ParsedValue] wrapping a Hash with "seq" (Integer) and "method" (String) keys, or nil
         def self.parse_value(v, _options = {})
           m = v.match(/(\d+)\s*(\S+)/) if v
 
@@ -97,27 +162,40 @@ module RSIP
           ParsedValue.new({ 'seq' => (m[1].to_i if m[1]), 'method' => m[2] })
         end
 
+        # @return [String] "CSeq"
         def default_name
           'CSeq'
         end
       end
 
+      # Header for the Refer-To field.
+      # RFC 3515 Section 2.1: identifies the resource the recipient is to contact.
       class ReferToHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping the parsed {SIPURI}, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new Parser.parse_address_of_record(v)
         end
 
+        # @return [String] "Refer-To"
         def default_name
           'Refer-To'
         end
       end
 
+      # Header for the Via field.
+      # RFC 3261 Section 20.42: indicates the path taken by the request and where responses should be sent.
+      # Compact form: "v"
       class ViaHeader < GenericHeader
         # Matches the base Via transport line: SIP/version/protocol host[:port]
+        # RFC 3261 Section 20.42: Via = "Via" HCOLON via-parm *(COMMA via-parm)
         VIA_BASE_REGEXP = %r{SIP\s*/\s*(\d+\.\d+)\s*/\s*(\S+)\s+([^\s;:]+)(?:\s*:\s*(\d+))?}
         # Matches each ;key or ;key=value parameter segment after the host:port
+        # RFC 3261 Section 20.42: via-params include branch, maddr, received, ttl, rport.
         VIA_PARAM_REGEXP = /;([^;=\s]+)(?:=([^;]*))?/
 
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping a Hash with "version", "protocol", "host", "port", "params" keys, or nil
         def self.parse_value(v, _options = {})
           m = v.match(VIA_BASE_REGEXP) if v
 
@@ -133,66 +211,101 @@ module RSIP
                             'params' => params })
         end
 
+        # @return [String] "Via"
         def default_name
           'Via'
         end
 
+        # @return [String] "v" (RFC 3261 Section 20, compact form)
         def compact_name
           'v'
         end
       end
 
+      # Header for the Call-ID field.
+      # RFC 3261 Section 20.8: unique identifier for all messages within a SIP dialog.
+      # Compact form: "i"
       class CallIDHeader < GenericHeader
+        # @return [String] "Call-ID"
         def default_name
           'Call-ID'
         end
 
+        # @return [String] "i" (RFC 3261 Section 20, compact form)
         def compact_name
           'i'
         end
       end
 
+      # Header for the P-Asserted-Identity field.
+      # RFC 3325 Section 9.1: conveys the identity of the user sending a SIP message
+      # as verified by a trusted proxy in a private network.
       class PAssertedIdentityHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping the parsed {SIPURI}, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new Parser.parse_address_of_record(v)
         end
 
+        # @return [String] "P-Asserted-Identity"
         def default_name
           'P-Asserted-Identity'
         end
       end
 
+      # Header for the P-Charge-Info field.
+      # RFC 8496 Section 3: conveys the identity of the party to be charged for the call.
       class PChargeInfoHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping the parsed {SIPURI}, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new Parser.parse_address_of_record(v)
         end
 
+        # @return [String] "P-Charge-Info"
         def default_name
           'P-Charge-Info'
         end
       end
 
+      # Header for the P-Preferred-Identity field.
+      # RFC 3325 Section 9.2: conveys the identity the user sending the request prefers to use.
       class PPreferredIdentityHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping the parsed {SIPURI}, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new Parser.parse_address_of_record(v)
         end
 
+        # @return [String] "P-Preferred-Identity"
         def default_name
           'P-Preferred-Identity'
         end
       end
 
+      # Header for the Max-Forwards field.
+      # RFC 3261 Section 20.22: limits the number of times a request can be forwarded.
+      # Parsed value is the Integer count.
       class MaxForwardsHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping an Integer, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new(v.to_i) if v
         end
 
+        # @return [String] "Max-Forwards"
         def default_name
           'Max-Forwards'
         end
       end
 
+      # Header for the Content-Type field.
+      # RFC 3261 Section 20.15: indicates the media type of the message body.
+      # Compact form: "c"
       class ContentTypeHeader < GenericHeader
+        # @param v [String, nil] raw header value (e.g., "application/sdp")
+        # @return [ParsedValue] wrapping a Hash with "type", "subtype", "params" keys,
+        #   or wrapping the raw string when type/subtype cannot be parsed
         def self.parse_value(v, _options = {})
           return unless v
 
@@ -205,142 +318,218 @@ module RSIP
           ParsedValue.new({ "type" => m[1], "subtype" => m[2], "params" => params })
         end
 
+        # @return [String] "Content-Type"
         def default_name
           'Content-Type'
         end
 
+        # @return [String] "c" (RFC 3261 Section 20, compact form)
         def compact_name
           'c'
         end
       end
 
+      # Header for the Content-Length field.
+      # RFC 3261 Section 20.14: indicates the byte count of the message body.
+      # Compact form: "l"
       class ContentLengthHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping an Integer byte count, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new(v.to_i) if v
         end
 
+        # @return [String] "Content-Length"
         def default_name
           'Content-Length'
         end
 
+        # @return [String] "l" (RFC 3261 Section 20, compact form)
         def compact_name
           'l'
         end
       end
 
+      # Header for the Supported field.
+      # RFC 3261 Section 20.37: lists the option tags the UAC or UAS supports.
+      # Compact form: "k"
       class SupportedHeader < GenericHeader
+        # @param v [String, nil] raw header value (comma-separated option tags)
+        # @return [ParsedValue] wrapping an Array of option tag strings, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new(Header.tokenize_comma_separated(v)) if v
         end
 
+        # @return [String] "Supported"
         def default_name
           'Supported'
         end
 
+        # @return [String] "k" (RFC 3261 Section 20, compact form)
         def compact_name
           'k'
         end
       end
 
+      # Header for the Allow field.
+      # RFC 3261 Section 20.5: lists the set of methods supported by the UA.
       class AllowHeader < GenericHeader
+        # @param v [String, nil] raw header value (comma-separated method names)
+        # @return [ParsedValue] wrapping an Array of method name strings, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new(Header.tokenize_comma_separated(v)) if v
         end
 
+        # @return [String] "Allow"
         def default_name
           'Allow'
         end
       end
 
+      # Header for the Accept field.
+      # RFC 3261 Section 20.1: lists media types acceptable in the response body.
       class AcceptHeader < GenericHeader
+        # @param v [String, nil] raw header value (comma-separated media types)
+        # @return [ParsedValue] wrapping an Array of media type strings, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new(Header.tokenize_comma_separated(v)) if v
         end
 
+        # @return [String] "Accept"
         def default_name
           'Accept'
         end
       end
 
+      # Header for the Accept-Encoding field.
+      # RFC 3261 Section 20.2: lists content codings acceptable in the response body.
       class AcceptEncodingHeader < GenericHeader
+        # @param v [String, nil] raw header value (comma-separated coding names)
+        # @return [ParsedValue] wrapping an Array of coding name strings, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new(Header.tokenize_comma_separated(v)) if v
         end
 
+        # @return [String] "Accept-Encoding"
         def default_name
           'Accept-Encoding'
         end
       end
 
+      # Header for the Accept-Language field.
+      # RFC 3261 Section 20.3: lists natural languages acceptable in the response.
       class AcceptLanguageHeader < GenericHeader
+        # @param v [String, nil] raw header value (comma-separated language tags)
+        # @return [ParsedValue] wrapping an Array of language tag strings, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new(Header.tokenize_comma_separated(v)) if v
         end
 
+        # @return [String] "Accept-Language"
         def default_name
           'Accept-Language'
         end
       end
 
+      # Header for the Expires field.
+      # RFC 3261 Section 20.19: gives the relative time after which the message expires.
+      # Parsed value is the Integer seconds count.
       class ExpiresHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping an Integer second count, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new(v.to_i) if v
         end
 
+        # @return [String] "Expires"
         def default_name
           'Expires'
         end
       end
 
+      # Header for the Date field.
+      # RFC 3261 Section 20.17: reflects the date and time when the request was sent.
+      # Value is stored as-is (not parsed into a Time object).
       class DateHeader < GenericHeader
+        # @return [String] "Date"
         def default_name
           'Date'
         end
       end
 
+      # Header for the Require field.
+      # RFC 3261 Section 20.32: lists the option tags the UAC requires the UAS to support.
       class RequireHeader < GenericHeader
+        # @param v [String, nil] raw header value (comma-separated option tags)
+        # @return [ParsedValue] wrapping an Array of option tag strings, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new(Header.tokenize_comma_separated(v)) if v
         end
 
+        # @return [String] "Require"
         def default_name
           'Require'
         end
       end
 
+      # Header for the Proxy-Require field.
+      # RFC 3261 Section 20.29: lists option tags that proxies must understand.
       class ProxyRequireHeader < GenericHeader
+        # @param v [String, nil] raw header value (comma-separated option tags)
+        # @return [ParsedValue] wrapping an Array of option tag strings, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new(Header.tokenize_comma_separated(v)) if v
         end
 
+        # @return [String] "Proxy-Require"
         def default_name
           'Proxy-Require'
         end
       end
 
+      # Header for the Unsupported field.
+      # RFC 3261 Section 20.40: lists option tags not supported by a UAS.
+      # Typically returned in 420 Bad Extension responses.
       class UnsupportedHeader < GenericHeader
+        # @param v [String, nil] raw header value (comma-separated option tags)
+        # @return [ParsedValue] wrapping an Array of option tag strings, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new(Header.tokenize_comma_separated(v)) if v
         end
 
+        # @return [String] "Unsupported"
         def default_name
           'Unsupported'
         end
       end
 
+      # Header for the User-Agent field.
+      # RFC 3261 Section 20.41: contains information about the UAC originating the request.
+      # Value is stored as-is (not parsed further).
       class UserAgentHeader < GenericHeader
+        # @return [String] "User-Agent"
         def default_name
           'User-Agent'
         end
       end
 
+      # Header for the Server field.
+      # RFC 3261 Section 20.35: contains information about the software used by the UAS.
+      # Value is stored as-is (not parsed further).
       class ServerHeader < GenericHeader
+        # @return [String] "Server"
         def default_name
           'Server'
         end
       end
 
+      # Header for the Warning field.
+      # RFC 3261 Section 20.43: carries additional information about the status of a response.
+      # Parsed into a Hash with "code", "agent", and "text" keys.
       class WarningHeader < GenericHeader
+        # @param v [String, nil] raw header value (e.g., "307 isi.edu "Session parameter 'foo' not understood"")
+        # @return [ParsedValue] wrapping a Hash with "code" (Integer), "agent" (String), "text" (String),
+        #   or wrapping the raw string when the format is not recognized
         def self.parse_value(v, _options = {})
           m = v.to_s.match(/^(\d{3})\s+(\S+)\s+"([^"]+)"\s*$/)
 
@@ -351,22 +540,36 @@ module RSIP
           end
         end
 
+        # @return [String] "Warning"
         def default_name
           'Warning'
         end
       end
 
+      # Header for the Subject field.
+      # RFC 3261 Section 20.36: provides a summary or description of the call.
+      # Compact form: "s"
       class SubjectHeader < GenericHeader
+        # @return [String] "Subject"
         def default_name
           'Subject'
         end
 
+        # @return [String] "s" (RFC 3261 Section 20, compact form)
         def compact_name
           's'
         end
       end
 
+      # Header for the Min-Expires field.
+      # RFC 3261 Section 20.23: defines the minimum refresh interval supported by the registrar.
+      # Parsed value is the Integer seconds count. In strict mode, non-numeric values raise {SIPParserError}.
       class MinExpiresHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @param options [Hash] parsing options
+        # @option options [Boolean] :strict (false) raise {SIPParserError} for non-numeric values
+        # @return [ParsedValue, nil] wrapping an Integer, or nil for blank/non-numeric values
+        # @raise [SIPParserError] in strict mode when the value is not a non-negative integer
         def self.parse_value(v, options = {})
           return unless v
 
@@ -383,84 +586,130 @@ module RSIP
           ParsedValue.new(value_str.to_i)
         end
 
+        # @return [String] "Min-Expires"
         def default_name
           'Min-Expires'
         end
       end
 
+      # Header for the Content-Encoding field.
+      # RFC 3261 Section 20.13: lists the content codings applied to the message body.
+      # Compact form: "e"
       class ContentEncodingHeader < GenericHeader
+        # @param v [String, nil] raw header value (comma-separated coding names)
+        # @return [ParsedValue] wrapping an Array of coding name strings, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new(Header.tokenize_comma_separated(v)) if v
         end
 
+        # @return [String] "Content-Encoding"
         def default_name
           'Content-Encoding'
         end
 
+        # @return [String] "e" (RFC 3261 Section 20, compact form)
         def compact_name
           'e'
         end
       end
 
+      # Header for the Reply-To field.
+      # RFC 3261 Section 20.31: identifies a URI where the called party can be reached.
       class ReplyToHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping the parsed {SIPURI}, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new Parser.parse_address_of_record(v)
         end
 
+        # @return [String] "Reply-To"
         def default_name
           'Reply-To'
         end
       end
 
+      # Header for the Retry-After field.
+      # RFC 3261 Section 20.33: used to indicate how long a service is expected to be unavailable.
+      # Parsed value is the Integer seconds count.
       class RetryAfterHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping an Integer second count, or nil
         def self.parse_value(v, _options = {})
           ParsedValue.new(v.to_i) if v
         end
 
+        # @return [String] "Retry-After"
         def default_name
           'Retry-After'
         end
       end
 
+      # Header for the WWW-Authenticate field.
+      # RFC 3261 Section 20.44: used by servers to challenge the client for credentials.
+      # RFC 3261 Section 22.2: HTTP Digest authentication used for SIP authentication.
       class WWWAuthenticateHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping a Hash with "scheme" and "params" keys
         def self.parse_value(v, _options = {})
           Header.parse_auth_value(v)
         end
 
+        # @return [String] "WWW-Authenticate"
         def default_name
           'WWW-Authenticate'
         end
       end
 
+      # Header for the Authorization field.
+      # RFC 3261 Section 20.7: contains credentials for authenticating the UAC.
+      # RFC 3261 Section 22.2: HTTP Digest authentication used for SIP authentication.
       class AuthorizationHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping a Hash with "scheme" and "params" keys
         def self.parse_value(v, _options = {})
           Header.parse_auth_value(v)
         end
 
+        # @return [String] "Authorization"
         def default_name
           'Authorization'
         end
       end
 
+      # Header for the Proxy-Authenticate field.
+      # RFC 3261 Section 20.27: used by proxies to challenge the client for credentials.
+      # RFC 3261 Section 22.3: proxy authentication using HTTP Digest.
       class ProxyAuthenticateHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping a Hash with "scheme" and "params" keys
         def self.parse_value(v, _options = {})
           Header.parse_auth_value(v)
         end
 
+        # @return [String] "Proxy-Authenticate"
         def default_name
           'Proxy-Authenticate'
         end
       end
 
+      # Header for the Proxy-Authorization field.
+      # RFC 3261 Section 20.28: contains credentials for authenticating the UAC with a proxy.
+      # RFC 3261 Section 22.3: proxy authentication using HTTP Digest.
       class ProxyAuthorizationHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping a Hash with "scheme" and "params" keys
         def self.parse_value(v, _options = {})
           Header.parse_auth_value(v)
         end
 
+        # @return [String] "Proxy-Authorization"
         def default_name
           'Proxy-Authorization'
         end
       end
+      # Mapping of lowercase standard SIP header names to their header classes.
+      # Used by {.parse_line} to select the appropriate class for each header.
+      # @return [HashWithIndifferentAccess{String => Class}]
       STANDARD_FORMAT = {
         'to' => ToHeader,
         'from' => FromHeader,
@@ -501,6 +750,9 @@ module RSIP
         'proxy-authorization' => ProxyAuthorizationHeader
       }.with_indifferent_access
 
+      # Mapping of single-letter compact SIP header names to their header classes.
+      # RFC 3261 Section 20: compact forms are "v", "f", "t", "m", "i", "c", "l", "e", "k", "s".
+      # @return [HashWithIndifferentAccess{String => Class}]
       COMPACT_FORMAT = {
         'i' => CallIDHeader,
         'm' => ContactHeader,
@@ -514,6 +766,19 @@ module RSIP
         'v' => ViaHeader
       }.with_indifferent_access
 
+      # Parses a single raw header line into the appropriate header object.
+      # Selects the class from {STANDARD_FORMAT} or {COMPACT_FORMAT} based on the
+      # header name; falls back to {GenericHeader} for unrecognized names.
+      # Returns nil for blank or malformed lines.
+      #
+      # RFC 3261 Section 7.3: Header fields follow the format "field-name : field-value".
+      # RFC 3261 Section 7.3.3: Header field names are case-insensitive.
+      # RFC 3261 Section 20: Compact forms map to their canonical equivalents.
+      #
+      # @param line [String, nil] raw header line (e.g., "Via: SIP/2.0/UDP host;branch=z9hG4bK77ef")
+      # @param options [Hash] parsing options
+      # @option options [Integer] :line_number position of this line in the raw message
+      # @return [GenericHeader, nil] parsed header object, or nil for blank/malformed input
       def parse_line(line, options = {})
         options = options.with_indifferent_access
 
@@ -533,6 +798,12 @@ module RSIP
         end
       end
 
+      # Sorts an array of header objects by their original line numbers.
+      # Required to preserve header ordering as mandated by RFC 3261 Section 12.2
+      # (in-dialog requests must preserve header ordering for proper processing).
+      #
+      # @param headers [Array<GenericHeader>] header objects to sort in place
+      # @return [Array<GenericHeader>] the same array, sorted by ascending line_number
       def order_by_line_number(headers)
         headers.sort! { |x, y| x.line_number <=> y.line_number }
       end

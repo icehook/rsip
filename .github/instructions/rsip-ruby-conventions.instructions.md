@@ -101,3 +101,24 @@ applyTo: "lib/**/*.rb, spec/**/*.rb, test/**/*.rb"
 - Prioritize edge case coverage: compact headers, repeated headers, URI params, non-UTF-8 input, and request/response detection.
 - Keep test order randomized (configured in `spec_helper.rb`); never write tests that depend on execution order.
 - Use the `:focus` tag during development; remove all `:focus` tags before committing.
+
+## YARD Documentation Rules
+
+- Every public method, class, and module in `lib/` MUST have a YARD docstring.
+- Use `@param`, `@return`, `@raise`, and `@option` tags for all public method signatures.
+- Every method that implements or is influenced by RFC 3261 or any other RFC MUST cite the
+  relevant RFC and section directly in the YARD docstring, for example:
+  ```ruby
+  # RFC 3261 Section 17.2.3: transaction identification via branch parameter.
+  # RFC 2782: SRV record priority and weight ordering.
+  ```
+- Use `@see` for cross-references to other YARD-documented classes or methods.
+- Private methods should have at minimum a one-line summary docstring.
+- Keep docstrings accurate and up to date when changing method behavior. If a method changes,
+  update its YARD docstring in the same commit.
+- Run `bundle exec yard doc` after any `lib/` change to verify zero YARD warnings.
+- The generated `doc/` directory is excluded from version control via `.gitignore`.
+- Add `yard` as a development dependency in both `rsip.gemspec` and `Gemfile`.
+- Configure YARD output via `.yardopts` at the repository root (markup: markdown, output: doc/yard).
+- Do not add `# @api private` to public methods; reserve it for internal helpers that are
+  technically public due to Ruby's visibility rules but are not intended for external callers.
