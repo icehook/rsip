@@ -25,6 +25,7 @@ require 'rsip/message'
 require 'rsip/message/framing'
 require 'rsip/message/sip_request'
 require 'rsip/message/sip_response'
+require 'rsip/dialog'
 
 module RSIP
   extend self
