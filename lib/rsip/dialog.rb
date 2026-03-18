@@ -1,182 +1,248 @@
 module RSIP
-  # RFC 3261 Section 12: Dialog state, request routing, and validation.
+  # RFC 3261 Section 12 - Dialog State Machine
   #
-  # A Dialog represents a peer-to-peer SIP relationship between two user agents.
-  # It is identified by a call-id, a local tag, and a remote tag.
+  # Tracks the lifecycle of a SIP dialog: a peer-to-peer SIP relationship
+  # between two user agents that persists for some time. A dialog is
+  # identified by a Call-ID, local tag, and remote tag (RFC 3261 Section 12.1.2).
   class Dialog
-    DIALOG_STATES = %i[early confirmed terminated].freeze
+    # RFC 3261 Section 12.1.2 - valid dialog states
+    STATES = %i[early confirmed terminated].freeze
 
-    # RFC 3261 Section 12.2 / Section 15: methods that require confirmed dialog state.
-    METHODS_REQUIRING_CONFIRMED = %w[BYE].freeze
+    # Matches the tag parameter in a raw To/From header value string.
+    # RFC 3261 Section 20.10 / 20.20: tag-param = "tag" EQUAL token
+    TAG_REGEXP = /(?:^|[>;,])\s*tag\s*=\s*([^\s;,>]+)/i.freeze
 
-    attr_reader :call_id, :local_tag, :remote_tag, :state, :route_set, :last_cseq
+    attr_reader :call_id, :local_tag, :remote_tag, :state,
+                :local_cseq, :remote_cseq, :route_set, :remote_target
 
-    # Initializes a new Dialog.
+    # RFC 3261 Section 12.1.2 - Construct a dialog from the UAC perspective.
     #
-    # call_id:    String  - the Call-ID of this dialog
-    # local_tag:  String  - the tag on the From header of requests sent by the local UA
-    # remote_tag: String  - the tag on the To header of requests sent by the local UA (nil in early state)
-    # state:      Symbol  - :early, :confirmed, or :terminated (default: :early)
-    # route_set:  Array   - ordered list of URI strings from Record-Route headers (default: [])
-    # last_cseq:  Integer - the last CSeq sequence number seen in this dialog (default: 0)
-    def initialize(call_id:, local_tag:, remote_tag: nil, state: :early, route_set: [], last_cseq: 0)
-      @call_id = call_id
-      @local_tag = local_tag
-      @remote_tag = remote_tag
-      @state = state
-      @route_set = route_set || []
-      @last_cseq = last_cseq
+    # Called after the UAC sends an INVITE and receives a provisional (1xx)
+    # or final 2xx response. State is :early for 1xx, :confirmed for 2xx.
+    #
+    # request  - the SIPRequest (e.g. INVITE) that initiated the dialog
+    # response - the SIPResponse (1xx or 2xx) received in reply
+    def self.from_uac(request, response)
+      call_id    = _extract_call_id(request)
+      local_tag  = _extract_tag(request, "from")
+      remote_tag = _extract_tag(response, "to")
+
+      state = response.status_code.to_i < 200 ? :early : :confirmed
+
+      local_cseq  = _extract_cseq_seq(request)
+      remote_cseq = nil
+
+      # RFC 3261 Section 12.1.2: route set from Record-Route in response, reversed
+      route_set     = _extract_record_routes(response).reverse
+      remote_target = _extract_contact_uri(response)
+
+      new(
+        :call_id       => call_id,
+        :local_tag     => local_tag,
+        :remote_tag    => remote_tag,
+        :state         => state,
+        :local_cseq    => local_cseq,
+        :remote_cseq   => remote_cseq,
+        :route_set     => route_set,
+        :remote_target => remote_target
+      )
     end
 
-    attr_writer :state, :last_cseq
+    # RFC 3261 Section 12.1.1 - Construct a dialog from the UAS perspective.
+    #
+    # Called after the UAS receives an INVITE. State is :early until the UAS
+    # sends a 2xx. The caller must supply the local_tag that the UAS will
+    # place in its To header.
+    #
+    # request   - the SIPRequest (INVITE) received by the UAS
+    # local_tag - the tag the UAS assigns to this dialog (To tag in responses)
+    def self.from_uas(request, local_tag:)
+      call_id    = _extract_call_id(request)
+      remote_tag = _extract_tag(request, "from")
 
-    # RFC 3261 Section 12.2.2: Validate that a request belongs to this dialog.
+      local_cseq  = nil
+      remote_cseq = _extract_cseq_seq(request)
+
+      # RFC 3261 Section 12.1.1: route set from Record-Route in request, in order
+      route_set     = _extract_record_routes(request)
+      remote_target = _extract_contact_uri(request)
+
+      new(
+        :call_id       => call_id,
+        :local_tag     => local_tag,
+        :remote_tag    => remote_tag,
+        :state         => :early,
+        :local_cseq    => local_cseq,
+        :remote_cseq   => remote_cseq,
+        :route_set     => route_set,
+        :remote_target => remote_target
+      )
+    end
+
+    def initialize(call_id:, local_tag:, remote_tag:, state:,
+                   local_cseq:, remote_cseq:, route_set:, remote_target:)
+      @call_id       = call_id
+      @local_tag     = local_tag
+      @remote_tag    = remote_tag
+      @state         = state.to_sym
+      @local_cseq    = local_cseq
+      @remote_cseq   = remote_cseq
+      @route_set     = Array(route_set).freeze
+      @remote_target = remote_target
+
+      unless STATES.include?(@state)
+        raise SIPError, "Invalid dialog state: #{state}"
+      end
+    end
+
+    # RFC 3261 Section 12.1.2 - Dialog ID is Call-ID + local-tag + remote-tag.
+    def id
+      "#{call_id}:#{local_tag}:#{remote_tag}"
+    end
+
+    # RFC 3261 Section 12.2.2 - Validate an in-dialog request received from the remote.
     #
-    # Checks:
-    # - To tag MUST match dialog's remote tag
-    # - From tag MUST match dialog's local tag
-    # - Call-ID MUST match
-    # - CSeq number MUST be > previous
-    # - Max-Forwards MUST be > 0 (if present)
-    #
-    # Returns true if all checks pass, or an Array of error strings describing failures.
+    # Checks: Call-ID match, From/To tag match, and CSeq ordering.
+    # ACK and CANCEL are exempt from CSeq increment checks.
+    # Raises SIPError if the dialog is terminated.
+    # Raises SIPParserError for any validation failure.
+    # Returns true on success.
     def validate_in_dialog_request(request)
-      errors = []
+      raise SIPError, "Dialog is terminated" if state == :terminated
 
-      to_tag = _extract_tag_from_header(request.headers_by_key("to").first)
-      from_tag = _extract_tag_from_header(request.headers_by_key("from").first)
-      req_call_id = request.call_id
-      cseq_num = _extract_cseq_number(request)
-      max_fwd = _extract_max_forwards(request)
-
-      # RFC 3261 Section 12.2.2: To tag must match remote tag
-      errors << "To tag must match dialog remote tag" unless to_tag == @remote_tag
-      # RFC 3261 Section 12.2.2: From tag must match local tag
-      errors << "From tag must match dialog local tag" unless from_tag == @local_tag
-      # RFC 3261 Section 12.2.2: Call-ID must match
-      errors << "Call-ID must match dialog call ID" unless req_call_id == @call_id
-      # RFC 3261 Section 12.2.2: CSeq must be strictly greater than previous
-      errors << "CSeq must be greater than previous" unless cseq_num && cseq_num > @last_cseq
-      # RFC 3261 Section 6.37: Max-Forwards must be > 0
-      errors << "Max-Forwards must be greater than 0" if max_fwd && max_fwd <= 0
-
-      errors.empty? ? true : errors
-    end
-
-    # RFC 3261 Section 12.2.1.1: Apply the dialog's route set to a request.
-    #
-    # Builds Route headers from the stored route set and prepends them to the
-    # request's header list.  Handles both loose-routing (lr parameter present
-    # on the first route) and strict-routing cases.
-    #
-    # Returns the (modified) request.
-    def apply_route_set(request)
-      return request if @route_set.nil? || @route_set.empty?
-
-      # Remove any existing Route headers already present on the request
-      non_route_headers = request.headers.reject { |h| h.is_a?(RSIP::Message::Header::RouteHeader) }
-
-      first_route = @route_set.first.to_s
-
-      if _loose_route?(first_route)
-        # RFC 3261 Section 12.2.1.1 (loose routing): place all route set entries
-        # into Route headers; request URI remains the remote target URI.
-        route_headers = @route_set.map { |uri| _build_route_header(uri) }
-        request.headers = route_headers + non_route_headers
-      else
-        # RFC 3261 Section 12.2.1.1 (strict routing): first route entry becomes
-        # the request URI (caller's responsibility); remaining entries go into
-        # Route headers.  We insert the remaining routes here.
-        remaining = @route_set[1..]
-        route_headers = remaining.map { |uri| _build_route_header(uri) }
-        request.headers = route_headers + non_route_headers
+      req_call_id = self.class._extract_call_id(request)
+      unless req_call_id == call_id
+        raise SIPParserError, "Call-ID mismatch: expected #{call_id}, got #{req_call_id}"
       end
 
-      request
-    end
+      req_from_tag = self.class._extract_tag(request, "from")
+      unless req_from_tag == remote_tag
+        raise SIPParserError,
+              "From tag mismatch: expected #{remote_tag}, got #{req_from_tag}"
+      end
 
-    # RFC 3261 Section 6.37 / Section 16.3: Detect forwarding loops and excessive hops.
-    #
-    # Checks:
-    # - Max-Forwards <= 0: returns :max_forwards_exceeded
-    # - Duplicate Via branch parameter: returns :loop_detected
-    # - No issue: returns nil
-    def detect_and_prevent_loops(request)
-      max_fwd = _extract_max_forwards(request)
-      return :max_forwards_exceeded if max_fwd && max_fwd <= 0
+      req_to_tag = self.class._extract_tag(request, "to")
+      unless req_to_tag == local_tag
+        raise SIPParserError,
+              "To tag mismatch: expected #{local_tag}, got #{req_to_tag}"
+      end
 
-      branches = request.headers_by_key("via").map { |h| _extract_via_branch(h) }.compact
-      return :loop_detected if branches.length > branches.uniq.length
+      req_method = request.method
 
-      nil
-    end
-
-    # RFC 3261 Section 12.2 / Section 15: Check whether this dialog can process
-    # the given SIP method.
-    #
-    # Rules:
-    # - No method is allowed once the dialog is terminated.
-    # - BYE is only allowed when the dialog is confirmed.
-    #
-    # Returns true if the method is permitted, false otherwise.
-    def can_handle_method?(method)
-      return false if @state == :terminated
-
-      if METHODS_REQUIRING_CONFIRMED.include?(method.to_s.upcase)
-        return @state == :confirmed
+      # RFC 3261 Section 12.2.2: ACK and CANCEL reuse the same CSeq as the
+      # request they acknowledge/cancel; they do not require an increment.
+      unless req_method == "ACK" || req_method == "CANCEL"
+        req_cseq = self.class._extract_cseq_seq(request)
+        if remote_cseq && req_cseq <= remote_cseq
+          raise SIPParserError,
+                "CSeq out of order: received #{req_cseq}, expected > #{remote_cseq}"
+        end
+        @remote_cseq = req_cseq
       end
 
       true
     end
 
-    private
+    # RFC 3261 Section 12.2.1.1 - Compute routing for a new in-dialog request.
+    #
+    # Returns a Hash with:
+    #   :request_uri - the URI to set as the Request-URI
+    #   :route_set   - ordered Array of URIs to add as Route headers
+    #
+    # Routing rules:
+    # - Empty route set: target is remote_target directly.
+    # - First route has lr parameter (loose routing): keep remote_target as
+    #   Request-URI and prepend the full route set as Route headers.
+    # - First route lacks lr (strict routing): first route becomes Request-URI,
+    #   remote_target is appended to the remaining route entries.
+    def route_request(request)
+      raise SIPError, "Dialog is terminated" if state == :terminated
 
-    # Extract the ;tag= parameter value from a To or From header's raw value string.
-    # The tag sits outside the angle-bracket URI, e.g.: <sip:user@host>;tag=abc123
-    def _extract_tag_from_header(header)
-      return unless header
+      if route_set.empty?
+        { :request_uri => remote_target, :route_set => [] }
+      elsif _has_lr_param?(route_set.first)
+        { :request_uri => remote_target, :route_set => route_set.dup }
+      else
+        { :request_uri => route_set.first,
+          :route_set   => route_set[1..] + [remote_target].compact }
+      end
+    end
 
-      value = header.value.to_s
-      # Isolate the portion after the closing angle bracket (header-level params)
-      after_uri = value.include?(">") ? value.split(">", 2).last : value
-      m = after_uri.match(/(?:\A|[;,\s])tag\s*=\s*([\w.\-]+)/i)
+    # State transitions
+
+    # Transition from :early to :confirmed (RFC 3261 Section 12.1.2).
+    # Raises SIPError if the dialog is not in the :early state.
+    def confirm!
+      raise SIPError, "Cannot confirm dialog in state: #{state}" unless state == :early
+      @state = :confirmed
+      self
+    end
+
+    # Transition to :terminated from any non-terminated state.
+    # Raises SIPError if the dialog is already terminated.
+    def terminate!
+      raise SIPError, "Dialog is already terminated" if state == :terminated
+      @state = :terminated
+      self
+    end
+
+    def early?
+      state == :early
+    end
+
+    def confirmed?
+      state == :confirmed
+    end
+
+    def terminated?
+      state == :terminated
+    end
+
+    # -- Class-level extraction helpers (public for testability) --
+
+    # Extract the tag parameter from the first To or From header in a message.
+    def self._extract_tag(message, header_key)
+      headers = message.headers_by_key(header_key)
+      return nil if headers.empty?
+      m = headers.first.value.to_s.match(TAG_REGEXP)
       m ? m[1] : nil
     end
 
-    # Extract the CSeq sequence number from the request's CSeq header.
-    def _extract_cseq_number(request)
-      header = request.headers_by_key("cseq").first
-      return unless header
-
-      header.parsed_value&.object&.fetch("seq", nil)
+    # Extract the Call-ID string from a message.
+    def self._extract_call_id(message)
+      headers = message.headers_by_key("call-id")
+      return nil if headers.empty?
+      headers.first.parsed_value&.object
     end
 
-    # Extract the integer value of the Max-Forwards header, or nil if absent/non-numeric.
-    def _extract_max_forwards(request)
-      header = request.headers_by_key("max-forwards").first
-      return unless header
-
-      v = header.value.to_s.strip
-      v.match?(/\A\d+\z/) ? v.to_i : nil
+    # Extract the CSeq sequence number (Integer) from a message.
+    def self._extract_cseq_seq(message)
+      headers = message.headers_by_key("cseq")
+      return nil if headers.empty?
+      headers.first.parsed_value&.object&.[]("seq")
     end
 
-    # Extract the branch parameter from a Via header's parsed value.
-    def _extract_via_branch(via_header)
-      return unless via_header
-
-      via_header.parsed_value&.object&.dig("params", "branch")
+    # Return an ordered Array of SIPURI objects from all Record-Route headers.
+    def self._extract_record_routes(message)
+      message.sip_uris_by_key("record-route")
     end
 
-    # Return true if the route URI uses loose routing (contains the lr parameter).
-    def _loose_route?(uri_str)
-      uri_str.match?(/[;>]lr\b/i)
+    # Return the first Contact URI from a message, or nil.
+    def self._extract_contact_uri(message)
+      message.sip_uris_by_key("contact").first
     end
 
-    # Build a RouteHeader object for the given URI string.
-    def _build_route_header(uri)
-      uri_str = uri.to_s
-      formatted = uri_str.start_with?("<") ? uri_str : "<#{uri_str}>"
-      RSIP::Message::Header::RouteHeader.new("Route", formatted)
+    private
+
+    # Returns true if the given SIPURI has the lr parameter set.
+    # The RSIP parser places URI parameters with no @-sign host into user.params,
+    # so we check both locations for maximum compatibility.
+    def _has_lr_param?(uri)
+      return false unless uri
+      sip_user    = uri.user
+      user_params = (sip_user.respond_to?(:params) && sip_user.params) || {}
+      uri_params  = (uri.respond_to?(:params) && uri.params) || {}
+      user_params.key?("lr") || uri_params.key?("lr")
     end
   end
 end

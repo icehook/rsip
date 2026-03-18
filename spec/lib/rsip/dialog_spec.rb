@@ -1,374 +1,567 @@
-require "spec_helper"
-
-include RSIP::Message
+require 'spec_helper'
 
 describe RSIP::Dialog do
-  let(:call_id) { "8052373-3546475198-453386@ny75_msc1.example.net" }
-  let(:local_tag) { "3546475198-453428" }
-  let(:remote_tag) { "610368589" }
+  # ===== Fixtures =====
 
-  let(:dialog) do
-    RSIP::Dialog.new(
-      :call_id => call_id,
-      :local_tag => local_tag,
-      :remote_tag => remote_tag,
-      :state => :confirmed,
-      :last_cseq => 0
+  let(:invite_request) do
+    RSIP::Message.parse(
+      "INVITE sip:callee@example.com SIP/2.0\r\n" \
+      "Call-ID: dialog-call-1@uac.example.com\r\n" \
+      "From: \"Caller\" <sip:caller@uac.example.com>;tag=uac-tag-abc\r\n" \
+      "To: <sip:callee@example.com>\r\n" \
+      "CSeq: 1 INVITE\r\n" \
+      "Contact: <sip:caller@192.168.1.1:5060>\r\n" \
+      "Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bKtest\r\n" \
+      "Content-Length: 0\r\n" \
+      "\r\n"
     )
   end
 
-  # A helper that constructs a raw SIP BYE string matching the dialog
-  def build_bye(overrides = {})
-    cseq = overrides.fetch(:cseq, 2)
-    to_tag = overrides.fetch(:to_tag, remote_tag)
-    from_tag = overrides.fetch(:from_tag, local_tag)
-    bid = overrides.fetch(:call_id, call_id)
-    max_fwd = overrides.fetch(:max_forwards, 70)
-    branch = overrides.fetch(:branch, "z9hG4bK-unique-branch")
-
-    raw = <<~SIP
-      BYE sip:99950246380762@cp108.routengn.net SIP/2.0
-      Max-Forwards: #{max_fwd}
-      To: <sip:99950246380762@cp108.routengn.net>;tag=#{to_tag}
-      From: "4783979336" <sip:4783979336@65.200.189.117>;tag=#{from_tag}
-      Call-ID: #{bid}
-      CSeq: #{cseq} BYE
-      Via: SIP/2.0/UDP 65.200.189.117:5060;branch=#{branch}
-    SIP
-    raw.gsub("\n", "\r\n")
+  let(:provisional_response) do
+    RSIP::Message.parse(
+      "SIP/2.0 183 Session Progress\r\n" \
+      "Call-ID: dialog-call-1@uac.example.com\r\n" \
+      "From: \"Caller\" <sip:caller@uac.example.com>;tag=uac-tag-abc\r\n" \
+      "To: <sip:callee@example.com>;tag=uas-tag-xyz\r\n" \
+      "CSeq: 1 INVITE\r\n" \
+      "Contact: <sip:callee@192.168.1.2:5060>\r\n" \
+      "Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bKtest\r\n" \
+      "Content-Length: 0\r\n" \
+      "\r\n"
+    )
   end
 
-  # -------------------------------------------------------------------------
-  describe "#initialize" do
-    it "stores call_id, local_tag, remote_tag, state, route_set and last_cseq" do
-      d = RSIP::Dialog.new(:call_id => "abc", :local_tag => "ltag", :remote_tag => "rtag",
-                           :state => :early, :route_set => ["sip:proxy.example.com;lr"], :last_cseq => 5)
-      d.call_id.should == "abc"
-      d.local_tag.should == "ltag"
-      d.remote_tag.should == "rtag"
-      d.state.should == :early
-      d.route_set.should == ["sip:proxy.example.com;lr"]
-      d.last_cseq.should == 5
+  let(:ok_response) do
+    RSIP::Message.parse(
+      "SIP/2.0 200 OK\r\n" \
+      "Call-ID: dialog-call-1@uac.example.com\r\n" \
+      "From: \"Caller\" <sip:caller@uac.example.com>;tag=uac-tag-abc\r\n" \
+      "To: <sip:callee@example.com>;tag=uas-tag-xyz\r\n" \
+      "CSeq: 1 INVITE\r\n" \
+      "Contact: <sip:callee@192.168.1.2:5060>\r\n" \
+      "Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bKtest\r\n" \
+      "Content-Length: 0\r\n" \
+      "\r\n"
+    )
+  end
+
+  let(:invite_with_record_routes) do
+    RSIP::Message.parse(
+      "INVITE sip:callee@example.com SIP/2.0\r\n" \
+      "Record-Route: <sip:proxy1.example.com;lr>\r\n" \
+      "Record-Route: <sip:proxy2.example.com;lr>\r\n" \
+      "Call-ID: dialog-rr@uac.example.com\r\n" \
+      "From: <sip:caller@uac.example.com>;tag=uac-rr-tag\r\n" \
+      "To: <sip:callee@example.com>\r\n" \
+      "CSeq: 1 INVITE\r\n" \
+      "Contact: <sip:caller@192.168.1.1:5060>\r\n" \
+      "Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bKtest\r\n" \
+      "Content-Length: 0\r\n" \
+      "\r\n"
+    )
+  end
+
+  let(:ok_with_record_routes) do
+    RSIP::Message.parse(
+      "SIP/2.0 200 OK\r\n" \
+      "Record-Route: <sip:proxy1.example.com;lr>\r\n" \
+      "Record-Route: <sip:proxy2.example.com;lr>\r\n" \
+      "Call-ID: dialog-rr@uac.example.com\r\n" \
+      "From: <sip:caller@uac.example.com>;tag=uac-rr-tag\r\n" \
+      "To: <sip:callee@example.com>;tag=uas-rr-tag\r\n" \
+      "CSeq: 1 INVITE\r\n" \
+      "Contact: <sip:callee@192.168.1.2:5060>\r\n" \
+      "Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bKtest\r\n" \
+      "Content-Length: 0\r\n" \
+      "\r\n"
+    )
+  end
+
+  # ===== Dialog creation =====
+
+  describe ".from_uac" do
+    context "with a provisional 1xx response" do
+      subject { RSIP::Dialog.from_uac(invite_request, provisional_response) }
+
+      it "sets state to :early" do
+        subject.state.should == :early
+      end
+
+      it "extracts the call_id from the request" do
+        subject.call_id.should == "dialog-call-1@uac.example.com"
+      end
+
+      it "sets local_tag from the From header of the request" do
+        subject.local_tag.should == "uac-tag-abc"
+      end
+
+      it "sets remote_tag from the To header of the response" do
+        subject.remote_tag.should == "uas-tag-xyz"
+      end
+
+      it "sets local_cseq from the request CSeq" do
+        subject.local_cseq.should == 1
+      end
+
+      it "leaves remote_cseq nil" do
+        subject.remote_cseq.should be_nil
+      end
+
+      it "sets remote_target from the Contact URI of the response" do
+        subject.remote_target.should be_an_instance_of(RSIP::Message::SIPURI)
+        subject.remote_target.host.should == "192.168.1.2"
+      end
+
+      it "returns an empty route set when no Record-Route headers are present" do
+        subject.route_set.should be_empty
+      end
     end
 
-    it "defaults state to :early and last_cseq to 0" do
-      d = RSIP::Dialog.new(:call_id => "x", :local_tag => "l", :remote_tag => "r")
-      d.state.should == :early
-      d.last_cseq.should == 0
+    context "with a 200 OK response" do
+      subject { RSIP::Dialog.from_uac(invite_request, ok_response) }
+
+      it "sets state to :confirmed" do
+        subject.state.should == :confirmed
+      end
+
+      it "populates the correct dialog ID" do
+        subject.id.should == "dialog-call-1@uac.example.com:uac-tag-abc:uas-tag-xyz"
+      end
     end
 
-    it "allows nil remote_tag (early dialog before provisional response)" do
-      d = RSIP::Dialog.new(:call_id => "x", :local_tag => "l")
-      d.remote_tag.should be_nil
-    end
+    context "with Record-Route headers in the response" do
+      subject { RSIP::Dialog.from_uac(invite_with_record_routes, ok_with_record_routes) }
 
-    it "defaults route_set to an empty array" do
-      d = RSIP::Dialog.new(:call_id => "x", :local_tag => "l", :remote_tag => "r")
-      d.route_set.should == []
+      it "sets the route set from the response Record-Route headers, reversed" do
+        subject.route_set.length.should == 2
+        # In-order response RR: proxy1, proxy2 => reversed => proxy2, proxy1
+        subject.route_set.first.full.should include("proxy2")
+        subject.route_set.last.full.should include("proxy1")
+      end
     end
   end
 
-  # -------------------------------------------------------------------------
+  describe ".from_uas" do
+    subject { RSIP::Dialog.from_uas(invite_request, :local_tag => "uas-local-tag") }
+
+    it "sets state to :early" do
+      subject.state.should == :early
+    end
+
+    it "extracts the call_id from the request" do
+      subject.call_id.should == "dialog-call-1@uac.example.com"
+    end
+
+    it "sets local_tag to the supplied local_tag argument" do
+      subject.local_tag.should == "uas-local-tag"
+    end
+
+    it "sets remote_tag from the From header of the request" do
+      subject.remote_tag.should == "uac-tag-abc"
+    end
+
+    it "sets remote_cseq from the request CSeq" do
+      subject.remote_cseq.should == 1
+    end
+
+    it "leaves local_cseq nil" do
+      subject.local_cseq.should be_nil
+    end
+
+    it "sets remote_target from the Contact URI of the request" do
+      subject.remote_target.should be_an_instance_of(RSIP::Message::SIPURI)
+    end
+
+    context "with Record-Route headers in the request" do
+      subject { RSIP::Dialog.from_uas(invite_with_record_routes, :local_tag => "uas-rr-local") }
+
+      it "sets the route set from the request Record-Route headers in order" do
+        subject.route_set.length.should == 2
+        subject.route_set.first.full.should include("proxy1")
+        subject.route_set.last.full.should include("proxy2")
+      end
+    end
+  end
+
+  # ===== Dialog ID =====
+
+  describe "#id" do
+    it "combines call_id, local_tag, and remote_tag with colons" do
+      dialog = RSIP::Dialog.from_uac(invite_request, ok_response)
+      dialog.id.should == "dialog-call-1@uac.example.com:uac-tag-abc:uas-tag-xyz"
+    end
+  end
+
+  # ===== State predicates =====
+
+  describe "state predicates" do
+    it "early? is true in :early state" do
+      dialog = RSIP::Dialog.from_uac(invite_request, provisional_response)
+      dialog.early?.should be_truthy
+      dialog.confirmed?.should be_falsy
+      dialog.terminated?.should be_falsy
+    end
+
+    it "confirmed? is true in :confirmed state" do
+      dialog = RSIP::Dialog.from_uac(invite_request, ok_response)
+      dialog.confirmed?.should be_truthy
+      dialog.early?.should be_falsy
+    end
+
+    it "terminated? is true after terminate!" do
+      dialog = RSIP::Dialog.from_uac(invite_request, ok_response)
+      dialog.terminate!
+      dialog.terminated?.should be_truthy
+    end
+  end
+
+  # ===== State transitions =====
+
+  describe "#confirm!" do
+    it "transitions from :early to :confirmed" do
+      dialog = RSIP::Dialog.from_uac(invite_request, provisional_response)
+      dialog.confirm!
+      dialog.state.should == :confirmed
+    end
+
+    it "returns self" do
+      dialog = RSIP::Dialog.from_uac(invite_request, provisional_response)
+      dialog.confirm!.should equal(dialog)
+    end
+
+    it "raises SIPError when dialog is not :early" do
+      dialog = RSIP::Dialog.from_uac(invite_request, ok_response)
+      lambda { dialog.confirm! }.should raise_error(RSIP::SIPError, /Cannot confirm/)
+    end
+  end
+
+  describe "#terminate!" do
+    it "transitions a confirmed dialog to :terminated" do
+      dialog = RSIP::Dialog.from_uac(invite_request, ok_response)
+      dialog.terminate!
+      dialog.state.should == :terminated
+    end
+
+    it "transitions an early dialog to :terminated" do
+      dialog = RSIP::Dialog.from_uac(invite_request, provisional_response)
+      dialog.terminate!
+      dialog.state.should == :terminated
+    end
+
+    it "returns self" do
+      dialog = RSIP::Dialog.from_uac(invite_request, ok_response)
+      dialog.terminate!.should equal(dialog)
+    end
+
+    it "raises SIPError when dialog is already :terminated" do
+      dialog = RSIP::Dialog.from_uac(invite_request, ok_response)
+      dialog.terminate!
+      lambda { dialog.terminate! }.should raise_error(RSIP::SIPError, /already terminated/)
+    end
+  end
+
+  # ===== validate_in_dialog_request =====
+
   describe "#validate_in_dialog_request" do
-    it "returns true for a fully valid request" do
-      request = Message.parse(build_bye)
-      dialog.validate_in_dialog_request(request).should == true
+    let(:dialog) { RSIP::Dialog.from_uas(invite_request, :local_tag => "uas-local-tag") }
+
+    let(:valid_bye) do
+      RSIP::Message.parse(
+        "BYE sip:caller@uac.example.com SIP/2.0\r\n" \
+        "Call-ID: dialog-call-1@uac.example.com\r\n" \
+        "From: \"Caller\" <sip:caller@uac.example.com>;tag=uac-tag-abc\r\n" \
+        "To: <sip:callee@example.com>;tag=uas-local-tag\r\n" \
+        "CSeq: 2 BYE\r\n" \
+        "Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bKtest2\r\n" \
+        "Content-Length: 0\r\n" \
+        "\r\n"
+      )
     end
 
-    it "returns an error when To tag does not match remote tag" do
-      request = Message.parse(build_bye(:to_tag => "wrong-tag"))
-      result = dialog.validate_in_dialog_request(request)
-      result.should be_an(Array)
-      result.any? { |e| e.include?("To tag") }.should be true
+    it "returns true for a valid in-dialog request" do
+      dialog.validate_in_dialog_request(valid_bye).should == true
     end
 
-    it "returns an error when From tag does not match local tag" do
-      request = Message.parse(build_bye(:from_tag => "wrong-local-tag"))
-      result = dialog.validate_in_dialog_request(request)
-      result.should be_an(Array)
-      result.any? { |e| e.include?("From tag") }.should be true
+    it "updates remote_cseq after a valid request" do
+      dialog.validate_in_dialog_request(valid_bye)
+      dialog.remote_cseq.should == 2
     end
 
-    it "returns an error when Call-ID does not match" do
-      request = Message.parse(build_bye(:call_id => "different-call-id@example.net"))
-      result = dialog.validate_in_dialog_request(request)
-      result.should be_an(Array)
-      result.any? { |e| e.include?("Call-ID") }.should be true
+    it "raises SIPParserError when Call-ID does not match" do
+      bad_call_id = RSIP::Message.parse(
+        "BYE sip:caller@uac.example.com SIP/2.0\r\n" \
+        "Call-ID: wrong-call-id@example.com\r\n" \
+        "From: <sip:caller@uac.example.com>;tag=uac-tag-abc\r\n" \
+        "To: <sip:callee@example.com>;tag=uas-local-tag\r\n" \
+        "CSeq: 2 BYE\r\n" \
+        "Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bKtest2\r\n" \
+        "Content-Length: 0\r\n" \
+        "\r\n"
+      )
+      lambda { dialog.validate_in_dialog_request(bad_call_id) }
+        .should raise_error(RSIP::SIPParserError, /Call-ID mismatch/)
     end
 
-    it "returns an error when CSeq is not greater than last_cseq" do
-      d = RSIP::Dialog.new(:call_id => call_id, :local_tag => local_tag,
-                           :remote_tag => remote_tag, :state => :confirmed, :last_cseq => 5)
-      request = Message.parse(build_bye(:cseq => 3))
-      result = d.validate_in_dialog_request(request)
-      result.should be_an(Array)
-      result.any? { |e| e.include?("CSeq") }.should be true
+    it "raises SIPParserError when From tag does not match remote_tag" do
+      bad_from = RSIP::Message.parse(
+        "BYE sip:caller@uac.example.com SIP/2.0\r\n" \
+        "Call-ID: dialog-call-1@uac.example.com\r\n" \
+        "From: <sip:caller@uac.example.com>;tag=wrong-tag\r\n" \
+        "To: <sip:callee@example.com>;tag=uas-local-tag\r\n" \
+        "CSeq: 2 BYE\r\n" \
+        "Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bKtest2\r\n" \
+        "Content-Length: 0\r\n" \
+        "\r\n"
+      )
+      lambda { dialog.validate_in_dialog_request(bad_from) }
+        .should raise_error(RSIP::SIPParserError, /From tag mismatch/)
     end
 
-    it "returns an error when Max-Forwards is 0" do
-      request = Message.parse(build_bye(:max_forwards => 0))
-      result = dialog.validate_in_dialog_request(request)
-      result.should be_an(Array)
-      result.any? { |e| e.include?("Max-Forwards") }.should be true
+    it "raises SIPParserError when To tag does not match local_tag" do
+      bad_to = RSIP::Message.parse(
+        "BYE sip:caller@uac.example.com SIP/2.0\r\n" \
+        "Call-ID: dialog-call-1@uac.example.com\r\n" \
+        "From: <sip:caller@uac.example.com>;tag=uac-tag-abc\r\n" \
+        "To: <sip:callee@example.com>;tag=wrong-local-tag\r\n" \
+        "CSeq: 2 BYE\r\n" \
+        "Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bKtest2\r\n" \
+        "Content-Length: 0\r\n" \
+        "\r\n"
+      )
+      lambda { dialog.validate_in_dialog_request(bad_to) }
+        .should raise_error(RSIP::SIPParserError, /To tag mismatch/)
     end
 
-    it "does not error on malformed (non-numeric) Max-Forwards header" do
-      raw = build_bye(:max_forwards => -1)
-      request = Message.parse(raw)
-      # _extract_max_forwards uses /\A\d+\z/ which rejects negative values like -1,
-      # so a negative header value is treated as absent and does not trigger an error.
-      result = dialog.validate_in_dialog_request(request)
-      if result.is_a?(Array)
-        result.any? { |e| e.include?("Max-Forwards") }.should be false
-      else
-        result.should == true
-      end
+    it "raises SIPParserError when CSeq is not greater than last remote_cseq" do
+      dialog.validate_in_dialog_request(valid_bye)
+
+      stale_bye = RSIP::Message.parse(
+        "BYE sip:caller@uac.example.com SIP/2.0\r\n" \
+        "Call-ID: dialog-call-1@uac.example.com\r\n" \
+        "From: \"Caller\" <sip:caller@uac.example.com>;tag=uac-tag-abc\r\n" \
+        "To: <sip:callee@example.com>;tag=uas-local-tag\r\n" \
+        "CSeq: 2 BYE\r\n" \
+        "Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bKtest3\r\n" \
+        "Content-Length: 0\r\n" \
+        "\r\n"
+      )
+      lambda { dialog.validate_in_dialog_request(stale_bye) }
+        .should raise_error(RSIP::SIPParserError, /CSeq out of order/)
     end
 
-    it "Max-Forwards parsing rejects negative values" do
-      raw = build_bye(:max_forwards => -5)
-      request = Message.parse(raw)
-      # A negative value (-5) cannot match /\A\d+\z/, so it is ignored rather
-      # than triggering a max-forwards error - consistent with lenient RSIP behavior.
-      result = dialog.validate_in_dialog_request(request)
-      result_errors = result.is_a?(Array) ? result : []
-      result_errors.any? { |e| e.include?("Max-Forwards") }.should be false
+    it "raises SIPError when dialog is terminated" do
+      dialog.terminate!
+      lambda { dialog.validate_in_dialog_request(valid_bye) }
+        .should raise_error(RSIP::SIPError, /Dialog is terminated/)
     end
 
-    it "does not return a Max-Forwards error when Max-Forwards header is absent" do
-      raw = build_bye.gsub(/Max-Forwards:.*\r\n/, "")
-      request = Message.parse(raw)
-      result = dialog.validate_in_dialog_request(request)
-      # Max-Forwards absent: no Max-Forwards error should be present
-      if result.is_a?(Array)
-        result.any? { |e| e.include?("Max-Forwards") }.should be false
-      else
-        result.should == true
-      end
+    it "does not increment CSeq for ACK" do
+      ack = RSIP::Message.parse(
+        "ACK sip:callee@example.com SIP/2.0\r\n" \
+        "Call-ID: dialog-call-1@uac.example.com\r\n" \
+        "From: \"Caller\" <sip:caller@uac.example.com>;tag=uac-tag-abc\r\n" \
+        "To: <sip:callee@example.com>;tag=uas-local-tag\r\n" \
+        "CSeq: 1 ACK\r\n" \
+        "Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bKtest4\r\n" \
+        "Content-Length: 0\r\n" \
+        "\r\n"
+      )
+      initial_cseq = dialog.remote_cseq
+      dialog.validate_in_dialog_request(ack).should == true
+      dialog.remote_cseq.should == initial_cseq
     end
 
-    it "returns multiple errors when multiple fields are wrong" do
-      request = Message.parse(build_bye(:to_tag => "x", :from_tag => "y", :call_id => "z@host"))
-      result = dialog.validate_in_dialog_request(request)
-      result.should be_an(Array)
-      result.length.should >= 3
-    end
-  end
-
-  # -------------------------------------------------------------------------
-  describe "#apply_route_set" do
-    let(:proxy_a) { "sip:proxy-a.example.com;lr" }
-    let(:proxy_b) { "sip:proxy-b.example.com;lr" }
-
-    it "returns the request unchanged when route_set is empty" do
-      d = RSIP::Dialog.new(:call_id => call_id, :local_tag => local_tag,
-                           :remote_tag => remote_tag)
-      request = Message.parse(build_bye)
-      original_headers = request.headers.dup
-      result = d.apply_route_set(request)
-      result.should equal(request)
-      result.headers.length.should == original_headers.length
-    end
-
-    it "prepends loose-route Route headers when route_set is non-empty" do
-      d = RSIP::Dialog.new(:call_id => call_id, :local_tag => local_tag,
-                           :remote_tag => remote_tag, :state => :confirmed,
-                           :route_set => [proxy_a, proxy_b])
-      request = Message.parse(build_bye)
-      result = d.apply_route_set(request)
-
-      route_headers = result.headers.select { |h| h.is_a?(RSIP::Message::Header::RouteHeader) }
-      route_headers.length.should == 2
-      route_headers[0].value.should include("proxy-a.example.com")
-      route_headers[1].value.should include("proxy-b.example.com")
-    end
-
-    it "wraps bare URIs in angle brackets" do
-      d = RSIP::Dialog.new(:call_id => call_id, :local_tag => local_tag,
-                           :remote_tag => remote_tag, :state => :confirmed,
-                           :route_set => ["sip:proxy.example.com;lr"])
-      request = Message.parse(build_bye)
-      result = d.apply_route_set(request)
-
-      route_headers = result.headers.select { |h| h.is_a?(RSIP::Message::Header::RouteHeader) }
-      route_headers.first.value.should start_with("<")
-      route_headers.first.value.should end_with(">")
-    end
-
-    it "leaves already-bracketed URIs unchanged" do
-      d = RSIP::Dialog.new(:call_id => call_id, :local_tag => local_tag,
-                           :remote_tag => remote_tag, :state => :confirmed,
-                           :route_set => ["<sip:proxy.example.com;lr>"])
-      request = Message.parse(build_bye)
-      result = d.apply_route_set(request)
-
-      route_headers = result.headers.select { |h| h.is_a?(RSIP::Message::Header::RouteHeader) }
-      route_headers.first.value.should == "<sip:proxy.example.com;lr>"
-    end
-
-    it "removes existing Route headers before applying the route set" do
-      d = RSIP::Dialog.new(:call_id => call_id, :local_tag => local_tag,
-                           :remote_tag => remote_tag, :state => :confirmed,
-                           :route_set => [proxy_a])
-      request = Message.parse(build_bye)
-      old_route = RSIP::Message::Header::RouteHeader.new("Route", "<sip:old-route.example.com;lr>")
-      request.headers = [old_route] + request.headers
-
-      result = d.apply_route_set(request)
-      route_headers = result.headers.select { |h| h.is_a?(RSIP::Message::Header::RouteHeader) }
-      route_headers.length.should == 1
-      route_headers.first.value.should include("proxy-a.example.com")
-    end
-
-    it "handles strict routing (no lr parameter) by inserting remaining routes" do
-      strict_proxy = "sip:strict-proxy.example.com"
-      next_hop = "sip:next-hop.example.com"
-      d = RSIP::Dialog.new(:call_id => call_id, :local_tag => local_tag,
-                           :remote_tag => remote_tag, :state => :confirmed,
-                           :route_set => [strict_proxy, next_hop])
-      request = Message.parse(build_bye)
-      result = d.apply_route_set(request)
-
-      route_headers = result.headers.select { |h| h.is_a?(RSIP::Message::Header::RouteHeader) }
-      # Only the remaining routes (after first) are added in strict routing mode
-      route_headers.length.should == 1
-      route_headers.first.value.should include("next-hop.example.com")
+    it "does not increment CSeq for CANCEL" do
+      cancel = RSIP::Message.parse(
+        "CANCEL sip:callee@example.com SIP/2.0\r\n" \
+        "Call-ID: dialog-call-1@uac.example.com\r\n" \
+        "From: \"Caller\" <sip:caller@uac.example.com>;tag=uac-tag-abc\r\n" \
+        "To: <sip:callee@example.com>;tag=uas-local-tag\r\n" \
+        "CSeq: 1 CANCEL\r\n" \
+        "Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bKtest5\r\n" \
+        "Content-Length: 0\r\n" \
+        "\r\n"
+      )
+      initial_cseq = dialog.remote_cseq
+      dialog.validate_in_dialog_request(cancel).should == true
+      dialog.remote_cseq.should == initial_cseq
     end
   end
 
-  # -------------------------------------------------------------------------
-  describe "#detect_and_prevent_loops" do
-    it "returns nil for a normal request" do
-      request = Message.parse(build_bye)
-      dialog.detect_and_prevent_loops(request).should be_nil
-    end
+  # ===== route_request =====
 
-    it "returns :max_forwards_exceeded when Max-Forwards is 0" do
-      request = Message.parse(build_bye(:max_forwards => 0))
-      dialog.detect_and_prevent_loops(request).should == :max_forwards_exceeded
-    end
+  describe "#route_request" do
+    let(:any_request) { invite_request }
 
-    it "returns nil when Max-Forwards is 1 (not yet zero)" do
-      request = Message.parse(build_bye(:max_forwards => 1))
-      dialog.detect_and_prevent_loops(request).should be_nil
-    end
+    context "with an empty route set and a remote target" do
+      subject { RSIP::Dialog.from_uac(invite_request, ok_response) }
 
-    it "returns :loop_detected when the same Via branch appears twice" do
-      shared_branch = "z9hG4bK-duplicate"
-      raw = <<~SIP
-        BYE sip:99950246380762@cp108.routengn.net SIP/2.0
-        Max-Forwards: 70
-        To: <sip:99950246380762@cp108.routengn.net>;tag=#{remote_tag}
-        From: "4783979336" <sip:4783979336@65.200.189.117>;tag=#{local_tag}
-        Call-ID: #{call_id}
-        CSeq: 2 BYE
-        Via: SIP/2.0/UDP 1.2.3.4:5060;branch=#{shared_branch}
-        Via: SIP/2.0/UDP 5.6.7.8:5060;branch=#{shared_branch}
-      SIP
-      request = Message.parse(raw.gsub("\n", "\r\n"))
-      dialog.detect_and_prevent_loops(request).should == :loop_detected
-    end
-
-    it "returns nil when Via branches are all unique" do
-      raw = <<~SIP
-        BYE sip:99950246380762@cp108.routengn.net SIP/2.0
-        Max-Forwards: 70
-        To: <sip:99950246380762@cp108.routengn.net>;tag=#{remote_tag}
-        From: "4783979336" <sip:4783979336@65.200.189.117>;tag=#{local_tag}
-        Call-ID: #{call_id}
-        CSeq: 2 BYE
-        Via: SIP/2.0/UDP 1.2.3.4:5060;branch=z9hG4bKaaa
-        Via: SIP/2.0/UDP 5.6.7.8:5060;branch=z9hG4bKbbb
-      SIP
-      request = Message.parse(raw.gsub("\n", "\r\n"))
-      dialog.detect_and_prevent_loops(request).should be_nil
-    end
-  end
-
-  # -------------------------------------------------------------------------
-  describe "#can_handle_method?" do
-    context "when dialog is confirmed" do
-      let(:confirmed_dialog) do
-        RSIP::Dialog.new(:call_id => call_id, :local_tag => local_tag,
-                         :remote_tag => remote_tag, :state => :confirmed)
+      it "returns the remote_target as request_uri" do
+        result = subject.route_request(any_request)
+        result[:request_uri].should == subject.remote_target
       end
 
-      it "allows BYE" do
-        confirmed_dialog.can_handle_method?("BYE").should be true
-      end
-
-      it "allows INVITE" do
-        confirmed_dialog.can_handle_method?("INVITE").should be true
-      end
-
-      it "allows ACK" do
-        confirmed_dialog.can_handle_method?("ACK").should be true
-      end
-
-      it "allows INFO" do
-        confirmed_dialog.can_handle_method?("INFO").should be true
+      it "returns an empty route_set" do
+        result = subject.route_request(any_request)
+        result[:route_set].should be_empty
       end
     end
 
-    context "when dialog is early" do
-      let(:early_dialog) do
-        RSIP::Dialog.new(:call_id => call_id, :local_tag => local_tag,
-                         :remote_tag => remote_tag, :state => :early)
+    context "with loose-routed route set (lr parameter present)" do
+      subject { RSIP::Dialog.from_uac(invite_with_record_routes, ok_with_record_routes) }
+
+      it "returns the remote_target as request_uri" do
+        result = subject.route_request(any_request)
+        result[:request_uri].should == subject.remote_target
       end
 
-      it "does not allow BYE" do
-        early_dialog.can_handle_method?("BYE").should be false
-      end
-
-      it "allows CANCEL" do
-        early_dialog.can_handle_method?("CANCEL").should be true
-      end
-
-      it "allows PRACK" do
-        early_dialog.can_handle_method?("PRACK").should be true
+      it "returns the full route set as Route headers" do
+        result = subject.route_request(any_request)
+        result[:route_set].length.should == 2
       end
     end
 
-    context "when dialog is terminated" do
-      let(:terminated_dialog) do
-        RSIP::Dialog.new(:call_id => call_id, :local_tag => local_tag,
-                         :remote_tag => remote_tag, :state => :terminated)
+    context "with a strict-routed route set (no lr parameter)" do
+      let(:strict_request) do
+        RSIP::Message.parse(
+          "INVITE sip:callee@example.com SIP/2.0\r\n" \
+          "Record-Route: <sip:strict-proxy.example.com>\r\n" \
+          "Call-ID: dialog-strict@uac.example.com\r\n" \
+          "From: <sip:caller@uac.example.com>;tag=strict-uac-tag\r\n" \
+          "To: <sip:callee@example.com>\r\n" \
+          "CSeq: 1 INVITE\r\n" \
+          "Contact: <sip:caller@192.168.1.1:5060>\r\n" \
+          "Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bKtest\r\n" \
+          "Content-Length: 0\r\n" \
+          "\r\n"
+        )
       end
 
-      it "does not allow BYE" do
-        terminated_dialog.can_handle_method?("BYE").should be false
+      let(:strict_ok) do
+        RSIP::Message.parse(
+          "SIP/2.0 200 OK\r\n" \
+          "Record-Route: <sip:strict-proxy.example.com>\r\n" \
+          "Call-ID: dialog-strict@uac.example.com\r\n" \
+          "From: <sip:caller@uac.example.com>;tag=strict-uac-tag\r\n" \
+          "To: <sip:callee@example.com>;tag=strict-uas-tag\r\n" \
+          "CSeq: 1 INVITE\r\n" \
+          "Contact: <sip:callee@192.168.1.2:5060>\r\n" \
+          "Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bKtest\r\n" \
+          "Content-Length: 0\r\n" \
+          "\r\n"
+        )
       end
 
-      it "does not allow INVITE" do
-        terminated_dialog.can_handle_method?("INVITE").should be false
+      subject { RSIP::Dialog.from_uac(strict_request, strict_ok) }
+
+      it "uses the first route entry as the request_uri" do
+        result = subject.route_request(any_request)
+        result[:request_uri].should be_an_instance_of(RSIP::Message::SIPURI)
       end
 
-      it "does not allow any method" do
-        %w[INVITE ACK BYE CANCEL OPTIONS REGISTER].each do |m|
-          terminated_dialog.can_handle_method?(m).should be false
-        end
+      it "appends the remote_target to the remaining route entries" do
+        result = subject.route_request(any_request)
+        # route_set was [strict-proxy], after strict routing: request_uri=proxy, route=[remote_target]
+        result[:route_set].last.should == subject.remote_target
       end
     end
 
-    it "is case insensitive for method name" do
-      dialog.can_handle_method?("bye").should be true
-      dialog.can_handle_method?("BYE").should be true
-      dialog.can_handle_method?("Bye").should be true
+    it "raises SIPError when dialog is terminated" do
+      dialog = RSIP::Dialog.from_uac(invite_request, ok_response)
+      dialog.terminate!
+      lambda { dialog.route_request(any_request) }
+        .should raise_error(RSIP::SIPError, /Dialog is terminated/)
     end
   end
 
-  # -------------------------------------------------------------------------
-  describe "state and last_cseq writers" do
-    it "allows updating state" do
-      d = RSIP::Dialog.new(:call_id => "x", :local_tag => "l", :remote_tag => "r", :state => :early)
-      d.state = :confirmed
-      d.state.should == :confirmed
+  # ===== Extraction helpers =====
+
+  describe "._extract_tag" do
+    it "extracts the tag from a From header with display name" do
+      tag = RSIP::Dialog._extract_tag(invite_request, "from")
+      tag.should == "uac-tag-abc"
     end
 
-    it "allows updating last_cseq" do
-      d = RSIP::Dialog.new(:call_id => "x", :local_tag => "l", :remote_tag => "r", :last_cseq => 0)
-      d.last_cseq = 3
-      d.last_cseq.should == 3
+    it "returns nil when no tag is present" do
+      tag = RSIP::Dialog._extract_tag(invite_request, "to")
+      tag.should be_nil
+    end
+
+    it "extracts the tag from a To header in a response" do
+      tag = RSIP::Dialog._extract_tag(ok_response, "to")
+      tag.should == "uas-tag-xyz"
+    end
+  end
+
+  describe "._extract_call_id" do
+    it "returns the Call-ID value string" do
+      RSIP::Dialog._extract_call_id(invite_request).should == "dialog-call-1@uac.example.com"
+    end
+  end
+
+  describe "._extract_cseq_seq" do
+    it "returns the CSeq sequence number as an integer" do
+      RSIP::Dialog._extract_cseq_seq(invite_request).should == 1
+    end
+  end
+
+  describe "._extract_record_routes" do
+    it "returns an empty array when no Record-Route headers are present" do
+      RSIP::Dialog._extract_record_routes(invite_request).should be_empty
+    end
+
+    it "returns an array of SIPURI objects for each Record-Route entry" do
+      routes = RSIP::Dialog._extract_record_routes(invite_with_record_routes)
+      routes.length.should == 2
+      routes.each { |r| r.should be_an_instance_of(RSIP::Message::SIPURI) }
+    end
+  end
+
+  describe "._extract_contact_uri" do
+    it "returns the first Contact URI as a SIPURI" do
+      uri = RSIP::Dialog._extract_contact_uri(invite_request)
+      uri.should be_an_instance_of(RSIP::Message::SIPURI)
+    end
+
+    it "returns nil when no Contact header is present" do
+      no_contact = RSIP::Message.parse(
+        "BYE sip:callee@example.com SIP/2.0\r\n" \
+        "Call-ID: abc@example.com\r\n" \
+        "From: <sip:caller@example.com>;tag=t1\r\n" \
+        "To: <sip:callee@example.com>;tag=t2\r\n" \
+        "CSeq: 2 BYE\r\n" \
+        "Via: SIP/2.0/UDP 192.168.1.1:5060;branch=z9hG4bKtest\r\n" \
+        "Content-Length: 0\r\n" \
+        "\r\n"
+      )
+      RSIP::Dialog._extract_contact_uri(no_contact).should be_nil
+    end
+  end
+
+  # ===== STATES constant =====
+
+  describe "STATES" do
+    it "contains :early, :confirmed, and :terminated" do
+      RSIP::Dialog::STATES.should include(:early, :confirmed, :terminated)
+    end
+  end
+
+  # ===== Invalid construction =====
+
+  describe "invalid state" do
+    it "raises SIPError for an unknown state" do
+      lambda do
+        RSIP::Dialog.new(
+          :call_id       => "abc@example.com",
+          :local_tag     => "lt",
+          :remote_tag    => "rt",
+          :state         => :invalid,
+          :local_cseq    => 1,
+          :remote_cseq   => nil,
+          :route_set     => [],
+          :remote_target => nil
+        )
+      end.should raise_error(RSIP::SIPError, /Invalid dialog state/)
     end
   end
 end
