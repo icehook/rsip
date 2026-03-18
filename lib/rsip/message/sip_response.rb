@@ -87,13 +87,20 @@ module RSIP
         content_length_value = body_content ? body_content.bytesize : 0
 
         lines = [response_line]
+        has_content_length = false
         (@headers || []).each do |h|
           next unless h
           if h.is_a?(Header::ContentLengthHeader)
+            has_content_length = true
             lines << "#{h.key}: #{content_length_value}"
           else
             lines << h.serialize
           end
+        end
+
+        # If no Content-Length header existed, add one using the computed length
+        unless has_content_length
+          lines << "Content-Length: #{content_length_value}"
         end
 
         result = lines.join("\r\n") + "\r\n\r\n"
