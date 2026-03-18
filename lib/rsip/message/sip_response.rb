@@ -74,6 +74,29 @@ module RSIP
         @data
       end
 
+      def to_sip_string(options = {})
+        include_body = options.fetch(:body, true)
+
+        response_line = "SIP/#{@heading[:version]} #{@heading[:status]} #{@heading[:reason]}"
+
+        lines = [response_line]
+        (@headers || []).each do |h|
+          next unless h
+          if !include_body && h.is_a?(Header::ContentLengthHeader)
+            lines << "#{h.key}: 0"
+          else
+            lines << h.serialize
+          end
+        end
+
+        result = lines.join("\r\n") + "\r\n\r\n"
+        if include_body
+          body_content = body
+          result += body_content if body_content && !body_content.empty?
+        end
+        result
+      end
+
       def self.build(version, status, headers = [], options = {})
         heading = { version: version, status: status,
                     reason: options[:reason] || RSIP.response_codes[status.to_i] }

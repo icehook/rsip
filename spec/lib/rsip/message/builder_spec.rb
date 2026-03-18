@@ -127,6 +127,152 @@ describe 'SIP Message Builder and Parser Extensions' do
     end
   end
 
+  # ===== SIPRequest#to_sip_string =====
+  describe 'SIPRequest#to_sip_string' do
+    it 'returns a String' do
+      req = Message.parse(INVITE)
+      req.to_sip_string.should be_a String
+    end
+
+    it 'includes the request line' do
+      req = Message.parse(INVITE)
+      s = req.to_sip_string
+      s.should include('INVITE')
+      s.should include('SIP/2.0')
+    end
+
+    it 'includes all headers' do
+      req = Message.parse(INVITE)
+      s = req.to_sip_string
+      s.should include('Call-ID:')
+      s.should include('CSeq:')
+    end
+
+    it 'includes the body by default' do
+      req = Message.parse(INVITE)
+      s = req.to_sip_string
+      s.should include('v=0')
+    end
+
+    it 'omits the body when body: false is passed' do
+      req = Message.parse(INVITE)
+      s = req.to_sip_string(:body => false)
+      s.should_not include('v=0')
+    end
+
+    it 'sets Content-Length to 0 when body: false is passed' do
+      req = Message.parse(INVITE)
+      s = req.to_sip_string(:body => false)
+      s.should match(/Content-Length:\s*0/)
+    end
+
+    it 'preserves header order' do
+      req = Message.parse(INVITE)
+      s = req.to_sip_string
+      max_fwd_pos = s.index('Max-Forwards')
+      cseq_pos = s.index('CSeq')
+      max_fwd_pos.should < cseq_pos
+    end
+
+    it 'can be re-parsed to produce an equivalent SIPRequest' do
+      req = Message.parse(INVITE)
+      reparsed = Message.parse(req.to_sip_string)
+      reparsed.should be_an_instance_of SIPRequest
+      reparsed.method.should == req.method
+      reparsed.call_id.should == req.call_id
+    end
+
+    it 'serializes compact header forms correctly' do
+      req = Message.parse(INVITE_WITH_COMPACT_HEADERS)
+      s = req.to_sip_string
+      s.should be_a String
+      reparsed = Message.parse(s)
+      reparsed.should be_an_instance_of SIPRequest
+      reparsed.headers_by_key('via').should_not be_empty
+    end
+
+    it 'works for a built request' do
+      to_header = Header::ToHeader.new('To', '<sip:user@example.com>')
+      req = SIPRequest.build('REGISTER', 'sip:example.com', '2.0', [to_header])
+      s = req.to_sip_string
+      s.should include('REGISTER sip:example.com SIP/2.0')
+      s.should include('To:')
+    end
+
+    it 'round-trips a message with a body' do
+      req = Message.parse(INVITE)
+      s = req.to_sip_string
+      reparsed = Message.parse(s)
+      reparsed.body.should == req.body
+    end
+  end
+
+  # ===== SIPResponse#to_sip_string =====
+  describe 'SIPResponse#to_sip_string' do
+    it 'returns a String' do
+      resp = Message.parse(REDIRECT)
+      resp.to_sip_string.should be_a String
+    end
+
+    it 'includes the response line' do
+      resp = Message.parse(REDIRECT)
+      s = resp.to_sip_string
+      s.should include('SIP/2.0')
+      s.should include('300')
+    end
+
+    it 'includes all headers' do
+      resp = Message.parse(REDIRECT)
+      s = resp.to_sip_string
+      s.should include('Call-ID:')
+      s.should include('CSeq:')
+    end
+
+    it 'can be re-parsed to produce an equivalent SIPResponse' do
+      resp = Message.parse(REDIRECT)
+      reparsed = Message.parse(resp.to_sip_string)
+      reparsed.should be_an_instance_of SIPResponse
+      reparsed.status.should == resp.status
+      reparsed.reason.should == resp.reason
+    end
+
+    it 'includes the body by default when present' do
+      body = "v=0\r\no=server 1 1 IN IP4 192.0.2.1\r\n"
+      raw = "SIP/2.0 200 OK\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
+      resp = Message.parse(raw)
+      resp.to_sip_string.should include('v=0')
+    end
+
+    it 'omits the body when body: false is passed' do
+      body = "v=0\r\no=server 1 1 IN IP4 192.0.2.1\r\n"
+      raw = "SIP/2.0 200 OK\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
+      resp = Message.parse(raw)
+      resp.to_sip_string(:body => false).should_not include('v=0')
+    end
+
+    it 'sets Content-Length to 0 when body: false is passed' do
+      body = "v=0\r\no=server 1 1 IN IP4 192.0.2.1\r\n"
+      raw = "SIP/2.0 200 OK\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
+      resp = Message.parse(raw)
+      resp.to_sip_string(:body => false).should match(/Content-Length:\s*0/)
+    end
+
+    it 'works for a built response' do
+      req = Message.parse(INVITE)
+      resp = req.build_sip_response(200)
+      s = resp.to_sip_string
+      s.should include('SIP/2.0 200 OK')
+    end
+
+    it 'preserves header order' do
+      resp = Message.parse(REDIRECT)
+      s = resp.to_sip_string
+      to_pos = s.index('To:')
+      from_pos = s.index('From:')
+      to_pos.should < from_pos
+    end
+  end
+
   # ===== SIPResponse#sip_uris_by_key =====
   describe 'SIPResponse#sip_uris_by_key' do
     it 'returns an array of SIPURIs from the Contact header of a redirect response' do
