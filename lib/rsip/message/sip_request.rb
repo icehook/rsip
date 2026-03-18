@@ -130,20 +130,30 @@ module RSIP
         uri_str = @heading[:uri].is_a?(SIPURI) ? @heading[:uri].full : @heading[:uri].to_s
         request_line = "#{@heading[:method]} #{uri_str} SIP/#{@heading[:version] || '2.0'}"
 
+        body_content = nil
+        if include_body
+          body_value = body
+          body_content = body_value.to_s if body_value
+        end
+
+        content_length = 0
+        if include_body && body_content && !body_content.empty?
+          content_length = body_content.bytesize
+        end
+
         lines = [request_line]
         (@headers || []).each do |h|
           next unless h
-          if !include_body && h.is_a?(Header::ContentLengthHeader)
-            lines << "#{h.key}: 0"
+          if h.is_a?(Header::ContentLengthHeader)
+            lines << "#{h.key}: #{content_length}"
           else
             lines << h.serialize
           end
         end
 
         result = lines.join("\r\n") + "\r\n\r\n"
-        if include_body
-          body_content = body
-          result += body_content if body_content && !body_content.empty?
+        if include_body && body_content && !body_content.empty?
+          result += body_content
         end
         result
       end
