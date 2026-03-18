@@ -1,0 +1,261 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "bundler/setup"
+require "rsip"
+
+# ---------------------------------------------------------------------------
+# Sample SIP message strings (CRLF-normalized, mirroring spec/support/blueprints.rb)
+# ---------------------------------------------------------------------------
+
+INVITE_RAW = <<~SIP.gsub("\n", "\r\n")
+  INVITE sip:999#50246380762@cp108.routengn.net;otg=3;npdi=yes;rn=2123334545 SIP/2.0
+  Max-Forwards: 67
+  Session-Expires: 3600;refresher=uac
+  Supported: timer
+  To: <sip:99950246380762@cp108.routengn.net>
+  From: "4783979336" <sip:4783979336@65.200.189.117>;tag=3546475198-453428
+  Contact: <sip:4783979336@65.200.189.117:5060>
+  Contact: <sip:1111111111@65.200.189.117:5060>
+  P-Asserted-Identity:"4783979336"<sip:4783979336@199.19.94.97>
+  Call-ID: 8052373-3546475198-453386@ny75_msc1.example.net
+  CSeq: 1 INVITE
+  Via: SIP/2.0/UDP 65.200.189.117:5060;branch=z9hG4bK159566b75ce3a1f457f23fc65f07d073,SIP/2.0/UDP 172.17.20.241:5063
+  Allow-Events: refer
+  Allow-Events: hold
+  Allow-Events: talk
+  Content-Type: application/sdp
+  Content-Length: 226
+
+  v=0
+  o=NexTone-MSW 1337455045 1337455046 IN IP4 65.200.189.117
+  s=sip call
+  c=IN IP4 199.19.94.97
+  t=0 0
+  m=audio 31362 RTP/AVP 18 0 101 13
+  a=ptime:20
+  a=fmtp:101 0-16
+  a=rtpmap:101 telephone-event/8000
+  a=fmtp:18 annexb=no
+SIP
+
+COMPACT_RAW = <<~SIP.gsub("\n", "\r\n")
+  INVITE sip:18569529773@7.7.7.7:5060 SIP/2.0
+  Record-Route: <sip:8.8.8.8;lr;ftag=as69f26c9e>
+  Record-Route: <sip:1.1.1.1;lr=on;ftag=as69f26c9e>
+  Via: SIP/2.0/UDP 8.8.8.8;branch=z9hG4bK8d2a.a3360f.0
+  Via: SIP/2.0/UDP 1.1.1.1;branch=z9hG4bK8d2a.50305093.1
+  v: SIP/2.0/UDP 2.2.2.2:5060;branch=z9hG4bK2535b85b;rport=5060
+  f: "Privado" <sip:1800565656@2.2.2.2>;tag=as69f26c9e
+  t: <sip:18569529773@1.1.1.1>
+  m: <sip:1800565656@2.2.2.2>
+  i: 063525f45e4be26121bb01b47e7a19a4@2.2.2.2
+  X-Customer-ID: 30217#
+  X-Customer-IP: 1.1.1.1
+  CSeq: 102 INVITE
+  User-Agent: Asterisk PBX
+  Max-Forwards: 68
+  Date: Thu, 25 Oct 2012 17:53:18 GMT
+  Allow: INVITE, ACK, CANCEL, OPTIONS, BYE, REFER, SUBSCRIBE, NOTIFY
+  k: replaces
+  c: application/sdp
+  l: 265
+
+  v=0
+  o=root 2839 2839 IN IP4 2.2.2.2
+  s=session
+  c=IN IP4 2.2.2.2
+  t=0 0
+  m=audio 16654 RTP/AVP 18 101
+  a=rtpmap:18 G729/8000
+  a=fmtp:18 annexb=no
+  a=rtpmap:101 telephone-event/8000
+  a=fmtp:101 0-16
+  a=silenceSupp:off - - - -
+  a=ptime:20
+  a=sendrecv
+SIP
+
+REDIRECT_RAW = <<~SIP.gsub("\n", "\r\n")
+  SIP/2.0 300 Redirect
+  To: <sip:99950246380762@cp108.routengn.net>;tag=610368589
+  From: "4783979336" <sip:4783979336@65.200.189.117>;tag=3546475198-453428
+  Call-ID: 8052373-3546475198-453386@ny75_msc1.example.net
+  CSeq: 1 INVITE
+  Via: SIP/2.0/UDP 65.200.189.117:5060;branch=z9hG4bK159566b75ce3a1f457f23fc65f07d073
+  Contact:  <sip:50246380762@65.200.189.117;dtg=BETLUASGUAT>
+  Server: KETEL Research SRS 1.9.65-11112116
+SIP
+
+# ---------------------------------------------------------------------------
+# Pre-parsed sample messages
+# ---------------------------------------------------------------------------
+
+invite   = RSIP::Message.parse(INVITE_RAW)
+compact  = RSIP::Message.parse(COMPACT_RAW)
+redirect = RSIP::Message.parse(REDIRECT_RAW)
+
+# ---------------------------------------------------------------------------
+# Console helper methods
+# ---------------------------------------------------------------------------
+
+# Shortcut for RSIP::Message.parse
+def parse(str, **opts)
+  RSIP::Message.parse(str, opts)
+end
+
+# Shortcut for RSIP::Message::Resolver.resolve
+def resolve(uri_str, **opts)
+  RSIP::Message::Resolver.resolve(uri_str, opts)
+end
+
+# Pretty-print a parsed SIP message
+def sip_pp(msg)
+  divider = "-" * 60
+
+  if msg.is_a?(RSIP::Message::SIPRequest)
+    puts divider
+    puts "  SIP REQUEST"
+    puts "  Method : #{msg.method}"
+    puts "  URI    : #{msg.request_uri&.full}"
+    puts "  Call-ID: #{msg.call_id}"
+    puts divider
+    _print_headers(msg)
+    _print_body(msg)
+    # Telecom fields
+    rn      = msg.rn      rescue nil
+    npdi    = msg.npdi?   rescue nil
+    ani     = msg.ani     rescue nil
+    dc      = msg.dialcode rescue nil
+    if rn || npdi || ani || dc
+      puts divider
+      puts "  Telecom"
+      puts "  rn      : #{rn}"      if rn
+      puts "  npdi    : #{npdi}"    unless npdi.nil?
+      puts "  ani     : #{ani}"     if ani
+      puts "  dialcode: #{dc}"      if dc
+    end
+    puts divider
+  elsif msg.is_a?(RSIP::Message::SIPResponse)
+    puts divider
+    puts "  SIP RESPONSE"
+    puts "  Status : #{msg.status_code} #{msg.reason}"
+    puts "  Call-ID: #{msg.headers_by_key("call-id")&.first&.value}"
+    puts divider
+    _print_headers(msg)
+    _print_body(msg)
+    puts divider
+  else
+    puts msg.inspect
+  end
+  nil
+end
+
+# Print the full SIP response code table
+def response_codes
+  divider = "-" * 50
+  puts divider
+  puts "  SIP Response Codes"
+  puts divider
+  last_class = nil
+  RSIP.response_codes.each do |code, phrase|
+    cls = code.to_s[0]
+    if cls != last_class
+      puts ""
+      label = { "1" => "1xx  Provisional",
+                "2" => "2xx  Success",
+                "3" => "3xx  Redirection",
+                "4" => "4xx  Client Error",
+                "5" => "5xx  Server Error",
+                "6" => "6xx  Global Failure" }[cls] || "#{cls}xx"
+      puts "  #{label}"
+      last_class = cls
+    end
+    puts "    #{code}  #{phrase}"
+  end
+  puts divider
+  nil
+end
+
+# Re-print the welcome banner
+def help
+  _print_banner
+  nil
+end
+
+# ---------------------------------------------------------------------------
+# Internal helpers (not meant for direct console use)
+# ---------------------------------------------------------------------------
+
+def _print_headers(msg)
+  puts "  Headers"
+  (msg.headers || []).each do |h|
+    puts "    #{h.key}: #{h.value}"
+  end
+end
+
+def _print_body(msg)
+  body = msg.body rescue nil
+  return unless body && !body.empty?
+  puts ""
+  puts "  Body"
+  lines = body.split(/\r?\n/)
+  lines.each { |l| puts "    #{l}" }
+end
+
+def _print_banner
+  puts ""
+  puts "  ____  ____ ___ ____"
+  puts " |  _ \\/ ___|_ _|  _ \\"
+  puts " | |_) \\___ \\| || |_) |"
+  puts " |  _ < ___) | ||  __/"
+  puts " |_| \\_\\____/___|_|      v#{RSIP::VERSION}"
+  puts ""
+  puts "  Ruby SIP parsing toolkit. Type `help` to show this message again."
+  puts ""
+  puts "  -- Sample variables -----------------------------------------------"
+  puts "     invite    SIPRequest  INVITE with SDP and telecom params (npdi, rn)"
+  puts "     compact   SIPRequest  INVITE using compact header forms (f/t/v/m/i)"
+  puts "     redirect  SIPResponse 300 Redirect response"
+  puts "     INVITE_RAW  / COMPACT_RAW  / REDIRECT_RAW   raw SIP strings"
+  puts ""
+  puts "  -- Helper methods -------------------------------------------------"
+  puts "     parse(str, **opts)       RSIP::Message.parse shortcut"
+  puts "     sip_pp(msg)              pretty-print a parsed SIPRequest/SIPResponse"
+  puts "     resolve(uri, **opts)     RSIP::Message::Resolver.resolve shortcut"
+  puts "     response_codes           print the full SIP status code table"
+  puts "     help                     show this banner"
+  puts ""
+  puts "  -- Quick examples -------------------------------------------------"
+  puts "     sip_pp invite"
+  puts "     invite.request_uri.host"
+  puts "     invite.rn"
+  puts "     compact.headers_by_key('via').map(&:value)"
+  puts "     parse(REDIRECT_RAW)"
+  puts "     RSIP::ResponseCode.new(200).success?"
+  puts "     response_codes"
+  puts ""
+end
+
+# ---------------------------------------------------------------------------
+# Start the REPL
+# ---------------------------------------------------------------------------
+
+_print_banner
+
+begin
+  require "pry"
+
+  Pry.config.history_file = File.expand_path("~/.rsip_console_history")
+
+  prompt_proc = proc { |_obj, _nest_level, _pry| "[rsip] > " }
+  Pry.config.prompt = Pry::Prompt.new("rsip", "RSIP console prompt", [prompt_proc, prompt_proc])
+
+  Pry.start(binding)
+rescue LoadError
+  require "irb"
+  IRB.setup(nil)
+  irb = IRB::Irb.new(IRB::WorkSpace.new(binding))
+  IRB.conf[:MAIN_CONTEXT] = irb.context
+  irb.eval_input
+end
