@@ -216,7 +216,16 @@ module RSIP
         return unless parsed && parsed.object.is_a?(Hash)
 
         params = parsed.object["params"]
-        branch = params && params["branch"]
+        return unless params && params.respond_to?(:each_pair)
+
+        branch = nil
+        params.each_pair do |key, value|
+          if key.to_s.downcase == "branch"
+            branch = value
+            break
+          end
+        end
+
         branch unless branch.nil? || branch.empty?
       end
     end
