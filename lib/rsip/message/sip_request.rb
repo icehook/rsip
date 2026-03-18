@@ -116,6 +116,12 @@ module RSIP
         @data.to_s.split("\r\n\r\n", 2)[1]
       end
 
+      def sdp
+        body_content = body
+        return nil if body_content.nil? || body_content.empty?
+        RSIP::SDP.new(body_content)
+      end
+
       def serialize
         @data
       end
