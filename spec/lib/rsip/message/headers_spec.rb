@@ -277,6 +277,40 @@ describe 'Header Classes' do
       header = Header.parse_line('Content-Type: application/json')
       header.value.should match(%r{application/json})
     end
+
+    it 'should lazy-parse Content-Type as structured type and subtype' do
+      header = Header.parse_line('Content-Type: application/sdp')
+      parsed = header.parsed_value
+      parsed.should be_an_instance_of Header::ParsedValue
+      parsed.object['type'].should == 'application'
+      parsed.object['subtype'].should == 'sdp'
+      parsed.object['params'].should == {}
+    end
+
+    it 'should lazy-parse Content-Type with charset parameter' do
+      header = Header.parse_line('Content-Type: text/plain; charset=UTF-8')
+      parsed = header.parsed_value
+      parsed.object['type'].should == 'text'
+      parsed.object['subtype'].should == 'plain'
+      parsed.object['params']['charset'].should == 'UTF-8'
+    end
+
+    it 'should lazy-parse Content-Type with multiple parameters' do
+      header = Header.parse_line('Content-Type: multipart/mixed; boundary=boundary42; charset=us-ascii')
+      parsed = header.parsed_value
+      parsed.object['type'].should == 'multipart'
+      parsed.object['subtype'].should == 'mixed'
+      parsed.object['params']['boundary'].should == 'boundary42'
+      parsed.object['params']['charset'].should == 'us-ascii'
+    end
+
+    it 'should lazy-parse Content-Type with quoted parameter value' do
+      header = Header.parse_line('Content-Type: multipart/form-data; boundary="----boundary123"')
+      parsed = header.parsed_value
+      parsed.object['type'].should == 'multipart'
+      parsed.object['subtype'].should == 'form-data'
+      parsed.object['params']['boundary'].should == '----boundary123'
+    end
   end
 
   # ===== ContentLengthHeader Tests =====
@@ -309,6 +343,18 @@ describe 'Header Classes' do
     it 'should handle Content-Length: 0 for empty body' do
       header = Header.parse_line('Content-Length: 0')
       header.value.should match(/0/)
+    end
+
+    it 'should lazy-parse Content-Length value as integer' do
+      header = Header.parse_line('Content-Length: 512')
+      parsed = header.parsed_value
+      parsed.should be_an_instance_of Header::ParsedValue
+      parsed.object.should == 512
+    end
+
+    it 'should lazy-parse Content-Length: 0 as integer zero' do
+      header = Header.parse_line('Content-Length: 0')
+      header.parsed_value.object.should == 0
     end
   end
 
@@ -487,6 +533,18 @@ describe 'Header Classes' do
     it 'should preserve Max-Forwards numeric value' do
       header = Header.parse_line('Max-Forwards: 67')
       header.value.should match(/67/)
+    end
+
+    it 'should lazy-parse Max-Forwards value as integer' do
+      header = Header.parse_line('Max-Forwards: 70')
+      parsed = header.parsed_value
+      parsed.should be_an_instance_of Header::ParsedValue
+      parsed.object.should == 70
+    end
+
+    it 'should lazy-parse Max-Forwards: 0 as integer zero' do
+      header = Header.parse_line('Max-Forwards: 0')
+      header.parsed_value.object.should == 0
     end
   end
 
@@ -848,6 +906,84 @@ describe 'Header Classes' do
       header = Header.parse_line('i: call-xyz789@192.168.1.1')
       header.should be_an_instance_of Header::CallIDHeader
       header.compact_name.should == 'i'
+    end
+  end
+
+  # ===== Auth Header parse_value Tests =====
+  describe 'WWWAuthenticateHeader parse_value' do
+    it 'should parse from standard header name WWW-Authenticate' do
+      header = Header.parse_line('WWW-Authenticate: Digest realm="example.com", nonce="abc123"')
+      header.should be_an_instance_of Header::WWWAuthenticateHeader
+    end
+
+    it 'should lazy-parse Digest challenge into scheme and params' do
+      header = Header.parse_line('WWW-Authenticate: Digest realm="example.com", nonce="abc123", algorithm=MD5, qop="auth"')
+      parsed = header.parsed_value
+      parsed.should be_an_instance_of Header::ParsedValue
+      parsed.object['scheme'].should == 'Digest'
+      parsed.object['params']['realm'].should == 'example.com'
+      parsed.object['params']['nonce'].should == 'abc123'
+      parsed.object['params']['algorithm'].should == 'MD5'
+      parsed.object['params']['qop'].should == 'auth'
+    end
+
+    it 'should lazy-parse Basic challenge into scheme and params' do
+      header = Header.parse_line('WWW-Authenticate: Basic realm="Protected"')
+      parsed = header.parsed_value
+      parsed.object['scheme'].should == 'Basic'
+      parsed.object['params']['realm'].should == 'Protected'
+    end
+  end
+
+  describe 'AuthorizationHeader parse_value' do
+    it 'should parse from standard header name Authorization' do
+      header = Header.parse_line('Authorization: Digest username="alice", realm="example.com", nonce="abc", response="xyz"')
+      header.should be_an_instance_of Header::AuthorizationHeader
+    end
+
+    it 'should lazy-parse Digest credentials into scheme and params' do
+      header = Header.parse_line('Authorization: Digest username="alice", realm="example.com", nonce="abc123", response="def456"')
+      parsed = header.parsed_value
+      parsed.should be_an_instance_of Header::ParsedValue
+      parsed.object['scheme'].should == 'Digest'
+      parsed.object['params']['username'].should == 'alice'
+      parsed.object['params']['realm'].should == 'example.com'
+      parsed.object['params']['nonce'].should == 'abc123'
+      parsed.object['params']['response'].should == 'def456'
+    end
+  end
+
+  describe 'ProxyAuthenticateHeader parse_value' do
+    it 'should parse from standard header name Proxy-Authenticate' do
+      header = Header.parse_line('Proxy-Authenticate: Digest realm="proxy.example.com", nonce="xyz789"')
+      header.should be_an_instance_of Header::ProxyAuthenticateHeader
+    end
+
+    it 'should lazy-parse Proxy-Authenticate Digest challenge' do
+      header = Header.parse_line('Proxy-Authenticate: Digest realm="proxy.example.com", nonce="xyz789", algorithm=MD5')
+      parsed = header.parsed_value
+      parsed.should be_an_instance_of Header::ParsedValue
+      parsed.object['scheme'].should == 'Digest'
+      parsed.object['params']['realm'].should == 'proxy.example.com'
+      parsed.object['params']['nonce'].should == 'xyz789'
+      parsed.object['params']['algorithm'].should == 'MD5'
+    end
+  end
+
+  describe 'ProxyAuthorizationHeader parse_value' do
+    it 'should parse from standard header name Proxy-Authorization' do
+      header = Header.parse_line('Proxy-Authorization: Digest username="bob", realm="proxy.example.com", nonce="xyz"')
+      header.should be_an_instance_of Header::ProxyAuthorizationHeader
+    end
+
+    it 'should lazy-parse Proxy-Authorization Digest credentials' do
+      header = Header.parse_line('Proxy-Authorization: Digest username="bob", realm="proxy.example.com", nonce="xyz789", response="abc123"')
+      parsed = header.parsed_value
+      parsed.should be_an_instance_of Header::ParsedValue
+      parsed.object['scheme'].should == 'Digest'
+      parsed.object['params']['username'].should == 'bob'
+      parsed.object['params']['realm'].should == 'proxy.example.com'
+      parsed.object['params']['response'].should == 'abc123'
     end
   end
 

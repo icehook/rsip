@@ -23,9 +23,11 @@ require 'rsip/message/resolver'
 require 'rsip/resolver'
 require 'rsip/message'
 require 'rsip/message/framing'
+require 'rsip/message/body'
 require 'rsip/message/sip_request'
 require 'rsip/message/sip_response'
 require 'rsip/sdp'
+require 'rsip/response_code'
 
 module RSIP
   extend self
