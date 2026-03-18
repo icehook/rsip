@@ -31,6 +31,29 @@ module RSIP
         @heading[:method]
       end
 
+      # RFC 3261 predicate methods for each supported request method.
+      Parser::STRICT_REQUEST_METHODS.each do |m|
+        define_method("#{m.downcase}?") { method == m }
+      end
+
+      # RFC 3261 Section 8.1.1.1 - Returns the Request-URI for INVITE requests.
+      # Returns nil for non-INVITE messages.
+      def invite_target
+        return unless invite?
+
+        request_uri
+      end
+
+      # RFC 3261 Section 17.2.3 - Computes a transaction identifier from the
+      # branch parameter of the top Via header and the request method.
+      # Returns nil if the top Via header or its branch parameter is missing.
+      def transaction_id
+        branch = _top_via_branch
+        return unless branch
+
+        "#{branch}:#{method}"
+      end
+
       def request_uri(reload = false)
         if reload
           @request_uri
@@ -179,6 +202,22 @@ module RSIP
         heading = Parser.parse_request_line(top) || {}.with_indifferent_access
 
         new data, heading, headers
+      end
+
+      private
+
+      # Extracts the branch parameter from the top Via header.
+      # Returns nil if no Via header exists or no branch parameter is present.
+      def _top_via_branch
+        via_headers = headers_by_key("via")
+        return unless via_headers && !via_headers.empty?
+
+        parsed = via_headers.first.parsed_value
+        return unless parsed && parsed.object.is_a?(Hash)
+
+        params = parsed.object["params"]
+        branch = params && params["branch"]
+        branch unless branch.nil? || branch.empty?
       end
     end
   end
