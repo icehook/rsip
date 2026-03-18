@@ -83,7 +83,7 @@ describe RSIP::Dialog do
     end
 
     it "returns an error when From tag does not match local tag" do
-      request = Message.parse(build_bye(:from_tag => "wrong-from-tag"))
+      request = Message.parse(build_bye(:from_tag => "wrong-local-tag"))
       result = dialog.validate_in_dialog_request(request)
       result.should be_an(Array)
       result.any? { |e| e.include?("From tag") }.should be true
@@ -115,13 +115,24 @@ describe RSIP::Dialog do
     it "does not error on malformed (non-numeric) Max-Forwards header" do
       raw = build_bye(:max_forwards => -1)
       request = Message.parse(raw)
-      # -1 does not match the positive-integer regex, so it is treated as absent
+      # _extract_max_forwards uses /\A\d+\z/ which rejects negative values like -1,
+      # so a negative header value is treated as absent and does not trigger an error.
       result = dialog.validate_in_dialog_request(request)
       if result.is_a?(Array)
         result.any? { |e| e.include?("Max-Forwards") }.should be false
       else
         result.should == true
       end
+    end
+
+    it "Max-Forwards parsing rejects negative values" do
+      raw = build_bye(:max_forwards => -5)
+      request = Message.parse(raw)
+      # A negative value (-5) cannot match /\A\d+\z/, so it is ignored rather
+      # than triggering a max-forwards error - consistent with lenient RSIP behavior.
+      result = dialog.validate_in_dialog_request(request)
+      result_errors = result.is_a?(Array) ? result : []
+      result_errors.any? { |e| e.include?("Max-Forwards") }.should be false
     end
 
     it "does not return a Max-Forwards error when Max-Forwards header is absent" do

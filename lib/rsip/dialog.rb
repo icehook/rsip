@@ -169,7 +169,7 @@ module RSIP
 
     # Return true if the route URI uses loose routing (contains the lr parameter).
     def _loose_route?(uri_str)
-      uri_str.match?(/[;>]lr\b/i) || uri_str.end_with?(";lr") || uri_str.include?(";lr;") || uri_str.include?(";lr>")
+      uri_str.match?(/[;>]lr\b/i)
     end
 
     # Build a RouteHeader object for the given URI string.
