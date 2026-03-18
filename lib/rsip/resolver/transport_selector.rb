@@ -3,7 +3,7 @@ module RSIP
     # Implements the RFC 3263 Section 4.1 transport selection algorithm.
     #
     # Steps performed by select_transport:
-    #   1. URI transport parameter or sips schema => use that transport directly
+    #   1. URI transport parameter or sips scheme => use that transport directly
     #   2. Numeric IP with no port   => use default port, skip DNS
     #   3. Numeric IP with port      => use that port directly
     #   4. Explicit port in URI      => A/AAAA lookups at that port
