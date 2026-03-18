@@ -250,10 +250,11 @@ module RSIP
       end
 
       # Converts raw SRV DNS records into sorted candidate hashes.
-      # Records are sorted by priority ascending then weight descending per RFC 2782.
+      # Records are deterministically sorted by priority ascending then weight descending.
       # Records with an empty target or non-positive port are filtered out.
       #
-      # RFC 2782: SRV record priority and weight fields.
+      # RFC 2782 defines SRV record priority and weight fields and a weighted selection
+      # algorithm; this implementation uses a deterministic ordering based on those fields.
       #
       # @param records [Array<Hash>, nil] raw SRV records with :priority, :weight, :target, :port keys
       # @param transport [Symbol] transport to assign
