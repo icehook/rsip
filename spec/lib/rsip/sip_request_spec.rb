@@ -91,7 +91,7 @@ describe RSIP::Message::SIPRequest do
     it 'returns the request_uri for INVITE' do
       sip_request = Message.parse(INVITE)
       sip_request.invite_target.should be_an_instance_of(SIPURI)
-      sip_request.invite_target.should == sip_request.request_uri
+      sip_request.invite_target.full.should == sip_request.request_uri.full
     end
 
     it 'returns nil for non-INVITE requests' do
