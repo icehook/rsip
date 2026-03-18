@@ -86,9 +86,19 @@ module RSIP
       end
 
       # Re-parses the current {#full} string, replacing all attributes in place.
+      # Raises {RSIP::SIPParserError} when {#full} is blank or cannot be parsed.
       # @return [void]
       def parse_full!
-        uri = Parser.parse_uri(full)
+        f = full
+        if f.blank?
+          raise RSIP::SIPParserError, "SIPURI#parse_full! called with blank full URI"
+        end
+
+        uri = Parser.parse_uri(f)
+        unless uri && uri.respond_to?(:attributes)
+          raise RSIP::SIPParserError, "SIPURI#parse_full! could not parse full URI: #{f.inspect}"
+        end
+
         @attributes = uri.attributes
       end
 
