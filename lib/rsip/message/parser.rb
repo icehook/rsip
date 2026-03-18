@@ -40,7 +40,6 @@ module RSIP
       STRICT_URI_TRANSPORTS = %w(udp tcp sctp tls).freeze
 
       # @return [Array<String>] mark characters
-      # @return [Array<String>] mark characters
       def mark
         MARK
       end
