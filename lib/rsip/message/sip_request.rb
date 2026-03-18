@@ -143,6 +143,7 @@ module RSIP
       end
 
       def to_sip_string(options = {})
+        options = (options || {}).with_indifferent_access
         include_body = options.fetch(:body, true)
 
         uri_str = @heading[:uri].is_a?(SIPURI) ? @heading[:uri].full : @heading[:uri].to_s
