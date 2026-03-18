@@ -5,9 +5,25 @@ module RSIP
 
       LINE_MATCH_REGEXP = /^(\S*?)\s*:\s*([\s\S]*)$/
       NUMERIC_HEADER_REGEXP = /^\d+$/.freeze
+      CONTENT_TYPE_REGEXP = %r{^([^/\s]+)/([^;\s]+)}.freeze
+      CONTENT_TYPE_PARAM_REGEXP = /;\s*([^=;\s]+)\s*=\s*(?:"([^"]*)"|((?:[^;\s"])*))/.freeze
+      AUTH_CHALLENGE_REGEXP = /^(\S+)\s+(.*)/m.freeze
+      AUTH_PARAM_REGEXP = /([^=,\s]+)\s*=\s*(?:"([^"]*)"|((?:[^\s,"])*))/.freeze
 
       def tokenize_comma_separated(value)
         value.to_s.split(/\s*,\s*/).reject { |token| token.nil? || token.empty? }
+      end
+
+      def parse_auth_value(v)
+        return unless v
+
+        m = v.to_s.strip.match(AUTH_CHALLENGE_REGEXP)
+        return ParsedValue.new(v) unless m
+
+        params = {}
+        m[2].to_s.scan(AUTH_PARAM_REGEXP) { |key, quoted, unquoted| params[key] = quoted || unquoted || "" }
+
+        ParsedValue.new({ "scheme" => m[1], "params" => params })
       end
 
       class ToHeader < GenericHeader
@@ -167,12 +183,28 @@ module RSIP
       end
 
       class MaxForwardsHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(v.to_i) if v
+        end
+
         def default_name
           'Max-Forwards'
         end
       end
 
       class ContentTypeHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          return unless v
+
+          m = v.to_s.strip.match(CONTENT_TYPE_REGEXP)
+          return ParsedValue.new(v) unless m
+
+          params = {}
+          v.to_s.scan(CONTENT_TYPE_PARAM_REGEXP) { |k, quoted, unquoted| params[k] = quoted || unquoted || "" }
+
+          ParsedValue.new({ "type" => m[1], "subtype" => m[2], "params" => params })
+        end
+
         def default_name
           'Content-Type'
         end
@@ -183,6 +215,10 @@ module RSIP
       end
 
       class ContentLengthHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(v.to_i) if v
+        end
+
         def default_name
           'Content-Length'
         end
@@ -387,24 +423,40 @@ module RSIP
       end
 
       class WWWAuthenticateHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          Header.parse_auth_value(v)
+        end
+
         def default_name
           'WWW-Authenticate'
         end
       end
 
       class AuthorizationHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          Header.parse_auth_value(v)
+        end
+
         def default_name
           'Authorization'
         end
       end
 
       class ProxyAuthenticateHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          Header.parse_auth_value(v)
+        end
+
         def default_name
           'Proxy-Authenticate'
         end
       end
 
       class ProxyAuthorizationHeader < GenericHeader
+        def self.parse_value(v, _options = {})
+          Header.parse_auth_value(v)
+        end
+
         def default_name
           'Proxy-Authorization'
         end
