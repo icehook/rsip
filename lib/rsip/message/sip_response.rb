@@ -79,20 +79,26 @@ module RSIP
 
         response_line = "SIP/#{@heading[:version]} #{@heading[:status]} #{@heading[:reason]}"
 
+        # Compute body content and its length once so Content-Length always matches
+        body_content = nil
+        if include_body
+          body_content = body
+        end
+        content_length_value = body_content ? body_content.bytesize : 0
+
         lines = [response_line]
         (@headers || []).each do |h|
           next unless h
-          if !include_body && h.is_a?(Header::ContentLengthHeader)
-            lines << "#{h.key}: 0"
+          if h.is_a?(Header::ContentLengthHeader)
+            lines << "#{h.key}: #{content_length_value}"
           else
             lines << h.serialize
           end
         end
 
         result = lines.join("\r\n") + "\r\n\r\n"
-        if include_body
-          body_content = body
-          result += body_content if body_content && !body_content.empty?
+        if include_body && body_content && !body_content.empty?
+          result += body_content
         end
         result
       end
