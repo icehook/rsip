@@ -1,7 +1,7 @@
 require "spec_helper"
 
 describe RSIP::Resolver::TransportSelector do
-  # Reuse the fake backend from the resolver spec so tests remain self-contained.
+  # Define a fake backend for this spec so tests remain self-contained.
   class FakeBackend < RSIP::Message::Resolver::Backend
     def initialize(data = {})
       @data = data.with_indifferent_access
