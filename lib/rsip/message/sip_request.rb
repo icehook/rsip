@@ -128,7 +128,7 @@ module RSIP
         include_body = options.fetch(:body, true)
 
         uri_str = @heading[:uri].is_a?(SIPURI) ? @heading[:uri].full : @heading[:uri].to_s
-        request_line = "#{@heading[:method]} #{uri_str} SIP/#{@heading[:version] || '2.0'}"
+        request_line = "#{@heading[:method]} #{uri_str} SIP/#{@heading[:version] || "2.0"}"
 
         body_content = nil
         if include_body
@@ -158,7 +158,7 @@ module RSIP
         result
       end
 
-      def self.build(method, uri, version = '2.0', headers = [], body = nil)
+      def self.build(method, uri, version = "2.0", headers = [], body = nil)
         request_uri = uri.is_a?(SIPURI) ? uri.full : uri.to_s
         top = "#{method} #{request_uri} SIP/#{version}"
 
