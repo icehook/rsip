@@ -245,6 +245,26 @@ module RSIP
         @data.to_s.split("\r\n\r\n", 2)[1]
       end
 
+      # Returns a {Body} object wrapping the raw body with MIME type interpretation.
+      # Defaults to application/sdp for INVITE requests when no Content-Type header is present.
+      # RFC 3261 Section 7.4.1
+      #
+      # @return [Body, nil] parsed body, or nil when body is absent or empty
+      def parsed_body
+        body_str = body
+        return nil if body_str.nil? || body_str.empty?
+
+        ct_header = headers_by_key("content-type").first
+        ct_str = ct_header ? ct_header.value : nil
+
+        # RFC 3261 Section 7.4.1: default type for INVITE is application/sdp
+        if ct_str.nil? && invite?
+          ct_str = Body::DEFAULT_CONTENT_TYPE_STR
+        end
+
+        Body.new(body_str, ct_str)
+      end
+
       # Returns an {RSIP::SDP} wrapper around the body content, or nil when the body is empty.
       # @return [RSIP::SDP, nil]
       def sdp

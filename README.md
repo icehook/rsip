@@ -4,7 +4,7 @@ A Ruby gem for parsing and building SIP (Session Initiation Protocol) messages, 
 
 RSIP intentionally does not aim for full RFC compliance. It targets common carrier-grade needs: number portability (NPDI/RN), ANI extraction, dial code parsing, and routing-number lookups.
 
-**Version:** 0.2.9 | **Author:** <klarrimore@icehook.com> | **Repo:** [github.com/icehook/rsip](https://github.com/icehook/rsip)
+**Version:** 0.3.0 | **Author:** <klarrimore@icehook.com> | **Repo:** [github.com/icehook/rsip](https://github.com/icehook/rsip)
 
 ---
 
@@ -15,11 +15,15 @@ RSIP intentionally does not aim for full RFC compliance. It targets common carri
 - [Parsing SIP Requests](#parsing-sip-requests)
 - [Parsing SIP Responses](#parsing-sip-responses)
 - [Body Parsing](#body-parsing)
+- [SDP Parsing](#sdp-parsing)
 - [Telecom Helpers](#telecom-helpers)
 - [Header Access](#header-access)
 - [URI Handling](#uri-handling)
 - [Building Responses](#building-responses)
+- [Response Codes](#response-codes)
 - [Dialog State Machine](#dialog-state-machine)
+- [DNS Resolution](#dns-resolution)
+- [Grammar Validation](#grammar-validation)
 - [Development](#development)
 - [Interactive Console](#interactive-console)
 - [Contributing](#contributing)
@@ -76,6 +80,26 @@ invite.call_id       # => "abc-123@pbx.example.com"
 invite.request_uri   # => #<RSIP::Message::SIPURI ...>
 ```
 
+**Method predicates** -- one predicate per RFC 3261 method:
+
+```ruby
+invite.invite?    # => true
+invite.ack?       # => false
+invite.bye?       # => false
+invite.register?  # => false
+# also: cancel?, options?, refer?, subscribe?, notify?, info?, prack?, update?
+```
+
+**Transaction and routing helpers:**
+
+```ruby
+# Request-URI for INVITE messages (nil for non-INVITE)
+invite.invite_target   # => #<RSIP::Message::SIPURI ...>
+
+# RFC 3261 Section 17.2.3 transaction identifier (branch:method)
+invite.transaction_id  # => "z9hG4bKabc:INVITE"
+```
+
 ---
 
 ## Parsing SIP Responses
@@ -124,6 +148,24 @@ Per RFC 3261 Section 7.4.1, `parsed_body` defaults the content type to `applicat
 invite_no_body = RSIP::Message.parse("INVITE sip:u@h SIP/2.0\r\n\r\n")
 invite_no_body.parsed_body  # => nil
 ```
+
+---
+
+## SDP Parsing
+
+`SIPRequest#sdp` returns an `RSIP::SDP` object wrapping the raw body, or `nil` when no body is present.
+
+```ruby
+invite = RSIP::Message.parse(raw_invite_string)
+
+sdp = invite.sdp
+sdp.media_types          # => ["audio"]
+sdp.codecs_for_media("audio")  # => [0, 8, 101]   # RTP payload type integers
+sdp.extract_codecs       # => [0, 8, 101]          # all codecs from all m= lines
+sdp.connection_info      # => "192.0.2.1"          # session-level c= address
+```
+
+`RSIP::SDP` parses RFC 4566 `m=` and `c=` lines only -- it does not aim for full SDP spec compliance.
 
 ---
 
@@ -200,6 +242,37 @@ response = invite.build_sip_response(486, additional_headers, :reason => "Busy H
 
 ---
 
+## Response Codes
+
+`RSIP::ResponseCode` wraps a SIP status code integer and exposes RFC 3261 category semantics and predicates.
+
+```ruby
+rc = RSIP::ResponseCode.new(200)
+
+rc.category      # => :success
+rc.reason_phrase # => "OK"
+
+rc.provisional?    # => false
+rc.success?        # => true
+rc.redirect?       # => false
+rc.client_error?   # => false
+rc.server_error?   # => false
+rc.global_failure? # => false
+
+# Proxy forking behavior (RFC 3261 Section 16.7)
+rc.can_fork?       # => false   # 2xx terminates forking
+
+# Dialog state effect (RFC 3261 Sections 12, 13.2)
+rc.affects_dialog? # => true    # 1xx and 2xx affect dialog state
+
+rc.to_i  # => 200
+rc.to_s  # => "200"
+```
+
+The full static mapping of RFC 3261 codes to reason phrases is available at `RSIP::RESPONSE_CODES`.
+
+---
+
 ## Dialog State Machine
 
 `RSIP::Dialog` implements the RFC 3261 Section 12 dialog lifecycle. Dialogs are created from factory methods rather than `new`.
@@ -244,6 +317,89 @@ Attributes available on a dialog:
 | `remote_cseq` | Last CSeq sequence number received from the remote UA |
 | `route_set` | Ordered Array of SIPURI objects from Record-Route |
 | `remote_target` | Contact SIPURI of the remote UA |
+
+---
+
+## DNS Resolution
+
+### RSIP::Message::Resolver
+
+`RSIP::Message::Resolver.resolve` implements RFC 3263 transport selection (NAPTR, SRV, A/AAAA).
+
+```ruby
+candidates = RSIP::Message::Resolver.resolve("sip:user@example.com")
+# => [{ host: "sip1.example.com", port: 5060, transport: "udp" }, ...]
+
+# Options:
+RSIP::Message::Resolver.resolve(
+  "sip:user@example.com",
+  :supported_transports => [:udp, :tcp, :tls]
+)
+```
+
+### RSIP::Resolver::SRVResolver
+
+`RSIP::Resolver::SRVResolver` resolves SRV records following RFC 2782 priority and weight ordering.
+
+```ruby
+resolver = RSIP::Resolver::SRVResolver.new
+results  = resolver.resolve_srv("_sip._tcp", "example.com")
+# => [["sip1.example.com", 5060, 10, 20], ["sip2.example.com", 5060, 20, 10]]
+# Format: [host, port, priority, weight], ordered by RFC 2782 rules
+```
+
+### RSIP::Resolver::TransportSelector
+
+`RSIP::Resolver::TransportSelector` selects a transport and candidate server list for a URI per RFC 3263 Section 4.1.
+
+```ruby
+selector = RSIP::Resolver::TransportSelector.new
+result   = selector.select_transport("sip:user@example.com", [:udp, :tcp])
+# => { transport: "udp", port: 5060, servers: [{ host: "sip1.example.com", port: 5060 }, ...] }
+```
+
+### RSIP::Resolver::FailoverCache
+
+`RSIP::Resolver::FailoverCache` tracks failed servers and excludes them from selection for a configurable TTL (RFC 3263 Section 5).
+
+```ruby
+cache = RSIP::Resolver::FailoverCache.new(:ttl => 30)
+
+cache.mark_failure("sip1.example.com:5060", "timeout")
+cache.available?("sip1.example.com:5060")  # => false (within TTL)
+
+cache.get_next_server([
+  ["sip1.example.com", 5060],
+  ["sip2.example.com", 5060]
+])
+# => ["sip2.example.com", 5060]  (skips failed server)
+
+cache.mark_success("sip1.example.com:5060")
+cache.available?("sip1.example.com:5060")  # => true
+```
+
+---
+
+## Grammar Validation
+
+`RSIP::Grammar` provides a registry of named RFC 3261 / RFC 2234 ABNF rules backed by regular expressions.
+
+```ruby
+# Validate a value against a named grammar rule
+RSIP::Grammar.validate(:sip_version, "SIP/2.0")  # => true
+RSIP::Grammar.validate(:sip_version, "HTTP/1.1") # => false
+
+# Look up a rule by name
+rule = RSIP::Grammar.rule(:method)
+rule.match?("INVITE")  # => true
+rule.match?("FETCH")   # => false
+
+# Full MatchData for capture groups
+rule = RSIP::Grammar.rule(:sip_version)
+rule.match("SIP/2.0")  # => #<MatchData ...>
+```
+
+All registered rules are available in `RSIP::Grammar::RULES`.
 
 ---
 
