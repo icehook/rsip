@@ -75,6 +75,7 @@ module RSIP
       end
 
       def to_sip_string(options = {})
+        options = (options || {}).with_indifferent_access
         include_body = options.fetch(:body, true)
 
         response_line = "SIP/#{@heading[:version]} #{@heading[:status]} #{@heading[:reason]}"
