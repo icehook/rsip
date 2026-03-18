@@ -21,6 +21,7 @@ require 'rsip/message/resolver/backends/resolv_backend'
 require 'rsip/message/resolver/backends/dnsresolver_backend'
 require 'rsip/message/resolver'
 require 'rsip/message'
+require 'rsip/message/framing'
 require 'rsip/message/sip_request'
 require 'rsip/message/sip_response'
 
