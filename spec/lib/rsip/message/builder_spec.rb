@@ -1,14 +1,14 @@
-require 'spec_helper'
+require "spec_helper"
 
 include RSIP::Message
 
-describe 'SIP Message Builder and Parser Extensions' do
+describe "SIP Message Builder and Parser Extensions" do
   # ===== SIPRequest.build =====
-  describe 'SIPRequest.build' do
-    it 'builds a SIPRequest from method, uri string, and version' do
-      req = SIPRequest.build('INVITE', 'sip:user@example.com')
+  describe "SIPRequest.build" do
+    it "builds a SIPRequest from method, uri string, and version" do
+      req = SIPRequest.build("INVITE", "sip:user@example.com")
       req.should be_an_instance_of SIPRequest
-      req.method.should == 'INVITE'
+      req.method.should == "INVITE"
     end
 
     it 'builds a SIPRequest with a SIPURI object as the URI' do
@@ -128,53 +128,53 @@ describe 'SIP Message Builder and Parser Extensions' do
   end
 
   # ===== SIPRequest#to_sip_string =====
-  describe 'SIPRequest#to_sip_string' do
-    it 'returns a String' do
+  describe "SIPRequest#to_sip_string" do
+    it "returns a String" do
       req = Message.parse(INVITE)
       req.to_sip_string.should be_a String
     end
 
-    it 'includes the request line' do
+    it "includes the request line" do
       req = Message.parse(INVITE)
       s = req.to_sip_string
-      s.should include('INVITE')
-      s.should include('SIP/2.0')
+      s.should include("INVITE")
+      s.should include("SIP/2.0")
     end
 
-    it 'includes all headers' do
+    it "includes all headers" do
       req = Message.parse(INVITE)
       s = req.to_sip_string
-      s.should include('Call-ID:')
-      s.should include('CSeq:')
+      s.should include("Call-ID:")
+      s.should include("CSeq:")
     end
 
-    it 'includes the body by default' do
+    it "includes the body by default" do
       req = Message.parse(INVITE)
       s = req.to_sip_string
-      s.should include('v=0')
+      s.should include("v=0")
     end
 
-    it 'omits the body when body: false is passed' do
+    it "omits the body when body: false is passed" do
       req = Message.parse(INVITE)
       s = req.to_sip_string(:body => false)
-      s.should_not include('v=0')
+      s.should_not include("v=0")
     end
 
-    it 'sets Content-Length to 0 when body: false is passed' do
+    it "sets Content-Length to 0 when body: false is passed" do
       req = Message.parse(INVITE)
       s = req.to_sip_string(:body => false)
       s.should match(/Content-Length:\s*0/)
     end
 
-    it 'preserves header order' do
+    it "preserves header order" do
       req = Message.parse(INVITE)
       s = req.to_sip_string
-      max_fwd_pos = s.index('Max-Forwards')
-      cseq_pos = s.index('CSeq')
+      max_fwd_pos = s.index("Max-Forwards")
+      cseq_pos = s.index("CSeq")
       max_fwd_pos.should < cseq_pos
     end
 
-    it 'can be re-parsed to produce an equivalent SIPRequest' do
+    it "can be re-parsed to produce an equivalent SIPRequest" do
       req = Message.parse(INVITE)
       reparsed = Message.parse(req.to_sip_string)
       reparsed.should be_an_instance_of SIPRequest
@@ -182,24 +182,24 @@ describe 'SIP Message Builder and Parser Extensions' do
       reparsed.call_id.should == req.call_id
     end
 
-    it 'serializes compact header forms correctly' do
+    it "serializes compact header forms correctly" do
       req = Message.parse(INVITE_WITH_COMPACT_HEADERS)
       s = req.to_sip_string
       s.should be_a String
       reparsed = Message.parse(s)
       reparsed.should be_an_instance_of SIPRequest
-      reparsed.headers_by_key('via').should_not be_empty
+      reparsed.headers_by_key("via").should_not be_empty
     end
 
-    it 'works for a built request' do
-      to_header = Header::ToHeader.new('To', '<sip:user@example.com>')
-      req = SIPRequest.build('REGISTER', 'sip:example.com', '2.0', [to_header])
+    it "works for a built request" do
+      to_header = Header::ToHeader.new("To", "<sip:user@example.com>")
+      req = SIPRequest.build("REGISTER", "sip:example.com", "2.0", [to_header])
       s = req.to_sip_string
-      s.should include('REGISTER sip:example.com SIP/2.0')
-      s.should include('To:')
+      s.should include("REGISTER sip:example.com SIP/2.0")
+      s.should include("To:")
     end
 
-    it 'round-trips a message with a body' do
+    it "round-trips a message with a body" do
       req = Message.parse(INVITE)
       s = req.to_sip_string
       reparsed = Message.parse(s)
