@@ -79,7 +79,7 @@ describe RSIP::Message::SIPRequest do
       parse_request("INVITE").bye?.should be false
     end
 
-    %w[ACK BYE CANCEL REGISTER OPTIONS SUBSCRIBE NOTIFY MESSAGE REFER UPDATE INFO PRACK PUBLISH].each do |m|
+    Parser::STRICT_REQUEST_METHODS.each do |m|
       it "returns true for #{m.downcase}? on #{m} request" do
         parse_request(m).send("#{m.downcase}?").should be true
       end
