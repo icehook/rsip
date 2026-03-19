@@ -51,10 +51,11 @@ module RSIP
       header_block.each_line("\r\n") do |line|
         next if line.blank?
 
-        line.strip!
+        line.rstrip!
+        next if line.empty?
 
         if i == 0
-          first_line = line
+          first_line = line.strip
         else
           header_lines << { line: line, number: i }
         end
@@ -101,7 +102,7 @@ module RSIP
     # Preserves: I4 (Header Collection), I5 (Lazy Parsing)
     # Input: header_lines (Array of hashes with :line and :number keys)
     # Output: Array of Header objects, maintaining order and filtering nils
-    # RFC Ref: RFC 3261 Section 7.3 (Header Fields)
+    # RFC Ref: RFC 3261 Section 7.3 (Header Fields), 7.3.1 (Header Folding)
     # Side Effect: Line numbering preserved from original message
     #
     # @param header_lines [Array<Hash>] array of hashes with `:line` (String) and `:number` (Integer) keys
@@ -109,12 +110,40 @@ module RSIP
     def _collect_headers(header_lines)
       headers = []
 
-      header_lines.each do |entry|
+      _unfold_header_lines(header_lines).each do |entry|
         header = Header.parse_line(entry[:line], line_number: entry[:number])
         headers << header if header
       end
 
       headers
+    end
+
+    # Implements RFC 3261 Section 7.3.1 header line folding.
+    # Continuation lines (starting with SP or HTAB) are appended to the
+    # preceding header line, separated by a single SP.
+    #
+    # @param header_lines [Array<Hash>] array of hashes with `:line` (String) and `:number` (Integer) keys
+    # @return [Array<Hash>] unfolded header lines with the same key structure
+    def _unfold_header_lines(header_lines)
+      return [] if header_lines.empty?
+
+      result = []
+      current = nil
+
+      header_lines.each do |entry|
+        line = entry[:line]
+        if line =~ /\A[ \t]/
+          if current
+            current = { line: "#{current[:line]} #{line.lstrip}", number: current[:number] }
+          end
+        else
+          result << current if current
+          current = { line: line.strip, number: entry[:number] }
+        end
+      end
+
+      result << current if current
+      result
     end
 
     # Creates SIPRequest or SIPResponse instance based on heading.

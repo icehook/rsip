@@ -29,6 +29,9 @@ require 'rsip/message/sip_response'
 require 'rsip/dialog'
 require 'rsip/sdp'
 require 'rsip/response_code'
+require 'rsip/transaction'
+require 'rsip/auth'
+require 'rsip/proxy'
 
 # Top-level namespace for the RSIP SIP parsing and building library.
 #

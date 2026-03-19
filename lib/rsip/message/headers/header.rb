@@ -707,6 +707,140 @@ module RSIP
           'Proxy-Authorization'
         end
       end
+      # Header for the Alert-Info field.
+      # RFC 3261 Section 20.4: provides a pointer to an alternative ring tone or ringback tone.
+      # Value is a comma-separated list of URI references with optional parameters.
+      # Value is stored as-is (not parsed further).
+      class AlertInfoHeader < GenericHeader
+        # @param v [String, nil] raw header value (e.g., "<http://www.example.com/sounds/moo.wav>")
+        # @return [ParsedValue] wrapping the raw value string, or nil
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(v) if v
+        end
+
+        # @return [String] "Alert-Info"
+        def default_name
+          "Alert-Info"
+        end
+      end
+
+      # Header for the Call-Info field.
+      # RFC 3261 Section 20.9: provides additional information about the caller or callee.
+      # Value is a comma-separated list of URI references with optional parameters.
+      # Value is stored as-is (not parsed further).
+      class CallInfoHeader < GenericHeader
+        # @param v [String, nil] raw header value (e.g., "<http://www.example.com/alice/photo.jpg> ;purpose=icon")
+        # @return [ParsedValue] wrapping the raw value string, or nil
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(v) if v
+        end
+
+        # @return [String] "Call-Info"
+        def default_name
+          "Call-Info"
+        end
+      end
+
+      # Header for the Error-Info field.
+      # RFC 3261 Section 20.18: provides a pointer to additional information about the error status response.
+      # Value is a comma-separated list of URI references with optional parameters.
+      # Value is stored as-is (not parsed further).
+      class ErrorInfoHeader < GenericHeader
+        # @param v [String, nil] raw header value (e.g., "<sip:not-in-service-recording@atlanta.com>")
+        # @return [ParsedValue] wrapping the raw value string, or nil
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(v) if v
+        end
+
+        # @return [String] "Error-Info"
+        def default_name
+          "Error-Info"
+        end
+      end
+
+      # Header for the In-Reply-To field.
+      # RFC 3261 Section 20.21: enumerates the Call-IDs that this call references or returns.
+      # Value is a comma-separated list of Call-ID strings.
+      # Value is stored as-is (not parsed further).
+      class InReplyToHeader < GenericHeader
+        # @param v [String, nil] raw header value (e.g., "70710@saturn.bell-tel.com, 17320@saturn.bell-tel.com")
+        # @return [ParsedValue] wrapping the raw value string, or nil
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(v) if v
+        end
+
+        # @return [String] "In-Reply-To"
+        def default_name
+          "In-Reply-To"
+        end
+      end
+
+      # Header for the MIME-Version field.
+      # RFC 3261 Section 20.24: indicates what version of the MIME protocol was used to construct the message.
+      # Value is stored as-is (not parsed further).
+      class MIMEVersionHeader < GenericHeader
+        # @param v [String, nil] raw header value (e.g., "1.0")
+        # @return [ParsedValue] wrapping the raw value string, or nil
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(v) if v
+        end
+
+        # @return [String] "MIME-Version"
+        def default_name
+          "MIME-Version"
+        end
+      end
+
+      # Header for the Organization field.
+      # RFC 3261 Section 20.25: conveys the name of the organization to which the entity issuing the request belongs.
+      # Value is free-form text stored as-is (not parsed further).
+      class OrganizationHeader < GenericHeader
+        # @param v [String, nil] raw header value (e.g., "Boxes by Bob")
+        # @return [ParsedValue] wrapping the raw value string, or nil
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(v) if v
+        end
+
+        # @return [String] "Organization"
+        def default_name
+          "Organization"
+        end
+      end
+
+      # Header for the Priority field.
+      # RFC 3261 Section 20.26: indicates the urgency of the request as perceived by the client.
+      # Common values: "emergency", "urgent", "normal", "non-urgent".
+      # Value is stored as-is (not parsed further).
+      class PriorityHeader < GenericHeader
+        # @param v [String, nil] raw header value (e.g., "urgent")
+        # @return [ParsedValue] wrapping the raw value string, or nil
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(v) if v
+        end
+
+        # @return [String] "Priority"
+        def default_name
+          "Priority"
+        end
+      end
+
+      # Header for the Timestamp field.
+      # RFC 3261 Section 20.38: describes when the UAC sent the request to the UAS.
+      # Value is a decimal timestamp with an optional delay component.
+      # Value is stored as-is (not parsed further).
+      class TimestampHeader < GenericHeader
+        # @param v [String, nil] raw header value (e.g., "54")
+        # @return [ParsedValue] wrapping the raw value string, or nil
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(v) if v
+        end
+
+        # @return [String] "Timestamp"
+        def default_name
+          "Timestamp"
+        end
+      end
+
       # Mapping of lowercase standard SIP header names to their header classes.
       # Used by {.parse_line} to select the appropriate class for each header.
       # @return [HashWithIndifferentAccess{String => Class}]
@@ -747,7 +881,15 @@ module RSIP
         'www-authenticate' => WWWAuthenticateHeader,
         'authorization' => AuthorizationHeader,
         'proxy-authenticate' => ProxyAuthenticateHeader,
-        'proxy-authorization' => ProxyAuthorizationHeader
+        'proxy-authorization' => ProxyAuthorizationHeader,
+        'alert-info' => AlertInfoHeader,
+        'call-info' => CallInfoHeader,
+        'error-info' => ErrorInfoHeader,
+        'in-reply-to' => InReplyToHeader,
+        'mime-version' => MIMEVersionHeader,
+        'organization' => OrganizationHeader,
+        'priority' => PriorityHeader,
+        'timestamp' => TimestampHeader
       }.with_indifferent_access
 
       # Mapping of single-letter compact SIP header names to their header classes.

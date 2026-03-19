@@ -310,4 +310,76 @@ describe RSIP::Message do
 
     lambda { Message.parse(msg) }.should_not raise_error
   end
+
+  # ===== RFC 3261 Section 7.3.1: Header Folding =====
+  describe "RFC 3261 s.7.3.1 header folding (line folding)" do
+    it "parses a folded Subject header as a single header with the joined value" do
+      msg = "INVITE sip:user@example.com SIP/2.0\r\n" \
+            "Via: SIP/2.0/UDP 192.168.1.1\r\n" \
+            "Subject: I know you're not busy,\r\n" \
+            "         but can we talk?\r\n" \
+            "\r\n"
+
+      request = Message.parse(msg)
+      subject_headers = request.headers_by_key("subject")
+      subject_headers.should_not be_empty
+      subject_headers.first.value.should == "I know you're not busy, but can we talk?"
+    end
+
+    it "parses a folded Subject header with HTAB continuation" do
+      msg = "INVITE sip:user@example.com SIP/2.0\r\n" \
+            "Via: SIP/2.0/UDP 192.168.1.1\r\n" \
+            "Subject: I know you're not busy,\r\n" \
+            "\tbut can we talk?\r\n" \
+            "\r\n"
+
+      request = Message.parse(msg)
+      subject_headers = request.headers_by_key("subject")
+      subject_headers.should_not be_empty
+      subject_headers.first.value.should == "I know you're not busy, but can we talk?"
+    end
+
+    it "parses a folded Via header to the correct typed class" do
+      msg = "INVITE sip:user@example.com SIP/2.0\r\n" \
+            "Via: SIP/2.0/UDP 192.168.1.1:5060\r\n" \
+            " ;branch=z9hG4bKnashds8\r\n" \
+            "\r\n"
+
+      request = Message.parse(msg)
+      via_headers = request.headers_by_key("via")
+      via_headers.should_not be_empty
+      via_headers.first.value.should include("SIP/2.0/UDP 192.168.1.1:5060")
+      via_headers.first.value.should include("branch=z9hG4bKnashds8")
+    end
+
+    it "does not alter messages that contain no folded headers" do
+      request = Message.parse(INVITE)
+
+      request.should be_an_instance_of SIPRequest
+      request.headers_by_key("via").should_not be_empty
+      request.headers_by_key("to").should_not be_empty
+      request.headers_by_key("from").should_not be_empty
+    end
+
+    it "handles multiple folded headers in the same message" do
+      msg = "INVITE sip:user@example.com SIP/2.0\r\n" \
+            "Via: SIP/2.0/UDP 192.168.1.1\r\n" \
+            "Subject: I know you're not busy,\r\n" \
+            "         but can we talk?\r\n" \
+            "X-Custom: first part,\r\n" \
+            "          second part,\r\n" \
+            "          third part\r\n" \
+            "\r\n"
+
+      request = Message.parse(msg)
+
+      subject_headers = request.headers_by_key("subject")
+      subject_headers.should_not be_empty
+      subject_headers.first.value.should == "I know you're not busy, but can we talk?"
+
+      custom_headers = request.headers_by_key("x-custom")
+      custom_headers.should_not be_empty
+      custom_headers.first.value.should == "first part, second part, third part"
+    end
+  end
 end
