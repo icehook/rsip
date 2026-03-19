@@ -1,5 +1,22 @@
 # Overview
 
+## 0.3.1
+
+### Added
+
+* `RSIP::Auth::DigestChallenge` -- server-side Digest authentication challenge generation and nonce validation per RFC 3261 Section 22.2 / RFC 7616; `generate`, `build_header`, and `valid_nonce?` class methods
+* `RSIP::Auth::DigestResponse` -- client-side Digest authentication credential computation per RFC 3261 Section 22.2 / RFC 7616; `compute` and `build_header` class methods supporting `qop=auth` and no-qop modes
+* `RSIP::Proxy::StatelessForwarder` -- stateless proxy request-forwarding per RFC 3261 Section 16; `forward`, `add_record_route`, `add_path`, and `strip_route` class methods; all operations treat input as immutable and return new objects
+* `RSIP::Proxy::ViaHelper` -- RFC 3261 Section 16 proxy Via header helpers; `add_via`, `remove_top_via`, `validate_top_via`, and `decrement_max_forwards` class methods
+* `RSIP::Transaction::InviteClient` -- RFC 3261 Section 17.1.1 INVITE client transaction state machine; pure FSM returning `Result` structs with `:state` and `:actions` arrays on each transition
+* `RSIP::Transaction::InviteServer` -- RFC 3261 Section 17.2.1 INVITE server transaction state machine; same pure FSM contract as client transactions
+* `RSIP::Transaction::NonInviteClient` -- RFC 3261 Section 17.1.2 non-INVITE client transaction state machine
+* `RSIP::Transaction::NonInviteServer` -- RFC 3261 Section 17.2.2 non-INVITE server transaction state machine
+* `RSIP::Transaction::Layer` -- RFC 3261 Section 17 transaction registry; `create_client`, `create_server`, `match_client`, and `match_server` methods keyed by Via branch and CSeq method
+* `RSIP::Transaction::Timers` -- RFC 3261 Appendix A timer constants (`T1`, `T2`, `T4`, and derived values) in milliseconds; timer instances returned from state-machine transitions for caller-managed scheduling
+* Additional SIP headers added to `RSIP::Message::Header`: `Authentication-Info`, `Error-Info`, `Min-Expires`, `Proxy-Authenticate`, `Proxy-Authorization`, `Proxy-Require`, `Replaces`, `Require`, `Retry-After`, `Server`, `Supported`, `Timestamp`, `Unsupported`, `User-Agent`, `Warning`, `WWW-Authenticate`
+* `RSIP::Message.parse` strict mode now validates `Content-Length` header presence and byte-exact body length match (RFC 3261 Section 18.3)
+
 ## 0.3.0
 
 ### Added

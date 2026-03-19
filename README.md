@@ -4,7 +4,7 @@ A Ruby gem for parsing and building SIP (Session Initiation Protocol) messages, 
 
 RSIP intentionally does not aim for full RFC compliance. It targets common carrier-grade needs: number portability (NPDI/RN), ANI extraction, dial code parsing, and routing-number lookups.
 
-**Version:** 0.3.0 | **Author:** <klarrimore@icehook.com> | **Repo:** [github.com/icehook/rsip](https://github.com/icehook/rsip)
+**Version:** 0.3.1 | **Author:** <klarrimore@icehook.com> | **Repo:** [github.com/icehook/rsip](https://github.com/icehook/rsip)
 
 ---
 
@@ -24,6 +24,9 @@ RSIP intentionally does not aim for full RFC compliance. It targets common carri
 - [Dialog State Machine](#dialog-state-machine)
 - [DNS Resolution](#dns-resolution)
 - [Grammar Validation](#grammar-validation)
+- [Digest Authentication](#digest-authentication)
+- [Proxy Helpers](#proxy-helpers)
+- [Transaction State Machines](#transaction-state-machines)
 - [Development](#development)
 - [Interactive Console](#interactive-console)
 - [Contributing](#contributing)
@@ -400,6 +403,222 @@ rule.match("SIP/2.0")  # => #<MatchData ...>
 ```
 
 All registered rules are available in `RSIP::Grammar::RULES`.
+
+---
+
+## Digest Authentication
+
+`RSIP::Auth::DigestChallenge` generates server-side Digest challenges and validates nonces per RFC 3261 Section 22.2 / RFC 7616. `RSIP::Auth::DigestResponse` computes client-side credentials.
+
+### Generating a Challenge (UAS / Proxy)
+
+```ruby
+# Generate WWW-Authenticate or Proxy-Authenticate header parameters
+params = RSIP::Auth::DigestChallenge.generate(realm: "sip.example.com")
+# => { "realm" => "sip.example.com", "nonce" => "...", "algorithm" => "MD5", "qop" => "auth" }
+
+header_value = RSIP::Auth::DigestChallenge.build_header(params)
+# => 'Digest realm="sip.example.com", nonce="...", algorithm=MD5, qop="auth"'
+
+# Validate that a nonce the UAS issued is still fresh (default: 300 s window)
+RSIP::Auth::DigestChallenge.valid_nonce?(params["nonce"])               # => true
+RSIP::Auth::DigestChallenge.valid_nonce?(params["nonce"], max_age_seconds: 60)
+
+# Generate a stale challenge (nonce expired, credentials otherwise valid)
+stale_params = RSIP::Auth::DigestChallenge.stale_challenge(realm: "sip.example.com")
+```
+
+For `Proxy-Authenticate`, pass `header_name: "Proxy-Authenticate"` to `build_header`.
+
+### Computing a Response (UAC)
+
+```ruby
+challenge = { "realm" => "sip.example.com", "nonce" => "abc123", "qop" => "auth" }
+
+params = RSIP::Auth::DigestResponse.compute(
+  challenge: challenge,
+  username:  "alice",
+  password:  "secret",
+  method:    "REGISTER",
+  uri:       "sip:sip.example.com"
+)
+
+header_value = RSIP::Auth::DigestResponse.build_header(params)
+# => 'Digest username="alice", realm="sip.example.com", nonce="abc123", ...'
+
+# For Proxy-Authorization:
+header_value = RSIP::Auth::DigestResponse.build_header(params, proxy: true)
+```
+
+---
+
+## Proxy Helpers
+
+### RSIP::Proxy::ViaHelper
+
+RFC 3261 Section 16 Via header manipulation. All methods treat input as immutable and return new objects.
+
+```ruby
+# Add a Via header to an outgoing request (RFC 3261 s.16.6 step 8)
+forwarded = RSIP::Proxy::ViaHelper.add_via(
+  request,
+  sent_by:   "proxy.example.com:5060",
+  transport: "UDP"   # default
+)
+
+# Remove the top Via before forwarding a response upstream (RFC 3261 s.16.7 step 4)
+trimmed_response = RSIP::Proxy::ViaHelper.remove_top_via(response)
+
+# Validate the top Via sent-by on an incoming response (RFC 3261 s.16.7 step 3)
+RSIP::Proxy::ViaHelper.validate_top_via(response, "proxy.example.com:5060")
+# => true / raises SIPParserError on mismatch
+
+# Decrement Max-Forwards (RFC 3261 s.16.4) -- raises SIPError if 0 or header absent
+new_value = RSIP::Proxy::ViaHelper.decrement_max_forwards(request)  # => Integer
+```
+
+### RSIP::Proxy::StatelessForwarder
+
+Stateless proxy request-forwarding per RFC 3261 Section 16.4 / 16.6. All operations return new objects; none mutate their input.
+
+```ruby
+# Prepare a request for forwarding: decrements Max-Forwards, adds Via, sets Request-URI
+forwarded = RSIP::Proxy::StatelessForwarder.forward(
+  request,
+  next_hop_uri: "sip:nexthop.example.com",
+  sent_by:      "proxy.example.com:5060",
+  transport:    "UDP"   # default
+)
+
+# Add a Record-Route header so the proxy stays on the signalling path (RFC 3261 s.16.6)
+with_rr = RSIP::Proxy::StatelessForwarder.add_record_route(
+  forwarded,
+  proxy_uri: "sip:proxy.example.com;lr"   # lr parameter required for loose routing
+)
+```
+
+---
+
+## Transaction State Machines
+
+RSIP provides pure RFC 3261 Section 17 transaction state machines. "Pure" means no threads, no I/O, and no timers are fired internally. Every state-transition method returns a `Result` struct carrying the new `:state` and an `:actions` array the caller must execute.
+
+### RSIP::Transaction::Layer
+
+A registry that creates and looks up active transactions by their RFC 3261 transaction ID (Via branch + CSeq method).
+
+```ruby
+layer = RSIP::Transaction::Layer.new
+
+# Create a client transaction for an outgoing request
+txn = layer.create_client(request, transport: :udp)
+
+# Create a server transaction for an incoming request
+txn = layer.create_server(invite_request, transport: :udp)
+
+# Match an incoming response to its client transaction
+txn = layer.match_client(response)   # => InviteClient / NonInviteClient / nil
+
+# Match an incoming request to its server transaction (retransmission detection)
+txn = layer.match_server(request)    # => InviteServer / NonInviteServer / nil
+
+# Remove a terminated transaction
+layer.remove(txn.transaction_id)
+
+layer.active_count    # => Integer
+layer.transaction_ids # => Array of String
+```
+
+### RSIP::Transaction::InviteServer
+
+RFC 3261 Section 17.2.1 INVITE server transaction.
+
+```ruby
+txn = RSIP::Transaction::InviteServer.new(invite_request, transport: :udp)
+
+# Always process construction_result first -- contains the automatic 100 Trying action
+result = txn.construction_result
+result.state    # => :proceeding
+result.actions  # => [{ type: :send_provisional, code: 100 }]
+
+# Ring the caller
+result = txn.send_response(response_180)
+
+# Send a final response
+result = txn.send_response(response_486)
+result.state    # => :completed
+
+# Absorb the ACK
+result = txn.receive_request(ack)
+result.state    # => :confirmed
+
+# Fire Timer I when it expires
+result = txn.timer_fired(:timer_i)
+result.state    # => :terminated
+```
+
+### RSIP::Transaction::InviteClient
+
+RFC 3261 Section 17.1.1 INVITE client transaction.
+
+```ruby
+txn = RSIP::Transaction::InviteClient.new(invite_request, transport: :udp)
+
+# Schedule the timers the machine returns at construction
+txn.initial_timers.each { |t| my_event_loop.schedule(t) }
+
+# Deliver a response
+result = txn.receive_response(response_180)
+
+result = txn.receive_response(response_200)
+result.state    # => :terminated   (2xx bypasses the FSM per RFC 3261 s.17.1.1.2)
+
+# Fire a retransmit or timeout timer
+result = txn.timer_fired(:timer_a)
+```
+
+### RSIP::Transaction::NonInviteServer
+
+RFC 3261 Section 17.2.2 non-INVITE server transaction.
+
+```ruby
+txn = RSIP::Transaction::NonInviteServer.new(request, transport: :udp)
+
+result = txn.send_response(response_200)
+result.state    # => :completed
+
+result = txn.timer_fired(:timer_j)
+result.state    # => :terminated
+```
+
+### RSIP::Transaction::NonInviteClient
+
+RFC 3261 Section 17.1.2 non-INVITE client transaction.
+
+```ruby
+txn = RSIP::Transaction::NonInviteClient.new(request, transport: :udp)
+
+txn.initial_timers.each { |t| my_event_loop.schedule(t) }
+
+result = txn.receive_response(response_200)
+result.state    # => :completed
+
+result = txn.timer_fired(:timer_k)
+result.state    # => :terminated
+```
+
+### Timer Constants
+
+All RFC 3261 Appendix A timer values (in milliseconds) are available as constants:
+
+```ruby
+RSIP::Transaction::Timers::T1        # => 500   ms  (RTT estimate)
+RSIP::Transaction::Timers::T2        # => 4000  ms  (max retransmit interval)
+RSIP::Transaction::Timers::T4        # => 5000  ms  (max message lifetime)
+RSIP::Transaction::Timers::TIMER_B   # => 32000 ms  (INVITE client timeout)
+RSIP::Transaction::Timers::TIMER_F   # => 32000 ms  (non-INVITE client timeout)
+RSIP::Transaction::Timers::TIMER_H   # => 32000 ms  (wait for ACK)
+```
 
 ---
 
