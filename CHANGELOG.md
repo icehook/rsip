@@ -1,5 +1,23 @@
 # Overview
 
+## 0.4.0
+
+### Added
+
+* `RSIP::Message::Header` typed header coverage for additional RFC 3261 Section 20 fields: `Authentication-Info`, `Content-Disposition`, and `Content-Language`
+* `RSIP::Message::SIPURI#==` and `RSIP::Message::SIPURI.equivalent?` -- RFC 3261 Section 19.1.4 URI comparison helpers covering scheme/host normalization, default port handling, and equality-sensitive URI parameters
+* `RSIP::Message::CancelHelper` -- RFC 3261 Section 9 CANCEL request construction and matching helpers: `build_cancel` and `matches_invite?`
+* `RSIP::Message::ByeHelper` -- RFC 3261 Section 15 BYE request construction from dialog state via `build_bye`
+* `RSIP::Message::OptionsHandler` -- RFC 3261 Section 11 OPTIONS 200 OK capability response builder with `Allow`, `Accept`, `Accept-Encoding`, `Accept-Language`, `Supported`, and optional `Contact` support
+* `RSIP::Registrar` -- in-memory RFC 3261 Section 10 registrar with REGISTER processing, wildcard contact removal, `Min-Expires` enforcement, and binding lookup
+* `RSIP::Proxy::ResponseContext` -- RFC 3261 Section 16.7 stateful proxy response aggregation and best-final-response selection
+* `RSIP::Proxy::TargetResolver` -- RFC 3261 Section 16.5 target-set resolution with `maddr` handling and injected location-service lookup
+* `RSIP::Proxy::CancelGenerator` -- RFC 3261 Section 16.10 helper for generating branch-specific proxy CANCEL requests from forwarded requests still pending a final response
+
+### Changed
+
+* `RSIP::Dialog` now exposes `local_uri` and `remote_uri` alongside existing dialog state, making it easier to construct in-dialog requests such as BYE from established dialog context
+
 ## 0.3.1
 
 ### Added

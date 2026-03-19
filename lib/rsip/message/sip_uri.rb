@@ -12,6 +12,9 @@ module RSIP
     #   uri.host        # => "example.com"
     #   uri.rn          # => "15555550000"
     class SIPURI
+      # URI parameters that affect equality comparison per RFC 3261 Section 19.1.4.
+      COMPARISON_URI_PARAMS = %w[transport user ttl method maddr].freeze
+
       # @return [HashWithIndifferentAccess] all URI attribute values
       attr_accessor :attributes
 
@@ -214,6 +217,69 @@ module RSIP
         else
           false
         end
+      end
+
+      # Compares two SIP URIs for equality per RFC 3261 Section 19.1.4.
+      # Scheme and host are compared case-insensitively; userinfo is compared
+      # case-sensitively for SIP URIs. URI parameters "transport", "user",
+      # "ttl", "method", and "maddr" must match (case-insensitive) if present
+      # in both URIs; their one-sided presence makes URIs unequal. All other
+      # URI parameters are ignored in the comparison. All URI headers must match.
+      #
+      # @param other [SIPURI] the URI to compare against
+      # @return [Boolean]
+      def ==(other)
+        return false unless other.is_a?(SIPURI)
+        self.class.equivalent?(self, other)
+      end
+
+      # Class-level URI comparison per RFC 3261 Section 19.1.4.
+      # @param a [SIPURI] first URI
+      # @param b [SIPURI] second URI
+      # @return [Boolean]
+      def self.equivalent?(a, b)
+        return false unless a.is_a?(SIPURI) && b.is_a?(SIPURI)
+
+        # 1. Scheme comparison (case-insensitive)
+        return false unless a.schema.downcase == b.schema.downcase
+
+        # 2. User part (case-sensitive for sip:, case-insensitive for tel:)
+        a_user = a.user ? a.user.user.to_s : ""
+        b_user = b.user ? b.user.user.to_s : ""
+        if a.schema.downcase == "tel"
+          return false unless a_user.downcase == b_user.downcase
+        else
+          return false unless a_user == b_user
+        end
+
+        # 3. Host (case-insensitive)
+        return false unless a.host.downcase == b.host.downcase
+
+        # 4. Port with SIP default application (sip: => 5060, sips: => 5061)
+        default_port = case a.schema.downcase
+                       when "sips" then 5061
+                       else 5060
+                       end
+        a_port = a.port || default_port
+        b_port = b.port || default_port
+        return false unless a_port == b_port
+
+        # 5. URI parameters: transport, user, ttl, method, maddr must match if both
+        #    present; one-sided presence makes URIs unequal (RFC 3261 s.19.1.4)
+        COMPARISON_URI_PARAMS.each do |param|
+          a_has = a.params.has_key?(param)
+          b_has = b.params.has_key?(param)
+          if a_has != b_has
+            return false
+          elsif a_has
+            return false unless a.params[param].to_s.downcase == b.params[param].to_s.downcase
+          end
+        end
+
+        # 6. URI headers: all must match exactly
+        return false unless (a.headers || {}) == (b.headers || {})
+
+        true
       end
 
       # Represents the user part of a SIP URI, including optional parameters.

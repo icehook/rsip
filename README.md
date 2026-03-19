@@ -4,7 +4,7 @@ A Ruby gem for parsing and building SIP (Session Initiation Protocol) messages, 
 
 RSIP intentionally does not aim for full RFC compliance. It targets common carrier-grade needs: number portability (NPDI/RN), ANI extraction, dial code parsing, and routing-number lookups.
 
-**Version:** 0.3.1 | **Author:** <klarrimore@icehook.com> | **Repo:** [github.com/icehook/rsip](https://github.com/icehook/rsip)
+**Version:** 0.4.0 | **Author:** <klarrimore@icehook.com> | **Repo:** [github.com/icehook/rsip](https://github.com/icehook/rsip)
 
 ---
 
@@ -19,12 +19,15 @@ RSIP intentionally does not aim for full RFC compliance. It targets common carri
 - [Telecom Helpers](#telecom-helpers)
 - [Header Access](#header-access)
 - [URI Handling](#uri-handling)
+- [Request Helpers](#request-helpers)
 - [Building Responses](#building-responses)
 - [Response Codes](#response-codes)
 - [Dialog State Machine](#dialog-state-machine)
 - [DNS Resolution](#dns-resolution)
 - [Grammar Validation](#grammar-validation)
 - [Digest Authentication](#digest-authentication)
+- [OPTIONS Handling](#options-handling)
+- [Registrar](#registrar)
 - [Proxy Helpers](#proxy-helpers)
 - [Transaction State Machines](#transaction-state-machines)
 - [Development](#development)
@@ -232,6 +235,49 @@ new_uri = uri.regenerate(
 )
 ```
 
+`SIPURI` also supports RFC 3261 Section 19.1.4 equality comparison.
+
+```ruby
+uri_a = RSIP::Message::Parser.parse_uri("sip:alice@example.com")
+uri_b = RSIP::Message::Parser.parse_uri("SIP:alice@EXAMPLE.com:5060")
+
+uri_a == uri_b                               # => true
+RSIP::Message::SIPURI.equivalent?(uri_a, uri_b)  # => true
+```
+
+Parameters such as `transport`, `user`, `ttl`, `method`, and `maddr` affect equality when present; unrelated parameters such as `lr` do not.
+
+---
+
+## Request Helpers
+
+RSIP includes helper modules for generating secondary SIP requests from existing request or dialog state.
+
+### RSIP::Message::CancelHelper
+
+`CancelHelper` builds a CANCEL from an original INVITE and can verify that a CANCEL matches the INVITE it is intended to cancel.
+
+```ruby
+invite = RSIP::Message.parse(raw_invite_string)
+
+cancel = RSIP::Message::CancelHelper.build_cancel(invite)
+cancel.method  # => "CANCEL"
+
+RSIP::Message::CancelHelper.matches_invite?(cancel, invite)
+# => true
+```
+
+### RSIP::Message::ByeHelper
+
+`ByeHelper` builds an in-dialog BYE from `RSIP::Dialog` state.
+
+```ruby
+dialog = RSIP::Dialog.from_uac(invite, ok_response)
+bye = RSIP::Message::ByeHelper.build_bye(dialog)
+
+bye.method  # => "BYE"
+```
+
 ---
 
 ## Building Responses
@@ -320,6 +366,8 @@ Attributes available on a dialog:
 | `remote_cseq` | Last CSeq sequence number received from the remote UA |
 | `route_set` | Ordered Array of SIPURI objects from Record-Route |
 | `remote_target` | Contact SIPURI of the remote UA |
+| `local_uri` | AOR SIPURI of the local UA (without tag) |
+| `remote_uri` | AOR SIPURI of the remote UA (without tag) |
 
 ---
 
@@ -452,6 +500,50 @@ header_value = RSIP::Auth::DigestResponse.build_header(params, proxy: true)
 
 ---
 
+## OPTIONS Handling
+
+`RSIP::Message::OptionsHandler` builds RFC 3261 Section 11 capability responses for OPTIONS requests.
+
+```ruby
+options_request = RSIP::Message.parse(raw_options_string)
+
+response = RSIP::Message::OptionsHandler.build_response(
+  options_request,
+  capabilities: {
+    :allow => %w[INVITE ACK BYE CANCEL OPTIONS REGISTER],
+    :supported => %w[timer path],
+    :contact => "<sip:proxy.example.com>"
+  }
+)
+
+response.status_code  # => 200
+```
+
+---
+
+## Registrar
+
+`RSIP::Registrar` provides an in-memory RFC 3261 Section 10 registrar suitable for tests, prototypes, and pure-logic call flows.
+
+```ruby
+registrar = RSIP::Registrar.new
+
+response = registrar.process_register(register_request)
+response.status_code  # => 200
+
+registrar.lookup("sip:alice@atlanta.com")
+# => [{ :contact => "sip:alice@pc33.atlanta.com", ... }]
+```
+
+It supports:
+
+- normal contact registration with `Expires` handling
+- wildcard `Contact: *` removal with `Expires: 0`
+- current binding lookup via `lookup`
+- `423 Interval Too Brief` responses with `Min-Expires`
+
+---
+
 ## Proxy Helpers
 
 ### RSIP::Proxy::ViaHelper
@@ -494,6 +586,34 @@ forwarded = RSIP::Proxy::StatelessForwarder.forward(
 with_rr = RSIP::Proxy::StatelessForwarder.add_record_route(
   forwarded,
   proxy_uri: "sip:proxy.example.com;lr"   # lr parameter required for loose routing
+)
+```
+
+### Stateful Proxy Helpers
+
+RSIP also includes pure helpers for stateful proxy flows.
+
+```ruby
+context = RSIP::Proxy::ResponseContext.new(invite_request, target_count: 2)
+
+context.add_response(trying_response, branch: "z9hG4bK-a")
+context.add_response(busy_response, branch: "z9hG4bK-a")
+context.add_response(timeout_response, branch: "z9hG4bK-b")
+
+context.best_final  # => best final response to forward upstream
+```
+
+```ruby
+targets = RSIP::Proxy::TargetResolver.determine_targets(
+  invite_request,
+  location_service: ->(uri) { registrar.lookup(uri).map { |binding| binding[:contact] } }
+)
+```
+
+```ruby
+cancels = RSIP::Proxy::CancelGenerator.generate_cancels(
+  context,
+  forwarded_requests: forwarded_requests
 )
 ```
 

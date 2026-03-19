@@ -31,8 +31,11 @@ module RSIP
     # @return [Integer, nil] last remote CSeq sequence number
     # @return [Array<SIPURI>] route set (frozen)
     # @return [SIPURI, nil] remote target URI (from Contact header)
+    # @return [SIPURI, nil] local party URI (AOR without tag)
+    # @return [SIPURI, nil] remote party URI (AOR without tag)
     attr_reader :call_id, :local_tag, :remote_tag, :state,
-                :local_cseq, :remote_cseq, :route_set, :remote_target
+                :local_cseq, :remote_cseq, :route_set, :remote_target,
+                :local_uri, :remote_uri
 
     # RFC 3261 Section 12.1.2 - Construct a dialog from the UAC perspective.
     #
@@ -59,6 +62,10 @@ module RSIP
       route_set     = _extract_record_routes(response).reverse
       remote_target = _extract_contact_uri(response)
 
+      # RFC 3261 Section 12.1.2: local URI is the From URI; remote URI is the To URI
+      local_uri  = _extract_aor_uri(request, "from")
+      remote_uri = _extract_aor_uri(response, "to")
+
       new(
         :call_id       => call_id,
         :local_tag     => local_tag,
@@ -67,7 +74,9 @@ module RSIP
         :local_cseq    => local_cseq,
         :remote_cseq   => remote_cseq,
         :route_set     => route_set,
-        :remote_target => remote_target
+        :remote_target => remote_target,
+        :local_uri     => local_uri,
+        :remote_uri    => remote_uri
       )
     end
 
@@ -94,6 +103,10 @@ module RSIP
       route_set     = _extract_record_routes(request)
       remote_target = _extract_contact_uri(request)
 
+      # RFC 3261 Section 12.1.1: local URI is the To URI (UAS side); remote URI is the From URI
+      local_uri  = _extract_aor_uri(request, "to")
+      remote_uri = _extract_aor_uri(request, "from")
+
       new(
         :call_id       => call_id,
         :local_tag     => local_tag,
@@ -102,7 +115,9 @@ module RSIP
         :local_cseq    => local_cseq,
         :remote_cseq   => remote_cseq,
         :route_set     => route_set,
-        :remote_target => remote_target
+        :remote_target => remote_target,
+        :local_uri     => local_uri,
+        :remote_uri    => remote_uri
       )
     end
 
@@ -114,9 +129,12 @@ module RSIP
     # @param remote_cseq [Integer, nil] initial remote CSeq sequence number
     # @param route_set [Array<SIPURI>] initial route set
     # @param remote_target [SIPURI, nil] remote target URI from Contact header
+    # @param local_uri [SIPURI, nil] local party AOR URI (without tag)
+    # @param remote_uri [SIPURI, nil] remote party AOR URI (without tag)
     # @raise [SIPError] if +state+ is not one of {STATES}
     def initialize(call_id:, local_tag:, remote_tag:, state:,
-                   local_cseq:, remote_cseq:, route_set:, remote_target:)
+                   local_cseq:, remote_cseq:, route_set:, remote_target:,
+                   local_uri: nil, remote_uri: nil)
       @call_id       = call_id
       @local_tag     = local_tag
       @remote_tag    = remote_tag
@@ -125,6 +143,8 @@ module RSIP
       @remote_cseq   = remote_cseq
       @route_set     = Array(route_set).freeze
       @remote_target = remote_target
+      @local_uri     = local_uri
+      @remote_uri    = remote_uri
 
       unless STATES.include?(@state)
         raise SIPError, "Invalid dialog state: #{state}"
@@ -326,6 +346,16 @@ module RSIP
     # @return [SIPURI, nil]
     def self._extract_contact_uri(message)
       message.sip_uris_by_key("contact").first
+    end
+
+    # Return the AOR URI (without tag) from a To or From header in a message.
+    # RFC 3261 Section 12.1: dialog stores local and remote URIs for use in subsequent requests.
+    #
+    # @param message [SIPRequest, SIPResponse]
+    # @param header_key [String] "to" or "from"
+    # @return [SIPURI, nil]
+    def self._extract_aor_uri(message, header_key)
+      message.sip_uris_by_key(header_key).first
     end
 
     private

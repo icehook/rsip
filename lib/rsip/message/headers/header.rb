@@ -841,6 +841,55 @@ module RSIP
         end
       end
 
+      # Header for the Authentication-Info field.
+      # RFC 3261 Section 20.6: used by the server to communicate information in the authentication scheme.
+      # Value is stored as-is (not parsed further).
+      class AuthenticationInfoHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping the raw value string, or nil
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(v) if v
+        end
+
+        # @return [String] "Authentication-Info"
+        def default_name
+          "Authentication-Info"
+        end
+      end
+
+      # Header for the Content-Disposition field.
+      # RFC 3261 Section 20.11: describes how the message body or, for multipart messages, a message body part is to be interpreted by the UAC or UAS.
+      # Value is stored as-is (not parsed further).
+      class ContentDispositionHeader < GenericHeader
+        # @param v [String, nil] raw header value (e.g., "session", "render")
+        # @return [ParsedValue] wrapping the raw value string, or nil
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(v) if v
+        end
+
+        # @return [String] "Content-Disposition"
+        def default_name
+          "Content-Disposition"
+        end
+      end
+
+      # Header for the Content-Language field.
+      # RFC 3261 Section 20.13: used to indicate the language of the message body.
+      # Value is a comma-separated list of language tags (RFC 3066).
+      # Value is stored as-is (not parsed further).
+      class ContentLanguageHeader < GenericHeader
+        # @param v [String, nil] raw header value (e.g., "en", "fr-CA")
+        # @return [ParsedValue] wrapping the raw value string, or nil
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(v) if v
+        end
+
+        # @return [String] "Content-Language"
+        def default_name
+          "Content-Language"
+        end
+      end
+
       # Mapping of lowercase standard SIP header names to their header classes.
       # Used by {.parse_line} to select the appropriate class for each header.
       # @return [HashWithIndifferentAccess{String => Class}]
@@ -889,7 +938,10 @@ module RSIP
         'mime-version' => MIMEVersionHeader,
         'organization' => OrganizationHeader,
         'priority' => PriorityHeader,
-        'timestamp' => TimestampHeader
+        'timestamp' => TimestampHeader,
+        'authentication-info' => AuthenticationInfoHeader,
+        'content-disposition' => ContentDispositionHeader,
+        'content-language' => ContentLanguageHeader
       }.with_indifferent_access
 
       # Mapping of single-letter compact SIP header names to their header classes.

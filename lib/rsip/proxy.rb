@@ -12,3 +12,6 @@ end
 
 require_relative "proxy/via_helper"
 require_relative "proxy/stateless_forwarder"
+require_relative "proxy/response_context"
+require_relative "proxy/target_resolver"
+require_relative "proxy/cancel_generator"

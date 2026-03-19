@@ -26,12 +26,16 @@ require 'rsip/message/framing'
 require 'rsip/message/body'
 require 'rsip/message/sip_request'
 require 'rsip/message/sip_response'
+require 'rsip/message/cancel_helper'
+require 'rsip/message/bye_helper'
+require 'rsip/message/options_handler'
 require 'rsip/dialog'
 require 'rsip/sdp'
 require 'rsip/response_code'
 require 'rsip/transaction'
 require 'rsip/auth'
 require 'rsip/proxy'
+require 'rsip/registrar'
 
 # Top-level namespace for the RSIP SIP parsing and building library.
 #
