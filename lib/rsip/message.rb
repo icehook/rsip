@@ -43,6 +43,9 @@ module RSIP
       options = (options || {}).with_indifferent_access
       raise SIPError.new('Bad Message Type') if data.nil? || data.empty?
 
+      # RFC 3261 s.7.1 requires CRLF; we accept bare LF for real-world compatibility.
+      data = _normalize_line_endings(data)
+
       _ = {}.with_indifferent_access
       _ = []
       i = 0
@@ -119,6 +122,19 @@ module RSIP
     end
 
     private
+
+    # Normalizes bare LF line endings to CRLF for real-world compatibility.
+    # RFC 3261 s.7.1 requires CRLF, but many devices, log pipelines, and
+    # copy-paste workflows strip the CR. This converts bare LF to CRLF
+    # without doubling existing CRLF sequences.
+    #
+    # @param data [String] raw SIP message string
+    # @return [String] data with all line endings normalized to CRLF
+    def _normalize_line_endings(data)
+      return data if data.include?("\r\n")
+
+      data.gsub("\n", "\r\n")
+    end
 
     # Extracts heading (request or response) from first line.
     # Preserves: I2 (Request vs Response Detection), I6 (Indifferent Access)
