@@ -890,6 +890,66 @@ module RSIP
         end
       end
 
+      # Header for the Allow-Events field.
+      # RFC 3265 Section 7.2.2: lists the SIP event packages the UA supports.
+      # Value is a comma-separated list of event package names (e.g., "refer,hold,talk").
+      class AllowEventsHeader < GenericHeader
+        # @param v [String, nil] raw header value (comma-separated event package names)
+        # @return [ParsedValue] wrapping an Array of event name strings, or nil
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(Header.tokenize_comma_separated(v)) if v
+        end
+
+        # @return [String] "Allow-Events"
+        def default_name
+          "Allow-Events"
+        end
+
+        # @return [String] "u" (RFC 3265 Section 7.2.2, compact form)
+        def compact_name
+          "u"
+        end
+      end
+
+      # Header for the Session-Expires field.
+      # RFC 4028 Section 4: specifies the session interval for the session timer
+      # extension. The value is a delta-time in seconds with an optional
+      # ;refresher parameter indicating which party should send the re-INVITE.
+      #
+      # @example
+      #   Header.parse_line("Session-Expires: 1800;refresher=uac").parsed_value.object
+      #   # => { "expires" => 1800, "params" => { "refresher" => "uac" } }
+      class SessionExpiresHeader < GenericHeader
+        # Matches the numeric delta-time at the start of the value.
+        # RFC 4028 Section 4: Session-Expires = delta-seconds *(SEMI se-params)
+        SESSION_EXPIRES_REGEXP = /\A(\d+)/
+
+        # @param v [String, nil] raw header value (e.g., "1800;refresher=uac")
+        # @return [ParsedValue] wrapping a Hash with "expires" (Integer) and "params" (Hash),
+        #   or wrapping the raw string when the format is not recognized
+        def self.parse_value(v, _options = {})
+          return unless v
+
+          m = v.to_s.strip.match(SESSION_EXPIRES_REGEXP)
+          return ParsedValue.new(v) unless m
+
+          params = {}
+          v.to_s.scan(/;\s*([^=;\s]+)(?:\s*=\s*([^;\s]*))?/) { |k, val| params[k] = val }
+
+          ParsedValue.new({ "expires" => m[1].to_i, "params" => params })
+        end
+
+        # @return [String] "Session-Expires"
+        def default_name
+          "Session-Expires"
+        end
+
+        # @return [String] "x" (RFC 4028 Section 4, compact form)
+        def compact_name
+          "x"
+        end
+      end
+
       # Mapping of lowercase standard SIP header names to their header classes.
       # Used by {.parse_line} to select the appropriate class for each header.
       # @return [HashWithIndifferentAccess{String => Class}]
@@ -941,7 +1001,9 @@ module RSIP
         'timestamp' => TimestampHeader,
         'authentication-info' => AuthenticationInfoHeader,
         'content-disposition' => ContentDispositionHeader,
-        'content-language' => ContentLanguageHeader
+        'content-language' => ContentLanguageHeader,
+        'allow-events' => AllowEventsHeader,
+        'session-expires' => SessionExpiresHeader
       }.with_indifferent_access
 
       # Mapping of single-letter compact SIP header names to their header classes.
@@ -957,7 +1019,9 @@ module RSIP
         's' => SubjectHeader,
         'k' => SupportedHeader,
         't' => ToHeader,
-        'v' => ViaHeader
+        'u' => AllowEventsHeader,
+        'v' => ViaHeader,
+        'x' => SessionExpiresHeader
       }.with_indifferent_access
 
       # Parses a single raw header line into the appropriate header object.

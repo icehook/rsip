@@ -4,7 +4,7 @@ A Ruby gem for parsing and building SIP (Session Initiation Protocol) messages, 
 
 RSIP intentionally does not aim for full RFC compliance. It targets common carrier-grade needs: number portability (NPDI/RN), ANI extraction, dial code parsing, and routing-number lookups.
 
-**Version:** 0.4.0 | **Author:** <klarrimore@icehook.com> | **Repo:** [github.com/icehook/rsip](https://github.com/icehook/rsip)
+**Version:** 0.5.0 | **Author:** <klarrimore@icehook.com> | **Repo:** [github.com/icehook/rsip](https://github.com/icehook/rsip)
 
 ---
 
@@ -14,6 +14,7 @@ RSIP intentionally does not aim for full RFC compliance. It targets common carri
 - [Quick Start](#quick-start)
 - [Parsing SIP Requests](#parsing-sip-requests)
 - [Parsing SIP Responses](#parsing-sip-responses)
+- [Parsing Modes](#parsing-modes)
 - [Body Parsing](#body-parsing)
 - [SDP Parsing](#sdp-parsing)
 - [Telecom Helpers](#telecom-helpers)
@@ -129,6 +130,98 @@ response.reason       # => "Redirect"
 
 ---
 
+## Parsing Modes
+
+RSIP offers three entry points that differ in how eagerly header values are computed.
+
+### `RSIP::Message.parse` (lazy -- default)
+
+Header values are stored as raw strings and only parsed into structured objects the first time `parsed_value` is called on a header. This is the default and is the right choice for most use cases.
+
+```ruby
+msg = RSIP::Message.parse(raw)
+msg.method   # => "INVITE"  (first-line fields always available immediately)
+
+# Header values are computed on first access
+via = msg.headers_by_key("via").first
+via.parsed?        # => false   (not yet parsed)
+via.parsed_value   # triggers parse -- returns ParsedValue
+via.parsed?        # => true
+```
+
+### `RSIP::Message.lazy_parse` (explicit lazy)
+
+Identical to `parse`. Use this name to signal to readers that the caller intentionally avoids header value access -- e.g. when inspecting only the method or raw header strings.
+
+```ruby
+msg = RSIP::Message.lazy_parse(raw)
+msg.method   # => "INVITE"
+```
+
+### `RSIP::Message.deep_parse` (eager)
+
+Parses the message and immediately forces every header value to be computed. All `parsed_value` results and the request URI are materialized before the method returns. Use this when you will access most or all headers, or when you need a full hash snapshot via `to_h`.
+
+```ruby
+msg = RSIP::Message.deep_parse(raw)
+msg.fully_parsed?  # => true  (all headers pre-parsed)
+```
+
+### `#force_parse!`
+
+Force-parse all headers on any existing message object. Returns `self`, so it can be chained. Calling it more than once is safe.
+
+```ruby
+msg = RSIP::Message.parse(raw)
+msg.force_parse!         # => msg (returns self)
+msg.fully_parsed?        # => true
+```
+
+### `#fully_parsed?`
+
+Returns `true` when every header in the message has had its `parsed_value` computed (either manually or via `force_parse!`).
+
+### `#to_h`
+
+Returns a deep plain-Ruby hash of the entire message. All SIP URI objects are converted to hashes, params stay as hashes, and integers stay as integers. Safe for JSON serialization or structured logging. Calls `force_parse!` internally.
+
+```ruby
+h = RSIP::Message.parse(raw).to_h
+
+h["type"]                          # => "request"
+h["method"]                        # => "INVITE"
+h["version"]                       # => "2.0"
+h["request_uri"]["schema"]         # => "sip"
+h["request_uri"]["host"]           # => "carrier.example.com"
+h["request_uri"]["user"]["user"]   # => "18005551234"
+h["headers"]["via"]["host"]        # => "proxy.example.com"
+h["headers"]["via"]["params"]["branch"]  # => "z9hG4bKabc"
+h["headers"]["cseq"]["seq"]        # => 1
+h["headers"]["cseq"]["method"]     # => "INVITE"
+h["headers"]["content-type"]["type"]    # => "application"
+h["headers"]["content-type"]["subtype"] # => "sdp"
+h["headers"]["max-forwards"]       # => 70
+h["body"]                          # => raw body string or empty string
+```
+
+Headers that appear multiple times (Via in a multi-hop message, Contact, etc.) are represented as an Array under their canonical lowercase key:
+
+```ruby
+h["headers"]["via"].length         # => 2 for a two-hop message
+h["headers"]["via"].first["host"]  # => first hop host
+```
+
+For `SIPResponse`, the hash includes `"status_code"` and `"reason"` instead of `"method"` and `"request_uri"`:
+
+```ruby
+h = RSIP::Message.parse(raw_response).to_h
+h["type"]         # => "response"
+h["status_code"]  # => 200
+h["reason"]       # => "OK"
+```
+
+---
+
 ## Body Parsing
 
 Both `SIPRequest` and `SIPResponse` expose a `parsed_body` method that returns an `RSIP::Message::Body` object (or `nil` when the message has no body).
@@ -214,6 +307,32 @@ invite.headers_by_key("v")         # compact form -- same result
 invite.sip_uris_by_key("contact")  # => [#<RSIP::Message::SIPURI ...>]
 ```
 
+**Via multi-hop expansion** -- when a single `Via:` line contains multiple comma-separated hops (RFC 3261 Section 7.3.1), each hop is expanded into its own `ViaHeader` object:
+
+```ruby
+# "Via: SIP/2.0/UDP proxy1.example.com;branch=X,SIP/2.0/UDP proxy2.example.com;branch=Y"
+# is expanded to two separate ViaHeader objects
+vias = invite.headers_by_key("via")   # => [via1, via2]
+vias.first.parsed_value.object["host"]   # => "proxy1.example.com"
+vias.last.parsed_value.object["host"]    # => "proxy2.example.com"
+```
+
+**Supported header classes** -- in addition to the RFC 3261 Section 20 headers, RSIP provides typed classes for:
+
+| Header | Class | Compact | Parsed value |
+|---|---|---|---|
+| `Allow-Events` | `AllowEventsHeader` | `u` | Array of event name strings (RFC 3265 Section 7.2.2) |
+| `Session-Expires` | `SessionExpiresHeader` | `x` | Hash with `"expires"` (Integer) and `"params"` (RFC 4028 Section 4) |
+
+```ruby
+se = invite.headers_by_key("session-expires").first
+se.parsed_value.object["expires"]            # => 1800
+se.parsed_value.object["params"]["refresher"] # => "uac"
+
+ae = invite.headers_by_key("allow-events").first
+ae.parsed_value.object  # => ["refer", "hold", "talk"]
+```
+
 ---
 
 ## URI Handling
@@ -246,6 +365,20 @@ RSIP::Message::SIPURI.equivalent?(uri_a, uri_b)  # => true
 ```
 
 Parameters such as `transport`, `user`, `ttl`, `method`, and `maddr` affect equality when present; unrelated parameters such as `lr` do not.
+
+`SIPURI#to_h` and `SIPURI::SIPUser#to_h` return plain-Ruby hashes of all components, which is useful for serialization or building `to_h` snapshots:
+
+```ruby
+uri.to_h
+# => {
+#   "schema"   => "sip",
+#   "user"     => { "user" => "alice", "params" => {}, "full" => "alice" },
+#   "host"     => "atlanta.com",
+#   "port"     => 5060,
+#   "params"   => { "transport" => "udp" },
+#   "headers"  => {},
+#   "full"     => "sip:alice@atlanta.com:5060;transport=udp"
+# }
 
 ---
 

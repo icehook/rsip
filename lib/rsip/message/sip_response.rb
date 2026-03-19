@@ -106,6 +106,61 @@ module RSIP
         @data.to_s.split("\r\n\r\n", 2)[1]
       end
 
+      # Forces eager parsing of all header values in this response.
+      #
+      # After this call every header's {GenericHeader#parsed_value} has been
+      # computed. Calling this method more than once is safe -- it is idempotent.
+      #
+      # @return [self]
+      def force_parse!
+        @headers.each { |h| h.parsed_value }
+        self
+      end
+
+      # Returns true when every header in this message has been parsed.
+      #
+      # A header is considered parsed once its {GenericHeader#parsed_value} has
+      # been accessed (either manually or via {#force_parse!}). An empty headers
+      # array returns true (nothing left to parse).
+      #
+      # @return [Boolean]
+      def fully_parsed?
+        @headers.all?(&:parsed?)
+      end
+
+      # Returns a deep plain-Ruby Hash representation of the entire response.
+      #
+      # Calls {#force_parse!} first so every header value is available.
+      # All SIP URI objects are converted to plain hashes via {SIPURI#to_h}.
+      # Headers that appear multiple times are represented as Arrays under
+      # their canonical lowercase key.
+      #
+      # @example
+      #   h = RSIP::Message.deep_parse(raw).to_h
+      #   h['type']          # => "response"
+      #   h['status_code']   # => 200
+      #   h['reason']        # => "OK"
+      #   h['headers']['via'].first['host']  # => "proxy.example.com"
+      #
+      # @return [Hash] plain hash with String keys:
+      #   "type", "version", "status_code", "reason", "headers", "body"
+      def to_h
+        force_parse!
+        headers_h = {}
+        @headers_map.each do |key, hdrs|
+          values = hdrs.map { |h| h.parsed_value&.to_plain }
+          headers_h[key.to_s] = values.length == 1 ? values.first : values
+        end
+        {
+          "type"        => "response",
+          "version"     => version,
+          "status_code" => status_code,
+          "reason"      => reason,
+          "headers"     => headers_h,
+          "body"        => body
+        }
+      end
+
       # Returns a {Body} object wrapping the raw body with MIME type interpretation.
       # Defaults to application/sdp for 200 OK when no Content-Type header is present.
       # RFC 3261 Section 7.4.1

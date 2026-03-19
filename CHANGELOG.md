@@ -1,5 +1,24 @@
 # Overview
 
+## 0.5.0
+
+### Added
+
+* `RSIP::Message.lazy_parse` -- explicit lazy-parse alias for `RSIP::Message.parse`; signals to callers that header values will rarely or never be accessed
+* `RSIP::Message.deep_parse` -- eager-parse entry point; parses the message and immediately materializes all header values via `force_parse!`
+* `SIPRequest#force_parse!` and `SIPResponse#force_parse!` -- force all header `parsed_value` results to be computed eagerly; idempotent; returns `self`
+* `SIPRequest#fully_parsed?` and `SIPResponse#fully_parsed?` -- returns `true` when every header has been parsed (manually or via `force_parse!`)
+* `SIPRequest#to_h` and `SIPResponse#to_h` -- deep plain-Ruby hash of the entire message; all SIP URI objects converted via `SIPURI#to_h`; multi-occurrence headers represented as Arrays; safe for JSON serialization
+* `SIPURI#to_h` -- plain hash with String keys: `"schema"`, `"user"`, `"password"`, `"host"`, `"port"`, `"params"`, `"headers"`, `"full"`
+* `SIPURI::SIPUser#to_h` -- plain hash with String keys: `"user"`, `"params"`, `"full"`
+* `ParsedValue#to_plain` -- recursively converts a wrapped parsed value to plain Ruby; `SIPURI` and `SIPUser` objects are converted via their `to_h` methods; Arrays and Hash values are recursively processed
+* `Header::AllowEventsHeader` -- typed header class for `Allow-Events` (RFC 3265 Section 7.2.2); parses comma-separated event package names into an Array of strings; compact form `u`
+* `Header::SessionExpiresHeader` -- typed header class for `Session-Expires` (RFC 4028 Section 4); parses delta-time as Integer plus optional `;refresher` and other params into `{ "expires" => Integer, "params" => Hash }`; compact form `x`
+
+### Fixed
+
+* Via headers with multiple comma-separated hops on a single line (RFC 3261 Section 7.3.1) are now correctly expanded into individual `ViaHeader` objects. Previously the second and subsequent hops were absorbed into the `branch` parameter value of the first hop, breaking `transaction_id`, `remove_top_via`, and `validate_top_via` for multi-hop messages.
+
 ## 0.4.0
 
 ### Added

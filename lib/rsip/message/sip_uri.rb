@@ -219,6 +219,31 @@ module RSIP
         end
       end
 
+      # Returns a plain Ruby Hash representation of this URI.
+      # All nested objects (user, params, headers) are converted to plain
+      # Ruby types. Keys with empty or nil values are included as nil so the
+      # shape is always consistent.
+      #
+      # @example
+      #   uri = RSIP::Message::Parser.parse_uri("sip:alice@atlanta.com:5060;transport=udp")
+      #   uri.to_h
+      #   # => { "schema" => "sip", "user" => {"user"=>"alice",...}, "host" => "atlanta.com", ... }
+      #
+      # @return [Hash] plain hash with String keys:
+      #   "schema", "user", "password", "host", "port", "params", "headers", "full"
+      def to_h
+        {
+          "schema"   => schema.empty? ? nil : schema,
+          "user"     => user ? user.to_h : nil,
+          "password" => password.empty? ? nil : password,
+          "host"     => host.empty? ? nil : host,
+          "port"     => port,
+          "params"   => params.to_h,
+          "headers"  => headers.to_h,
+          "full"     => full
+        }
+      end
+
       # Compares two SIP URIs for equality per RFC 3261 Section 19.1.4.
       # Scheme and host are compared case-insensitively; userinfo is compared
       # case-sensitively for SIP URIs. URI parameters "transport", "user",
@@ -414,6 +439,22 @@ module RSIP
           else
             params[:npdi]
           end
+        end
+
+        # Returns a plain Ruby Hash representation of this user component.
+        # All values are plain Ruby types (String, Hash, nil).
+        #
+        # @example
+        #   user.to_h
+        #   # => { "user" => "+15551234567", "params" => { "rn" => "15555550000" }, "full" => "+15551234567;rn=15555550000" }
+        #
+        # @return [Hash] plain hash with String keys: "user", "params", "full"
+        def to_h
+          {
+            "user"   => user.empty? ? nil : user,
+            "params" => params.to_h,
+            "full"   => full
+          }
         end
       end
     end

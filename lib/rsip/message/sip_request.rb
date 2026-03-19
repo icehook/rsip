@@ -245,6 +245,63 @@ module RSIP
         @data.to_s.split("\r\n\r\n", 2)[1]
       end
 
+      # Forces eager parsing of all header values and the request URI.
+      #
+      # After this call every header's {GenericHeader#parsed_value} has been
+      # computed and the request URI is materialized. Calling this method more
+      # than once is safe -- it is idempotent.
+      #
+      # @return [self]
+      def force_parse!
+        request_uri
+        @headers.each { |h| h.parsed_value }
+        self
+      end
+
+      # Returns true when every header in this message has been parsed.
+      #
+      # A header is considered parsed once its {GenericHeader#parsed_value} has
+      # been accessed (either manually or via {#force_parse!}). An empty headers
+      # array returns true (nothing left to parse).
+      #
+      # @return [Boolean]
+      def fully_parsed?
+        @headers.all?(&:parsed?)
+      end
+
+      # Returns a deep plain-Ruby Hash representation of the entire request.
+      #
+      # Calls {#force_parse!} first so every header value is available.
+      # All SIP URI objects are converted to plain hashes via {SIPURI#to_h}.
+      # Headers that appear multiple times (e.g., Via, Contact) are represented
+      # as Arrays under their canonical lowercase key.
+      #
+      # @example
+      #   h = RSIP::Message.deep_parse(raw).to_h
+      #   h['method']                          # => "INVITE"
+      #   h['request_uri']['host']             # => "example.com"
+      #   h['headers']['via'].first['host']    # => "proxy.example.com"
+      #   h['headers']['cseq']['seq']          # => 1
+      #
+      # @return [Hash] plain hash with String keys:
+      #   "type", "method", "request_uri", "version", "headers", "body"
+      def to_h
+        force_parse!
+        headers_h = {}
+        @headers_map.each do |key, hdrs|
+          values = hdrs.map { |h| h.parsed_value&.to_plain }
+          headers_h[key.to_s] = values.length == 1 ? values.first : values
+        end
+        {
+          "type"        => "request",
+          "method"      => method,
+          "request_uri" => request_uri ? request_uri.to_h : nil,
+          "version"     => @heading[:version],
+          "headers"     => headers_h,
+          "body"        => body
+        }
+      end
+
       # Returns a {Body} object wrapping the raw body with MIME type interpretation.
       # Defaults to application/sdp for INVITE requests when no Content-Type header is present.
       # RFC 3261 Section 7.4.1

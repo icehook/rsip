@@ -33,6 +33,31 @@ module RSIP
 
           uris
         end
+
+        # Converts the wrapped value to a plain Ruby data structure.
+        #
+        # {SIPURI} instances are converted via {SIPURI#to_h}, {SIPURI::SIPUser}
+        # instances via {SIPURI::SIPUser#to_h}, Arrays are recursively mapped,
+        # and Hashes have their values recursively converted. All other values
+        # (Integer, String, nil) are returned as-is. This makes the result safe
+        # for JSON serialization or comparison in tests.
+        #
+        # @return [Hash, Array, Integer, String, nil] plain Ruby value
+        def to_plain
+          _deep_to_plain(@object)
+        end
+
+        private
+
+        def _deep_to_plain(obj)
+          case obj
+          when RSIP::Message::SIPURI        then obj.to_h
+          when RSIP::Message::SIPURI::SIPUser then obj.to_h
+          when Array then obj.map { |o| _deep_to_plain(o) }
+          when Hash  then obj.transform_values { |v| _deep_to_plain(v) }
+          else obj
+          end
+        end
       end
     end
   end

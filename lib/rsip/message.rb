@@ -27,12 +27,18 @@ module RSIP
     # transports are accepted. In strict mode (`:strict => true`), they raise
     # {SIPError} or return nil.
     #
+    # Header values are parsed **lazily**: each header's structured value is
+    # computed only on the first call to {GenericHeader#parsed_value}. Use
+    # {.deep_parse} to force all headers to be parsed immediately.
+    #
     # @param data [String] raw SIP message string including headers and optional body
     # @param options [Hash] parsing options
     # @option options [Boolean] :strict (false) enable strict RFC 3261 validation
     # @option options [Boolean] :validate_grammar (false) enable RFC 3261 ABNF grammar checks
     # @return [SIPRequest, SIPResponse] parsed message object
     # @raise [SIPError] if the message is nil, empty, or cannot be classified as request or response
+    # @see .lazy_parse
+    # @see .deep_parse
     def parse(data, options = {})
       options = (options || {}).with_indifferent_access
       raise SIPError.new('Bad Message Type') if data.nil? || data.empty?
@@ -76,6 +82,42 @@ module RSIP
       message
     end
 
+    # Explicitly lazy parse -- identical to {.parse} but signals to readers
+    # that the caller intends to access few or no header values. Header values
+    # remain unparsed until {GenericHeader#parsed_value} is called.
+    #
+    # Use this when you need only the first line (method, status code, URI) or
+    # raw header strings and do not need structured header values.
+    #
+    # @param data [String] raw SIP message string
+    # @param options [Hash] parsing options (same as {.parse})
+    # @return [SIPRequest, SIPResponse]
+    # @see .parse
+    # @see .deep_parse
+    def lazy_parse(data, options = {})
+      parse(data, options)
+    end
+
+    # Deep parse -- parses the message and then immediately forces every header
+    # value to be computed via {SIPRequest#force_parse!} or
+    # {SIPResponse#force_parse!}. The returned message has no remaining lazy
+    # work: all {GenericHeader#parsed_value} results and the request URI are
+    # already materialized.
+    #
+    # Use this when you will access most or all headers, or when you need a
+    # fully-populated {SIPRequest#to_h} / {SIPResponse#to_h} snapshot.
+    #
+    # @param data [String] raw SIP message string
+    # @param options [Hash] parsing options (same as {.parse})
+    # @return [SIPRequest, SIPResponse] message with all headers eagerly parsed
+    # @see .parse
+    # @see .lazy_parse
+    # @see SIPRequest#force_parse!
+    # @see SIPResponse#force_parse!
+    def deep_parse(data, options = {})
+      parse(data, options).force_parse!
+    end
+
     private
 
     # Extracts heading (request or response) from first line.
@@ -111,8 +153,10 @@ module RSIP
       headers = []
 
       _unfold_header_lines(header_lines).each do |entry|
-        header = Header.parse_line(entry[:line], line_number: entry[:number])
-        headers << header if header
+        _expand_via_hops(entry).each do |expanded|
+          header = Header.parse_line(expanded[:line], line_number: expanded[:number])
+          headers << header if header
+        end
       end
 
       headers
@@ -144,6 +188,35 @@ module RSIP
 
       result << current if current
       result
+    end
+
+    # Expands a comma-separated Via header line into one entry per hop.
+    #
+    # RFC 3261 Section 7.3.1 allows multiple Via values to be combined onto a
+    # single header line separated by commas. Each hop begins with "SIP/version/protocol",
+    # which provides an unambiguous split point even when branch param values contain
+    # commas. Non-Via lines are returned unchanged as a single-element array.
+    #
+    # @example Single-line two-hop Via
+    #   _expand_via_hops({ line: "Via: SIP/2.0/UDP h1;branch=X,SIP/2.0/UDP h2", number: 3 })
+    #   # => [
+    #   #   { line: "Via: SIP/2.0/UDP h1;branch=X", number: 3 },
+    #   #   { line: "Via: SIP/2.0/UDP h2",          number: 3 }
+    #   # ]
+    #
+    # @param entry [Hash] a hash with `:line` (String) and `:number` (Integer)
+    # @return [Array<Hash>] one entry per hop, each with `:line` and `:number`
+    def _expand_via_hops(entry)
+      line = entry[:line]
+      match = line.match(/\A(Via|v)\s*:\s*/i)
+      return [entry] unless match
+
+      key    = match[1]
+      value  = line[match.end(0)..]
+      hops   = value.split(/\s*,\s*(?=SIP\/)/)
+      return [entry] if hops.length <= 1
+
+      hops.map { |hop| { line: "#{key}: #{hop}", number: entry[:number] } }
     end
 
     # Creates SIPRequest or SIPResponse instance based on heading.
