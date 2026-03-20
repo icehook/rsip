@@ -97,6 +97,7 @@ applyTo: "lib/**/*.rb, spec/**/*.rb, test/**/*.rb"
 - Both `should` and `expect` syntax are supported; match the style of the surrounding spec file.
 - Use `shared_examples` for repeated test patterns across multiple header types, response codes, or URI formats.
 - Reuse fixtures from `spec/support/blueprints.rb` (`INVITE`, `INVITE_WITH_COMPACT_HEADERS`, `REDIRECT`) for realistic protocol coverage.
+- Do not hardcode fixture index numbers in specs (for example, `test24`, `test31` arrays in test code); use directory discovery and/or a manifest file (for example, `fixture_manifest.yml`) so fixture selection is data-driven.
 - Define helper methods inside `describe` blocks instead of duplicating inline string construction.
 - Prioritize edge case coverage: compact headers, repeated headers, URI params, non-UTF-8 input, and request/response detection.
 - Keep test order randomized (configured in `spec_helper.rb`); never write tests that depend on execution order.

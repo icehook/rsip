@@ -22,6 +22,8 @@ Gem::Specification.new do |gem|
   gem.add_development_dependency 'rspec', '~> 3.0'
   gem.add_development_dependency 'rubocop', '>= 0.80.0'
   gem.add_development_dependency 'yard', '>= 0.9.20'
+  gem.add_development_dependency 'factory_bot', '>= 5.0.2'
+  gem.add_development_dependency 'faker', '>= 2.19.0'
   gem.add_runtime_dependency 'activesupport', '>= 4.0'
   gem.add_runtime_dependency 'hashie', '>= 2.1.1'
   gem.add_runtime_dependency 'i18n', '>= 0.6.1'

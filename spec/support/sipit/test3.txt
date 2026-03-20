@@ -1,0 +1,9 @@
+INVITE name:user SIP/2.0
+To: name:user
+From: name:caller;tag=39291
+Call-ID: test3@10.0.0.1
+CSeq: 1 INVITE
+Via: SIP/2.0/UDP 135.180.130.133
+Max-Forwards: 70
+Contact: name:caller
+Content-Length: 0

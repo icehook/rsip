@@ -1,0 +1,9 @@
+SIP/2.0 300 Multiple Choices
+To: sip:user@company.com;tag=8392
+From: sip:caller@university.edu;tag=93820
+Call-ID: test14@10.0.0.1
+CSeq: 1 INVITE
+Via: SIP/2.0/UDP host.example.com;branch=z9hG4bK332b23dc;received=192.0.2.1
+Via: SIP/2.0/UDP 255.255.255.255
+Contact: sip:user@alternate.company.com
+Content-Length: 0

@@ -1,0 +1,8 @@
+NEWMETHOD sip:user@company.com SIP/2.0
+To: sip:user@company.com
+From: sip:caller@university.edu;tag=83720
+Call-ID: test7@10.0.0.1
+CSeq: 1 NEWMETHOD
+Via: SIP/2.0/UDP 135.180.130.133
+Max-Forwards: 70
+Content-Length: 0

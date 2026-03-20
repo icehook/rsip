@@ -1,0 +1,25 @@
+legal:
+  - test1.txt
+  - test4.txt
+  - test20.txt
+  - test24.txt
+  - test27.txt
+  - test28.txt
+  - test29.txt
+  - test30.txt
+  - test31.txt
+  - test32.txt
+  - test34.txt
+  - test36.txt
+  - test37.txt
+  - test38.txt
+  - test39.txt
+strict:
+  unknown_method: test7.txt
+  cseq_mismatch: test8.txt
+  missing_required_headers: test11.txt
+  leading_zero_sip_version: test41.txt
+  unsupported_sip_version: test42.txt
+spot_checks:
+  escaped_request_uri: test24.txt
+  zero_max_forwards: test31.txt

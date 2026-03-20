@@ -1,0 +1,9 @@
+INVITE sip:user@company.com SIP/2.0
+To: sip:user@company.com
+From: sip:caller@university.edu;tag=20381
+Call-ID: test15@10.0.0.1
+CSeq: 1 INVITE
+Via: SIP/2.0/UDP host.example.com;branch=z9hG4bK332b23dc;;
+Contact: sip:caller@university.edu;;,
+Max-Forwards: 70
+Content-Length: 0
