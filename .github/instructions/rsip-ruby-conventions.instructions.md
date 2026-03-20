@@ -13,6 +13,9 @@ applyTo: "lib/**/*.rb, spec/**/*.rb, test/**/*.rb"
 - Keep method/module/class structure and naming aligned with the `RSIP::Message` namespace hierarchy.
 - Avoid broad style-only rewrites - only change style when it is directly required by your task.
 - Never use em dashes or non-ASCII punctuation in code, comments, or documentation.
+- Every method should get a YARD docstring, even private methods. Use `@param`, `@return`, and `@raise` tags for all public methods.
+- Use `@see` for cross-references to other YARD-documented classes or methods.
+- Do not add `# @api private` to public methods; reserve it for internal helpers that are technically public due to Ruby's visibility rules but are not intended for external callers.
 
 ## Module And Class Organization
 
