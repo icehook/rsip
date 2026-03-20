@@ -219,14 +219,17 @@ bundle exec rspec spec/lib/rsip/transport/manager_spec.rb
 
 See [YARD Documentation](yard/) for full method signatures and examples. Key classes:
 
-- `RSIP::Transport::Manager` — Orchestrator for transport selection and message dispatch
-- `RSIP::Transport::UDP` — Datagram transport
-- `RSIP::Transport::TCP` — Stream transport with pooling
-- `RSIP::Transport::WebSocket` — WebSocket transport
+- `RSIP::Transport::Manager` -- Orchestrator for transport selection and message dispatch
+- `RSIP::Transport::UDP` -- Datagram transport
+- `RSIP::Transport::TCP` -- Stream transport with pooling
+- `RSIP::Transport::WebSocket` -- WebSocket transport
 
 ## See Also
 
-- `RSIP::Message.parse` — Parse incoming SIP data
-- `RSIP::Proxy::ViaHelper` — Via header manipulation
-- `RSIP::Message::Resolver` — RFC 3263 DNS-based server location
-- `RSIP::Transaction::Layer` — State machine routing for matched transactions
+- [agent.md](agent.md) -- agent tier lifecycle, callbacks, and YAML configuration
+- [security.md](security.md) -- agent tier security model and production recommendations
+- [architecture_blueprint.md](architecture_blueprint.md) -- full gem architecture reference
+- `RSIP::Message.parse` -- Parse incoming SIP data
+- `RSIP::Proxy::ViaHelper` -- Via header manipulation
+- `RSIP::Message::Resolver` -- RFC 3263 DNS-based server location
+- `RSIP::Transaction::Layer` -- State machine routing for matched transactions

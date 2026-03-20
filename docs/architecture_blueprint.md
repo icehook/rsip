@@ -1,7 +1,7 @@
 # RSIP Project Architecture Blueprint
 
 > Generated: 2026-03-20
-> Version: 0.6.0
+> Version: 0.6.1
 > Language: Ruby (gem)
 > RFC basis: RFC 3261 (SIP), RFC 3263 (DNS), RFC 3966 (tel URI), RFC 2782 (SRV), RFC 2396 (URI)
 
@@ -42,6 +42,17 @@ of malformed or non-UTF-8 input, and compact-header support.
 - **Indifferent access everywhere.** All option hashes and header maps use
   `with_indifferent_access` so string and symbol keys both work.
 - **Namespace isolation.** All code lives under `RSIP::`. No top-level constants or methods.
+
+### Two-Tier Architecture
+
+The gem provides two tiers with different Ruby version requirements:
+
+| Tier | Ruby | Entry point | Scope |
+|------|------|-------------|-------|
+| **Core** | `>= 2.4` | `require "rsip"` | Parsing, building, transactions, dialogs, proxy, auth, registrar |
+| **Agent** | `>= 3.3` | `require "rsip/agent"` | Async I/O event loop, transport management, registration client |
+
+The core tier has no async dependencies. The agent tier (`lib/rsip/agent/`) requires the `async` gem family (`async`, `async-io`, `async-websocket`, `io-event`) and is isolated from the core require path.
 
 ### Technology Stack
 
@@ -340,7 +351,7 @@ routing), `confirm!`, `terminate!`, `early?`, `confirmed?`, `terminated?`.
 **Four FSMs:** `InviteServer`, `InviteClient`, `NonInviteServer`, `NonInviteClient`. All follow
 the same pure-FSM contract:
 
-- Every state transition method returns `Result = Struct.new(:state, :actions, keyword_init: true)`.
+- Every state transition method returns `Result = Struct.new(:state, :actions)`.
 - `:actions` is an ordered array of hashes: `{ type: :send_response, response: ... }`,
   `{ type: :start_timer, timer: Timer }`, `{ type: :cancel_timer, name: :timer_g }`, etc.
 - No threads, no I/O, no external dependencies.
@@ -848,3 +859,9 @@ This document should be updated whenever:
 - A new runtime dependency is added to `rsip.gemspec`.
 
 Run `bundle exec rspec` and `bundle exec yard doc` after any change to `lib/` before committing.
+
+## See Also
+
+- [agent.md](agent.md) -- agent tier guide: lifecycle, callbacks, and YAML configuration
+- [transport.md](transport.md) -- transport layer: UDP, TCP, WebSocket, and transport selection
+- [security.md](security.md) -- agent tier security model and production recommendations

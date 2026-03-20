@@ -5,7 +5,7 @@
   "rubyLsp.bundleGemfile": "Gemfile",
   "[ruby]": {
     "editor.defaultFormatter": "Shopify.ruby-lsp",
-    "editor.formatOnSave": false,
+    "editor.formatOnSave": true,
     "editor.tabSize": 2
   }
 }

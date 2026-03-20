@@ -9,30 +9,24 @@ applyTo: "lib/**/*.rb, spec/**/*.rb, test/**/*.rb"
 - Keep 2-space indentation throughout all files.
 - Follow the established legacy style in touched files; do not rewrite style in untouched files.
 - Prefer hash rockets (`:key => value`) where surrounding code already uses them.
-- Use double-quoted strings for all string literals; do not use single quotes.
+- Prefer double-quoted strings in new and edited code unless local style clearly differs.
 - Keep method/module/class structure and naming aligned with the `RSIP::Message` namespace hierarchy.
 - Avoid broad style-only rewrites - only change style when it is directly required by your task.
 - Never use em dashes or non-ASCII punctuation in code, comments, or documentation.
-- Every method should get a YARD docstring, even private methods. Use `@param`, `@return`, and `@raise` tags for all public methods.
+- Keep YARD documentation aligned with existing standards in `lib/`.
+- Use `@param`, `@return`, and `@raise` tags for all public methods.
 - Use `@see` for cross-references to other YARD-documented classes or methods.
 - Do not add `# @api private` to public methods; reserve it for internal helpers that are technically public due to Ruby's visibility rules but are not intended for external callers.
 
 ## Module And Class Organization
 
-- Use `extend self` for modules that act as namespaces with callable module methods (`RSIP`, `RSIP::Message`, `RSIP::Message::Parser`).
+- Use `extend self` for modules that act as namespaces with callable module methods where the codebase already follows this pattern.
 - Use classes (not modules) for objects that carry state: `SIPRequest`, `SIPResponse`, `SIPURI`, header classes.
 - Nest all implementation under the `RSIP::` namespace; never define top-level constants or methods.
-- Use `include` to mix in shared behavior (e.g., `Parser` includes `Header` for constants and lookups).
-- Prefer composition over inheritance; avoid deep class hierarchies. For example, `SIPRequest` and `SIPResponse` are separate classes that share a common module for parsing behavior, rather than inheriting from a common parent.
-- Prefer explicit module namespaces over anonymous modules or classes. For example, define `RSIP::Message::Parser` rather than an anonymous `Parser` class inside `message.rb`.
-- Prefer autoloading in top level `RSIP` module for submodules and classes, rather than requiring files at the top of each file. For example:
-  ```ruby
-  module RSIP
-    autoload :Message, 'rsip/message'
-    autoload :Transport, 'rsip/transport'
-  end
-  ```
-- Prefer requiring gems or libs in the parent module file (e.g., `rsip.rb`) rather than in individual files, to avoid circular dependencies and ensure consistent load order.
+- Prefer composition over inheritance and avoid deep class hierarchies.
+- Prefer explicit module namespaces over anonymous classes/modules.
+- Keep load-path behavior consistent with current explicit requires (`lib/rsip.rb`, tier entry points), not autoload rewrites.
+- Add requires in the established parent entry files when introducing new top-level components.
 - Keep module files focused: one primary concern per file.
 
 ## Constants And Frozen Values
@@ -53,7 +47,7 @@ applyTo: "lib/**/*.rb, spec/**/*.rb, test/**/*.rb"
 
 - Raise `RSIP::SIPParserError` for malformed input that cannot be recovered from.
 - Raise `RSIP::SIPError` for general domain-level failures (bad message type, invalid state).
-- Use early returns with `nil` or `false` for lenient/recoverable parse failures, not exceptions:
+- Use early returns with `nil` or `false` for lenient/recoverable parse failures when that is the established contract:
   ```ruby
   return unless m = line.match(SOME_REGEXP)
   ```
@@ -66,9 +60,16 @@ applyTo: "lib/**/*.rb, spec/**/*.rb, test/**/*.rb"
 - Never add debugging tools (e.g., `pry`, `byebug`) as runtime dependencies; they belong in the `:development` group in `Gemfile` or as `add_development_dependency` in the gemspec.
 - Follow SemVer: patch for bug fixes, minor for new backward-compatible features, major for breaking changes.
 - The `VERSION` constant lives exclusively in `lib/rsip/version.rb` and is the single source of truth.
-- Gemspec `files` should be driven by `git ls-files` to avoid accidentally shipping debug or temp files.
+- Keep gemspec packaging explicit and consistent with the current release process.
 - Development-only gems (rspec, rubocop, ffaker, ruby-lsp) go in the `Gemfile` under `group :development`, not in the gemspec runtime dependencies.
 - Keep `add_runtime_dependency` version constraints as permissive as is safe (`'>= x.y'` not `'~> x.y.z'`) to maximize compatibility for downstream consumers.
+
+## Tiered Runtime Rules
+
+- Core tier (`require "rsip"`) must remain usable without async/networking gems.
+- Agent tier (`require "rsip/agent"`) is optional and requires Ruby >= 3.3.
+- Do not couple parser/message/auth/proxy/transaction core logic directly to agent transport runtime.
+- When adding features to the agent tier, preserve graceful `LoadError` behavior for missing async dependencies.
 
 ## RFC Implementation Conventions
 
@@ -96,6 +97,15 @@ applyTo: "lib/**/*.rb, spec/**/*.rb, test/**/*.rb"
 - Header values use lazy parsing: `parsed_value` is only computed on first access. Do not eagerly parse all headers.
 - Preserve `with_indifferent_access` on all header maps and option hashes; string and symbol keys must both work.
 - The `regenerate` method on URI/message objects must return a new object, not mutate in place.
+- Prefer constructing typed headers via shared header parsing helpers (for example `Header.parse_line`) instead of manual subclass instantiation.
+
+## Transactions, Dialog, Proxy, And Transport
+
+- Keep transaction state machines in `lib/rsip/transaction/` pure and deterministic; transition methods return result objects and actions, not side effects.
+- Preserve dialog state transitions and validation behavior in `lib/rsip/dialog.rb`.
+- Preserve proxy Via helper behavior in `lib/rsip/proxy/via_helper.rb` (add/remove/validate/decrement responsibilities).
+- Keep transport-specific behavior isolated to `lib/rsip/transport/` and agent orchestration in `lib/rsip/agent/`.
+- Preserve RFC framing behavior for stream transports (especially Content-Length message extraction).
 
 ## Safe Change Patterns
 
@@ -114,12 +124,14 @@ applyTo: "lib/**/*.rb, spec/**/*.rb, test/**/*.rb"
 - Do not hardcode fixture index numbers in specs (for example, `test24`, `test31` arrays in test code); use directory discovery and/or a manifest file (for example, `fixture_manifest.yml`) so fixture selection is data-driven.
 - Define helper methods inside `describe` blocks instead of duplicating inline string construction.
 - Prioritize edge case coverage: compact headers, repeated headers, URI params, non-UTF-8 input, and request/response detection.
+- Add focused coverage for transaction and dialog transitions when changing those modules.
+- Add focused coverage for transport framing/selection behavior when changing agent-tier networking code.
 - Keep test order randomized (configured in `spec_helper.rb`); never write tests that depend on execution order.
 - Use the `:focus` tag during development; remove all `:focus` tags before committing.
 
 ## YARD Documentation Rules
 
-- Every public method, class, and module in `lib/` MUST have a YARD docstring.
+- Every public method, class, and module in `lib/` should have accurate YARD docstrings.
 - Use `@param`, `@return`, `@raise`, and `@option` tags for all public method signatures.
 - Every method that implements or is influenced by RFC 3261 or any other RFC MUST cite the
   relevant RFC and section directly in the YARD docstring, for example:
@@ -131,9 +143,27 @@ applyTo: "lib/**/*.rb, spec/**/*.rb, test/**/*.rb"
 - Private methods should have at minimum a one-line summary docstring.
 - Keep docstrings accurate and up to date when changing method behavior. If a method changes,
   update its YARD docstring in the same commit.
-- Run `bundle exec yard doc` after any `lib/` change to verify zero YARD warnings.
+- Run `bundle exec yard doc` when changes materially impact public API docs or RFC behavior docs.
 - The generated `doc/` directory is excluded from version control via `.gitignore`.
-- Add `yard` as a development dependency in both `rsip.gemspec` and `Gemfile`.
-- Configure YARD output via `.yardopts` at the repository root (markup: markdown, output: doc/yard).
 - Do not add `# @api private` to public methods; reserve it for internal helpers that are
   technically public due to Ruby's visibility rules but are not intended for external callers.
+
+## Documentation Conventions
+
+- All user-facing documentation files in `docs/` use **lowercase snake_case** with a `.md`
+  extension (e.g., `agent.md`, `transport.md`, `architecture_blueprint.md`). Do not use
+  uppercase, PascalCase, or hyphen-separated names for new documentation files.
+- The `docs/README.md` is the canonical index and conventions guide for the `docs/` directory.
+  Add every new documentation file to its Document Index table.
+- Each document must serve exactly one Diátaxis purpose (tutorial, how-to, reference, or
+  explanation). Do not mix types within a single document.
+- Never use em dashes or emojis in documentation files. Use regular dashes (`--`) for
+  separating a term from its description in list items and prose.
+- All fenced code blocks in documentation must include a language tag (`ruby`, `yaml`, `shell`,
+  `text`). Blocks without a language tag must not be committed.
+- Use relative paths for all cross-document links within `docs/`. Do not use full GitHub URLs
+  for links to files in the same repository.
+- When a `docs/` file is created or substantially changed, add or update a `See Also` section
+  linking to related documents so readers can navigate the full documentation set.
+- The root `README.md` covers installation, quick start, and a comprehensive API overview.
+  Content that would make the root README unwieldy belongs in `docs/` instead.

@@ -22,7 +22,8 @@ This document describes the security posture of the RSIP Agent tier (Ruby >= 3.3
 - Configuration `inspect` method is overridden to hide internal structure.
 - Validation error messages never include actual credential values.
 - Agent `inspect` method is overridden to hide configuration details.
-- Credentials are stored in plaintext in memory (not encrypted) — this is intentional because they're used immediately by the transport layer.
+- Credentials are stored in plaintext in memory (not encrypted); this is intentional because
+  they are used immediately by the transport layer.
 
 **Limitations**:
 
@@ -72,7 +73,9 @@ This document describes the security posture of the RSIP Agent tier (Ruby >= 3.3
 
 **Limitations**:
 
-- If an attacker controls the SIP proxy, they can respond with repeated 401/407 challenges to exhaust the retry budget. Once exhausted, registration fails and an event is emitted — the application must decide what to do next.
+- If an attacker controls the SIP proxy, they can respond with repeated 401/407 challenges to
+  exhaust the retry budget. Once exhausted, registration fails and an event is emitted; the
+  application must decide what to do next.
 - If the network is extremely slow, the 50ms event loop granularity could lead to queueing delays under extreme load (1000+ messages/second).
 - No explicit request/rate-limiting: the application can call `send_message` as many times as want, and each is queued. The queue is only bounded by heap size.
 
@@ -212,6 +215,12 @@ All security properties are verified by `/spec/agent/security_spec.rb`, which in
 
 ---
 
-**Last Updated**: 2026-03-20  
-**Security Review Status**: ✓ Complete  
+**Last Updated**: 2026-03-20
+**Security Review Status**: Complete
 **Test Coverage**: 21 security-specific specs (all passing)
+
+## See Also
+
+- [agent.md](agent.md) -- agent tier guide: lifecycle, callbacks, and configuration
+- [transport.md](transport.md) -- transport layer setup and RFC compliance notes
+- [architecture_blueprint.md](architecture_blueprint.md) -- full gem architecture reference

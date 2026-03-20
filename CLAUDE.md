@@ -134,3 +134,40 @@ All public methods, classes, and modules in `lib/` carry YARD docstrings. Every 
 
 Run `bundle exec yard doc` to regenerate HTML docs into `doc/yard/` (excluded from version control).
 Run `bundle exec yard stats --list-undoc` to check documentation coverage.
+
+## User-Facing Documentation
+
+User-facing documentation lives in two places:
+
+- **`/README.md`** (root) -- installation, quick start, and a comprehensive API overview for gem
+  consumers. Keep it example-driven and scannable.
+- **`/docs/`** -- deeper guides, architectural references, security models, and transport details.
+  See `docs/README.md` for the index and full documentation conventions.
+
+### File naming convention
+
+All documentation files in `docs/` use **lowercase snake_case** with a `.md` extension:
+
+```
+docs/agent.md
+docs/transport.md
+docs/security.md
+docs/architecture_blueprint.md
+```
+
+Do not use uppercase, PascalCase, or hyphen-separated names for new documentation files.
+
+### Document types (Diátaxis)
+
+Each document must serve exactly one primary purpose:
+
+| Type | Use for |
+|------|---------|
+| Tutorial | Step-by-step learning from scratch |
+| How-to guide | Accomplishing a specific task |
+| Reference | Complete option/method/constant listing |
+| Explanation | Why something works the way it does |
+
+When writing or reviewing documentation, check that the type is consistent throughout the
+document. Mix-ups (e.g., tutorial steps buried in a reference document) make documentation
+harder to navigate. Add to `docs/README.md`'s Document Index whenever a new file is created.
