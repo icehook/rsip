@@ -101,9 +101,13 @@ module RSIP
       end
 
       # Returns the raw body string (everything after the CRLF-CRLF separator).
+      # Returns an empty string for messages that have no body content.
+      # Result is memoized after the first call.
       # @return [String, nil]
       def body
-        @data.to_s.split("\r\n\r\n", 2)[1]
+        return @body_cache if defined?(@body_cache)
+
+        @body_cache = @data.to_s.split("\r\n\r\n", 2)[1]
       end
 
       # Forces eager parsing of all header values in this response.

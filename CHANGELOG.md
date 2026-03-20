@@ -1,5 +1,25 @@
 # Overview
 
+## 0.6.1
+
+### Changed
+
+* **Performance: `parse_uri` ASCII fast-path** -- clean ASCII SIP URIs (the common case) now skip the three-step UTF-8 normalization pipeline, eliminating 3 unnecessary string allocations per URI parse. Non-ASCII, percent-encoded, and plus-encoded URIs continue through the full normalization path.
+* **Fix: `SIPRequest#request_uri` memoization** -- the `reload` parameter logic was inverted: the default call (`reload=false`) was re-parsing the URI on every call instead of returning a cached value. The result is now memoized after the first call; pass `reload: true` to force re-parsing.
+* **Performance: `body` memoization** -- `SIPRequest#body` and `SIPResponse#body` now memoize their result using `defined?(@body_cache)` to handle both nil and empty-string cases without re-splitting the raw data string on every call.
+* **Performance: `EMPTY_OPTIONS` sentinel** -- `Parser.parse_uri`, `parse_request_line`, `parse_response_line`, and `Message.parse` share a single frozen `HashWithIndifferentAccess` sentinel for the common no-options call, avoiding per-call allocation.
+* **Performance: `SIPURI#npdi?` and `SIPUser#npdi?`** -- replaced the `(%w[yes true] << nil).include?(...)` pattern (which allocates a new Array on every call) with a frozen `SIPURI::NPDI_TRUTHY_VALUES` constant.
+* **Performance: `SIPURI#user` in-place normalization** -- if the `:user` attribute is stored as a Hash (e.g., after `SIPURI.new` with a plain hash), it is converted to a `SIPUser` instance and stored back in-place on first access, so subsequent calls return the already-boxed object with no further allocation.
+* **Performance: `SIPRequest#_top_via_branch`** -- replaced a linear `each_pair` scan (with per-iteration `key.to_s.downcase` comparisons) with a direct O(1) hash lookup `params["branch"] || params[:branch]`.
+* **Performance: frozen regex constants** -- `Header::LINE_MATCH_REGEXP`, `Header::ViaHeader::VIA_BASE_REGEXP`, `Header::ViaHeader::VIA_PARAM_REGEXP`, `Message::CONTINUATION_LINE_REGEXP`, `Message::VIA_HEADER_PREFIX_REGEXP`, and `Message::VIA_HOP_SPLIT_REGEXP` are now frozen, preventing potential re-compilation.
+* **Cleanup: inline regex constants in `Message`** -- the three regexes used inside hot header-iteration loops (`_unfold_header_lines`, `_expand_via_hops`) are now module-level frozen constants instead of anonymous inline literals.
+* **Cleanup: removed dead code** -- two unused `_ = ...` variable assignments in `Message.parse` were removed.
+* **`SIPURI#regenerate` refactor** -- eliminated a double-allocation pattern `(condition ? a : b).clone`; each attribute is now cloned at the branch that needs it, making control flow clearer with no semantic change.
+
+### Fixed
+
+* `SIPRequest#request_uri` now correctly memoizes the parsed URI on first access and only re-parses when `reload: true` is explicitly passed. Previously the `reload` parameter was inverted: the default case always re-parsed, making repeated calls (e.g., `rn`, `npdi?`, `dialcode`, `ani`) each re-invoke the parser.
+
 ## 0.6.0
 
 ### Added

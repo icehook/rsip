@@ -13,7 +13,7 @@ module RSIP
       extend self
 
       # Matches "Key: value" header lines per RFC 3261 Section 7.3.
-      LINE_MATCH_REGEXP = /^(\S*?)\s*:\s*([\s\S]*)$/
+      LINE_MATCH_REGEXP = /^(\S*?)\s*:\s*([\s\S]*)$/.freeze
       # Matches a string containing only decimal digits.
       NUMERIC_HEADER_REGEXP = /^\d+$/.freeze
       # Matches the "type/subtype" portion of a Content-Type value.
@@ -189,10 +189,10 @@ module RSIP
       class ViaHeader < GenericHeader
         # Matches the base Via transport line: SIP/version/protocol host[:port]
         # RFC 3261 Section 20.42: Via = "Via" HCOLON via-parm *(COMMA via-parm)
-        VIA_BASE_REGEXP = %r{SIP\s*/\s*(\d+\.\d+)\s*/\s*(\S+)\s+([^\s;:]+)(?:\s*:\s*(\d+))?}
+        VIA_BASE_REGEXP = %r{SIP\s*/\s*(\d+\.\d+)\s*/\s*(\S+)\s+([^\s;:]+)(?:\s*:\s*(\d+))?}.freeze
         # Matches each ;key or ;key=value parameter segment after the host:port
         # RFC 3261 Section 20.42: via-params include branch, maddr, received, ttl, rport.
-        VIA_PARAM_REGEXP = /;([^;=\s]+)(?:=([^;]*))?/
+        VIA_PARAM_REGEXP = /;([^;=\s]+)(?:=([^;]*))?/.freeze
 
         # @param v [String, nil] raw header value
         # @return [ParsedValue] wrapping a Hash with "version", "protocol", "host", "port", "params" keys, or nil

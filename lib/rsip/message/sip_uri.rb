@@ -14,6 +14,8 @@ module RSIP
     class SIPURI
       # URI parameters that affect equality comparison per RFC 3261 Section 19.1.4.
       COMPARISON_URI_PARAMS = %w[transport user ttl method maddr].freeze
+      # NPDI values that are treated as truthy (nil means parameter present without a value).
+      NPDI_TRUTHY_VALUES = [nil, "yes", "true"].freeze
 
       # @return [HashWithIndifferentAccess] all URI attribute values
       attr_accessor :attributes
@@ -42,23 +44,22 @@ module RSIP
         options = options.with_indifferent_access
 
         uri = self.class.new
-        uri.attributes[:schema] = (options.has_key?(:schema) ? options[:schema] : schema).clone
+        uri.attributes[:schema] = options.has_key?(:schema) ? options[:schema].clone : schema.clone
         if options.has_key?(:user)
           uri.attributes[:user] = user ? user.regenerate(options[:user]) : options[:user]
         else
           uri.attributes[:user] = user ? user.regenerate : nil
         end
-        uri.attributes[:password] = (options.has_key?(:password) ? options[:password] : password).clone
-        uri.attributes[:host] = (options.has_key?(:host) ? options[:host] : host).clone
+        uri.attributes[:password] = options.has_key?(:password) ? options[:password].clone : password.clone
+        uri.attributes[:host] = options.has_key?(:host) ? options[:host].clone : host.clone
         uri.attributes[:port] = options.has_key?(:port) ? options[:port] : port
-        uri.attributes[:params] = (options.has_key?(:params) ? options[:params] : params).clone
-        uri.attributes[:headers] = (options.has_key?(:headers) ? options[:headers] : headers).clone
-        uri.attributes[:params].merge!(options[:merge_params].clone) if options[:merge_params]
+        new_params = options.has_key?(:params) ? options[:params].clone : params.clone
+        new_params.merge!(options[:merge_params].clone) if options[:merge_params]
         if options[:blacklisted_params]
-          uri.attributes[:params].delete_if do |k, _v|
-            options[:blacklisted_params].include?(k)
-          end
+          new_params.delete_if { |k, _v| options[:blacklisted_params].include?(k) }
         end
+        uri.attributes[:params] = new_params
+        uri.attributes[:headers] = options.has_key?(:headers) ? options[:headers].clone : headers.clone
         uri.build_full!
 
         uri
@@ -118,13 +119,14 @@ module RSIP
       end
 
       # Returns the {SIPUser} object for the user part, or nil when absent.
+      # Normalizes a Hash attribute to a {SIPUser} instance in-place on first access.
       # @return [SIPUser, nil]
       def user
-        if @attributes.has_key?(:user) && @attributes[:user].is_a?(SIPUser)
-          @attributes[:user]
-        elsif @attributes.has_key?(:user) && @attributes[:user].is_a?(Hash)
-          SIPUser.new @attributes[:user]
-        end
+        u = @attributes[:user]
+        return u if u.is_a?(SIPUser)
+        return unless u.is_a?(Hash)
+
+        @attributes[:user] = SIPUser.new(u)
       end
 
       # Returns the URI password component, or empty string when absent.
@@ -201,9 +203,10 @@ module RSIP
       end
 
       # Returns true when NPDI is set and not explicitly "no" or "false".
+      # Uses the {NPDI_TRUTHY_VALUES} frozen constant to avoid object allocation.
       # @return [Boolean]
       def npdi?
-        (%w[yes true] << nil).include?(npdi)
+        NPDI_TRUTHY_VALUES.include?(npdi)
       end
 
       # Returns the NPDI parameter value from URI params or user params.
@@ -426,9 +429,10 @@ module RSIP
         end
 
         # Returns true when NPDI is set and not explicitly "no" or "false".
+        # Uses {SIPURI::NPDI_TRUTHY_VALUES} frozen constant to avoid object allocation.
         # @return [Boolean]
         def npdi?
-          (%w[yes true] << nil).include?(npdi)
+          SIPURI::NPDI_TRUTHY_VALUES.include?(npdi)
         end
 
         # Returns the NPDI parameter value from user params, or false when absent.

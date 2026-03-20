@@ -59,6 +59,12 @@ module RSIP
         USER_UNRESERVED
       end
 
+      # A reusable frozen empty-options sentinel shared across all hot-path parsing
+      # methods.  Avoids allocating a new {HashWithIndifferentAccess} on every call
+      # that passes no options (the common case).
+      # @return [HashWithIndifferentAccess]
+      EMPTY_OPTIONS = {}.with_indifferent_access.freeze
+
       # Parses a SIP Request-Line string into a heading hash.
       # In lenient mode any method is accepted. In strict mode only
       # {STRICT_REQUEST_METHODS} are accepted and the URI must be valid.
@@ -72,7 +78,7 @@ module RSIP
       # @option options [Boolean] :strict (false) validate method and URI strictly
       # @return [HashWithIndifferentAccess, nil] hash with `:method`, `:uri`, `:version` keys, or nil on failure
       def parse_request_line(data, options = {})
-        options = (options || {}).with_indifferent_access
+        options = (options.nil? || options.empty?) ? EMPTY_OPTIONS : options.with_indifferent_access
         m = data.match REQUEST_LINE_REGEXP if data
 
         return unless m
@@ -101,7 +107,7 @@ module RSIP
       # @option options [Boolean] :strict (false) validate status code range
       # @return [HashWithIndifferentAccess, nil] hash with `:version`, `:status`, `:reason` keys, or nil on failure
       def parse_response_line(data, options = {})
-        options = (options || {}).with_indifferent_access
+        options = (options.nil? || options.empty?) ? EMPTY_OPTIONS : options.with_indifferent_access
         m = data.match RESPONSE_LINE_REGEXP if data
 
         return unless m
@@ -177,6 +183,10 @@ module RSIP
       # and tolerates non-UTF-8 input.
       # In strict mode, validates the transport parameter against {STRICT_URI_TRANSPORTS}.
       #
+      # Performance: clean ASCII URIs that contain no `%` or `+` characters bypass
+      # the three-step UTF-8 normalization pipeline, reducing string allocations to zero
+      # for the common case.
+      #
       # RFC 3261 Section 19.1: SIP and SIPS URI components:
       # "sip:user:password@host:port;uri-parameters?headers".
       # RFC 3966: tel URI for telephone numbers.
@@ -188,10 +198,18 @@ module RSIP
       # @option options [Boolean] :strict (false) validate transport parameter
       # @return [SIPURI, nil] parsed URI, or nil when the string does not match {URI_REGEXP}
       def parse_uri(s = '', options = {})
-        options = (options || {}).with_indifferent_access
-        normalized_uri = s.to_s.encode('UTF-8', invalid: :replace, undef: :replace)
-        normalized_uri = URI.decode_www_form_component(normalized_uri.gsub('+', '%2B'))
-        normalized_uri = normalized_uri.encode('UTF-8', 'binary', invalid: :replace, undef: :replace)
+        options = (options.nil? || options.empty?) ? EMPTY_OPTIONS : options.with_indifferent_access
+        raw = s.to_s
+
+        # Fast path: skip encoding normalization for clean ASCII URIs (the common case).
+        # Non-ASCII, percent-encoded, or plus-encoded URIs still go through full normalization.
+        if raw.ascii_only? && !raw.include?('%') && !raw.include?('+')
+          normalized_uri = raw
+        else
+          normalized_uri = raw.encode('UTF-8', invalid: :replace, undef: :replace)
+          normalized_uri = URI.decode_www_form_component(normalized_uri.gsub('+', '%2B'))
+          normalized_uri = normalized_uri.encode('UTF-8', 'binary', invalid: :replace, undef: :replace)
+        end
 
         m = normalized_uri.match URI_REGEXP
 

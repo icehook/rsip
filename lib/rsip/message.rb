@@ -21,6 +21,22 @@ module RSIP
     # @return [Array<String>]
     REQUIRED_MESSAGE_HEADERS = %w[via to from call-id cseq].freeze
 
+    # Matches a header continuation line (RFC 3261 Section 7.3.1: starts with SP or HTAB).
+    # Frozen at load time; shared across all header-line iterations to avoid per-call allocation.
+    # @return [Regexp]
+    CONTINUATION_LINE_REGEXP = /\A[ \t]/.freeze
+
+    # Matches the key portion of a Via header line for multi-hop splitting.
+    # Frozen at load time; used by {._expand_via_hops} for every header line.
+    # @return [Regexp]
+    VIA_HEADER_PREFIX_REGEXP = /\A(Via|v)\s*:\s*/i.freeze
+
+    # Matches the comma+SIP/ boundary used to split multi-hop Via headers
+    # (RFC 3261 Section 7.3.1).
+    # Frozen at load time; used by {._expand_via_hops} for every Via header.
+    # @return [Regexp]
+    VIA_HOP_SPLIT_REGEXP = /\s*,\s*(?=SIP\/)/.freeze
+
     # Parses a raw SIP message string into a {SIPRequest} or {SIPResponse}.
     #
     # In lenient mode (default), unrecognized methods, status codes, and
@@ -40,14 +56,12 @@ module RSIP
     # @see .lazy_parse
     # @see .deep_parse
     def parse(data, options = {})
-      options = (options || {}).with_indifferent_access
+      options = (options.nil? || options.empty?) ? Parser::EMPTY_OPTIONS : options.with_indifferent_access
       raise SIPError.new('Bad Message Type') if data.nil? || data.empty?
 
       # RFC 3261 s.7.1 requires CRLF; we accept bare LF for real-world compatibility.
       data = _normalize_line_endings(data)
 
-      _ = {}.with_indifferent_access
-      _ = []
       i = 0
 
       # §1: Collect all lines from header block (before CRLF-CRLF)
@@ -192,7 +206,7 @@ module RSIP
 
       header_lines.each do |entry|
         line = entry[:line]
-        if line =~ /\A[ \t]/
+        if line =~ CONTINUATION_LINE_REGEXP
           if current
             current = { line: "#{current[:line]} #{line.lstrip}", number: current[:number] }
           end
@@ -224,12 +238,12 @@ module RSIP
     # @return [Array<Hash>] one entry per hop, each with `:line` and `:number`
     def _expand_via_hops(entry)
       line = entry[:line]
-      match = line.match(/\A(Via|v)\s*:\s*/i)
+      match = line.match(VIA_HEADER_PREFIX_REGEXP)
       return [entry] unless match
 
       key    = match[1]
       value  = line[match.end(0)..-1]
-      hops   = value.split(/\s*,\s*(?=SIP\/)/)
+      hops   = value.split(VIA_HOP_SPLIT_REGEXP)
       return [entry] if hops.length <= 1
 
       hops.map { |hop| { line: "#{key}: #{hop}", number: entry[:number] } }

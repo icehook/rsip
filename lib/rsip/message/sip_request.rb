@@ -96,16 +96,15 @@ module RSIP
       end
 
       # Returns the parsed Request-URI as a {SIPURI} object.
-      # The URI is parsed from the heading on first access unless +reload+ is true.
+      # The result is memoized after the first call. Pass +reload: true+ to
+      # force re-parsing from the heading (e.g. after mutating the heading).
       #
-      # @param reload [Boolean] when true, returns the raw cached value instead of re-parsing
+      # @param reload [Boolean] when true, forces re-parsing and updates the cache
       # @return [SIPURI, nil]
       def request_uri(reload = false)
-        if reload
-          @request_uri
-        else
-          @request_uri = Parser.value_to_sip_uri @heading[:uri]
-        end
+        return @request_uri if !reload && defined?(@request_uri)
+
+        @request_uri = Parser.value_to_sip_uri @heading[:uri]
       end
 
       # Returns all headers matching the given name.
@@ -240,9 +239,13 @@ module RSIP
       end
 
       # Returns the raw body string (everything after the CRLF-CRLF separator).
+      # Returns an empty string for messages that have no body content.
+      # Result is memoized after the first call.
       # @return [String, nil]
       def body
-        @data.to_s.split("\r\n\r\n", 2)[1]
+        return @body_cache if defined?(@body_cache)
+
+        @body_cache = @data.to_s.split("\r\n\r\n", 2)[1]
       end
 
       # Forces eager parsing of all header values and the request URI.
@@ -426,8 +429,9 @@ module RSIP
 
       private
 
-      # Extracts the branch parameter from the top Via header.
+      # Extracts the branch parameter from the top Via header using O(1) hash lookup.
       # Returns nil if no Via header exists or no branch parameter is present.
+      # RFC 3261 Section 17.2.3: the branch param uniquely identifies a transaction.
       #
       # @return [String, nil]
       def _top_via_branch
@@ -438,16 +442,9 @@ module RSIP
         return unless parsed && parsed.object.is_a?(Hash)
 
         params = parsed.object["params"]
-        return unless params && params.respond_to?(:each_pair)
+        return unless params && params.respond_to?(:[])
 
-        branch = nil
-        params.each_pair do |key, value|
-          if key.to_s.downcase == "branch"
-            branch = value
-            break
-          end
-        end
-
+        branch = params["branch"] || params[:branch]
         branch unless branch.nil? || branch.empty?
       end
     end
