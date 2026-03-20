@@ -1,5 +1,32 @@
 # Overview
 
+## 0.6.0
+
+### Added
+
+* **Agent Tier (Opt-in, Ruby 3.3+)**: New optional user agent tier (`require "rsip/agent"`) for full SIP UA functionality
+* `RSIP::Agent` -- main agent class with `run` (blocking), `start` (background thread), `stop(timeout)` lifecycle, and thread-safe `send_message` API
+* `RSIP::Agent::Configuration` -- block-based DSL for agent config with nested `sip`, `transport`, and `logging` sections; eager validation; supports `RSIP::Agent.from_config(path)` YAML loading with optional override block
+* `RSIP::Agent` event system: `on(event_name, &block)`, `emit(event_name, *args)`, `emit_async(event_name, *args)` with ordered multi-handler dispatch and exception isolation; supported events: `:registered`, `:registration_failed`, `:message`, `:message_sent`, `:message_failed`, `:unregistered`, `:transport_up`, `:transport_down`
+* `RSIP::Registration::Client` -- pure state machine for RFC 3261 REGISTER lifecycle: UNREGISTERED → REGISTERING → REGISTERED → REFRESHING → UNREGISTERING; handles 401/407 digest auth challenges (max 3 retries); auto-refresh at `expires/2`; generates unique call-ids and CSeq
+* `RSIP::Outbound::Flow` -- tracks transport connections with unique flow tokens; monitors creation, last-activity timestamps, and failure state (RFC 5626)
+* `RSIP::Outbound::KeepAlive` -- CRLF keep-alive timer for TCP/WSS connections; default 25s interval; suppresses keep-alive on pending transactions; transport-aware (UDP disabled)
+* `RSIP::Outbound` negotiation -- Contact header `+sip.instance` and `reg-id` parameters (RFC 5626 Section 6.2); outbound support detection via `Supported`/`Require` headers; explicit non-outbound fallback
+* Full end-to-end workflow tests covering agent lifecycle, YAML config loading, concurrent message sends, event ordering, error isolation, thread safety, and configuration validation
+* Comprehensive security review with threat model documentation in `docs/SECURITY.md` covering credential handling, URI injection prevention, DOS limits, thread-safety, signal handling, and error message leakage
+
+### Changed
+
+* Agent tier requires Ruby >= 3.3 and async gems (`async ~> 2.0`, `async-io ~> 1.0`, `async-websocket ~> 0.26`, `io-event ~> 1.0`). Core tier remains Ruby >= 2.4 compatible with no new dependencies.
+* `RSIP::Agent::Configuration` and `Agent` classes override `inspect` to prevent credential exposure in debug output
+
+### Security
+
+* Configuration validation is eager: all errors collected and reported together; URIs validated via core RSIP parser; YAML loading blocks aliases via `Psych.safe_load(aliases: false)`
+* Credentials never logged in debug output; `inspect` methods overridden to hide internal state
+* Max 3 registration auth retries prevents infinite loops on bad credentials; configurable timeouts (default register_expires: 3600s, keep_alive: 25s)
+* Thread-safe message/event queues protected by Mutex/ConditionVariable; `send_message` safe from any thread; handler exceptions isolated from run loop
+
 ## 0.5.0
 
 ### Added
@@ -14,10 +41,17 @@
 * `ParsedValue#to_plain` -- recursively converts a wrapped parsed value to plain Ruby; `SIPURI` and `SIPUser` objects are converted via their `to_h` methods; Arrays and Hash values are recursively processed
 * `Header::AllowEventsHeader` -- typed header class for `Allow-Events` (RFC 3265 Section 7.2.2); parses comma-separated event package names into an Array of strings; compact form `u`
 * `Header::SessionExpiresHeader` -- typed header class for `Session-Expires` (RFC 4028 Section 4); parses delta-time as Integer plus optional `;refresher` and other params into `{ "expires" => Integer, "params" => Hash }`; compact form `x`
+* `RSIP::Message::MessageHelper` -- RFC 3428 Section 4 MESSAGE request builder; `build_message` (aliased as `build`) constructs a `SIPRequest` with method `MESSAGE`, correct `CSeq` token, and auto-computed `Content-Length`; defaults `Content-Type` to `text/plain`
+* `RSIP::Transport::UDP` -- UDP socket wrapper; enforces configurable MTU (default 1300 bytes); raises `MessageTooLargeError` on oversized payloads; `send_datagram`, `receive_datagram`, `local_address`, and `close`
+* `RSIP::Transport::TCP` -- pooled TCP connection manager; buffers incoming bytes and extracts complete SIP messages by `Content-Length` framing (RFC 3261 Section 18.4); `send_message`, `receive_message`, `close_connection`, `close_all`; supports injected connector for async or test use
+* `RSIP::Transport::WebSocket` -- WebSocket transport wrapping `Async::WebSocket::Client`; `connect`, `send_message`, `receive_message`, `connected?`, `close`; supports injected client factory for testing
+* `RSIP::Transport::Manager` -- selects UDP or TCP based on payload size vs. `max_udp_bytes` threshold; stamps outgoing Via headers via `RSIP::Proxy::ViaHelper`; `send_request`, `receive_inbound` (adds `received`/`rport` to top Via and optionally matches transactions), and `select_transport`
+* `require "rsip/agent"` -- agent-tier entry point; raises `LoadError` on Ruby < 3.3 or missing async gems; loads the full transport layer
 
 ### Fixed
 
 * Via headers with multiple comma-separated hops on a single line (RFC 3261 Section 7.3.1) are now correctly expanded into individual `ViaHeader` objects. Previously the second and subsequent hops were absorbed into the `branch` parameter value of the first hop, breaking `transaction_id`, `remove_top_via`, and `validate_top_via` for multi-hop messages.
+* Ruby < 2.7 compatibility: replaced `[n..]` endless-range slicing with `[n..-1]` in `RSIP::Dialog`, `RSIP::Message`, `RSIP::Message::Body`, and `RSIP::SDP`; replaced `Hash#transform_keys` with `each_with_object` in `RSIP::Message::Body::MIMEType` for Ruby 2.4 compatibility
 
 ## 0.4.0
 

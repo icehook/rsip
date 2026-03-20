@@ -1,7 +1,7 @@
 # RSIP Project Architecture Blueprint
 
 > Generated: 2026-03-20
-> Version: 0.2.9
+> Version: 0.6.0
 > Language: Ruby (gem)
 > RFC basis: RFC 3261 (SIP), RFC 3263 (DNS), RFC 3966 (tel URI), RFC 2782 (SRV), RFC 2396 (URI)
 

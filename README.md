@@ -4,7 +4,7 @@ A Ruby gem for parsing and building SIP (Session Initiation Protocol) messages, 
 
 RSIP intentionally does not aim for full RFC compliance. It targets common carrier-grade needs: number portability (NPDI/RN), ANI extraction, dial code parsing, and routing-number lookups.
 
-**Version:** 0.5.0 | **Author:** <klarrimore@icehook.com> | **Repo:** [github.com/icehook/rsip](https://github.com/icehook/rsip)
+**Version:** 0.6.0 | **Author:** <klarrimore@icehook.com> | **Repo:** [github.com/icehook/rsip](https://github.com/icehook/rsip)
 
 ---
 
@@ -31,6 +31,9 @@ RSIP intentionally does not aim for full RFC compliance. It targets common carri
 - [Registrar](#registrar)
 - [Proxy Helpers](#proxy-helpers)
 - [Transaction State Machines](#transaction-state-machines)
+- [Agent Tier](#agent-tier)
+- [Transport Layer](#transport-layer)
+- [MESSAGE Requests](#message-requests)
 - [Development](#development)
 - [Interactive Console](#interactive-console)
 - [Contributing](#contributing)
@@ -78,6 +81,127 @@ require "rsip/agent"
 - Focus: transport, registration, outbound, and user-agent lifecycle
 
 If you only need parsing or messaging helpers, use `require "rsip"` only.
+
+---
+
+## Agent Tier
+
+`require "rsip/agent"` activates the networking transport layer. It requires Ruby >= 3.3 and the async gem family.
+
+```ruby
+require "rsip"
+require "rsip/agent"
+```
+
+This loads `RSIP::Transport::Manager`, `RSIP::Transport::UDP`, `RSIP::Transport::TCP`, and `RSIP::Transport::WebSocket`. If any of the async gems (`async`, `async-io`, `async-websocket`) are absent, a descriptive `LoadError` is raised immediately.
+
+**Required gems for the agent tier:**
+
+```ruby
+gem "async",           "~> 2.0"
+gem "async-io",        "~> 1.0"
+gem "async-websocket", "~> 0.26"
+gem "io-event",        "~> 1.0"
+```
+
+---
+
+## Transport Layer
+
+The transport layer provides low-level send/receive primitives for UDP, TCP, and WebSocket. All classes are loaded by `require "rsip/agent"`. They are plain Ruby objects with no threading or event loop dependency -- you supply the I/O runtime (e.g. Async).
+
+### RSIP::Transport::UDP
+
+Wraps a UDP socket. Raises `MessageTooLargeError` when the payload exceeds the configured MTU (default 1300 bytes).
+
+```ruby
+udp = RSIP::Transport::UDP.new("0.0.0.0", 5060)
+
+udp.send_datagram("MESSAGE sip:bob@example.com SIP/2.0\r\n...", "203.0.113.1", 5060)
+
+result = udp.receive_datagram
+result[:data]  # => raw SIP string
+result[:host]  # => sender IP
+result[:port]  # => sender port
+
+udp.local_address  # => { host: "0.0.0.0", port: 5060 }
+udp.close
+```
+
+### RSIP::Transport::TCP
+
+Manages a pool of persistent TCP connections. Buffers incoming bytes and extracts complete SIP messages using `Content-Length` framing (RFC 3261 Section 18.4).
+
+```ruby
+tcp = RSIP::Transport::TCP.new
+
+# Send -- opens a connection if one is not already cached
+socket = tcp.send_message(raw_sip_string, "203.0.113.1", 5060)
+
+# Receive a complete SIP message from an open socket
+raw = tcp.receive_message(socket)
+RSIP::Message.parse(raw)
+
+tcp.close_connection("203.0.113.1", 5060)
+tcp.close_all
+```
+
+You can inject a custom connector for testing or async I/O:
+
+```ruby
+tcp = RSIP::Transport::TCP.new(
+  :connector => ->(host, port) { MyAsyncSocket.connect(host, port) }
+)
+```
+
+### RSIP::Transport::WebSocket
+
+Wraps a WebSocket client connection. By default uses `Async::WebSocket::Client` from the `async-websocket` gem.
+
+```ruby
+ws = RSIP::Transport::WebSocket.new("wss://sip.example.com")
+
+ws.connect
+ws.send_message(raw_sip_string)
+frame = ws.receive_message
+
+ws.connected?   # => true / false
+ws.close
+```
+
+Inject a custom client factory for testing:
+
+```ruby
+ws = RSIP::Transport::WebSocket.new(nil, :client_factory => ->(url) { FakeWSClient.new(url) })
+```
+
+### RSIP::Transport::Manager
+
+Selects the appropriate transport for an outgoing request, stamps a Via header via `RSIP::Proxy::ViaHelper`, dispatches the message, and optionally matches inbound messages to active transactions.
+
+```ruby
+require "rsip/agent"
+
+manager = RSIP::Transport::Manager.new(
+  { :udp => RSIP::Transport::UDP.new("0.0.0.0", 5060),
+    :tcp => RSIP::Transport::TCP.new },
+  :sent_by    => "proxy.example.com:5060",
+  :max_udp_bytes => 1300
+)
+
+# Outbound -- transport is selected automatically (udp for small, tcp for large)
+result = manager.send_request(invite_request, :host => "203.0.113.1", :port => 5060)
+result[:transport]  # => :udp or :tcp
+result[:request]    # => stamped SIPRequest (with Via added)
+
+# Force a specific transport
+manager.send_request(invite_request, :transport => :tcp)
+
+# Inbound -- parse raw bytes, stamp received/rport on Via, match transaction
+inbound = manager.receive_inbound(raw_bytes, :source_host => "203.0.113.1", :source_port => 5060)
+inbound[:message]      # => SIPRequest or SIPResponse
+inbound[:transaction]  # => matched transaction object or nil
+```
 
 ---
 
@@ -437,6 +561,74 @@ bye = RSIP::Message::ByeHelper.build_bye(dialog)
 
 bye.method  # => "BYE"
 ```
+
+---
+
+## MESSAGE Requests
+
+`RSIP::Message::MessageHelper` builds SIP MESSAGE requests (RFC 3428 Section 4). It is included in the default `require "rsip"` load.
+
+```ruby
+request = RSIP::Message::MessageHelper.build_message(
+  "sip:bob@example.com",
+  :body     => "hello",
+  :from     => "<sip:alice@example.com>;tag=a1",
+  :to       => "<sip:bob@example.com>",
+  :call_id  => "msg-123@example.com",
+  :cseq     => 1
+)
+
+request.method   # => "MESSAGE"
+request.body     # => "hello"
+```
+
+`build` is an alias for `build_message`.
+
+**Parameters:**
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `target_uri` | String / SIPURI | required | Request-URI |
+| `:body` | String | required | Message body |
+| `:from` | String | required | From header value |
+| `:to` | String | required | To header value |
+| `:call_id` | String | required | Call-ID value |
+| `:cseq` | Integer | required | CSeq sequence number |
+| `:via` | String / nil | nil | Via value (without `"Via: "` prefix) |
+| `:content_type` | String / nil | `"text/plain"` | Content-Type value |
+| `:max_forwards` | Integer | 70 | Max-Forwards value |
+| `:additional_headers` | Array | `[]` | Extra header objects to append |
+
+**Custom Content-Type:**
+
+```ruby
+request = RSIP::Message::MessageHelper.build_message(
+  "sip:bob@example.com",
+  :body         => '{"text":"hi"}',
+  :from         => "<sip:alice@example.com>;tag=a1",
+  :to           => "<sip:bob@example.com>",
+  :call_id      => "msg-124@example.com",
+  :cseq         => 2,
+  :content_type => "application/json"
+)
+```
+
+**With extra headers:**
+
+```ruby
+trace = RSIP::Message::Header.parse_line("X-Trace-ID: abc123")
+request = RSIP::Message::MessageHelper.build_message(
+  "sip:bob@example.com",
+  :body               => "ping",
+  :from               => "<sip:alice@example.com>;tag=a1",
+  :to                 => "<sip:bob@example.com>",
+  :call_id            => "msg-125@example.com",
+  :cseq               => 3,
+  :additional_headers => [trace]
+)
+```
+
+`Content-Length` is always computed from the body's byte size.
 
 ---
 
