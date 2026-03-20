@@ -228,7 +228,7 @@ module RSIP
       return [entry] unless match
 
       key    = match[1]
-      value  = line[match.end(0)..]
+      value  = line[match.end(0)..-1]
       hops   = value.split(/\s*,\s*(?=SIP\/)/)
       return [entry] if hops.length <= 1
 

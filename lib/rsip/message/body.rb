@@ -24,7 +24,7 @@ module RSIP
         def initialize(type, subtype, params = {})
           @type = type.to_s.downcase
           @subtype = subtype.to_s.downcase
-          @params = params.transform_keys { |k| k.to_s.downcase }
+          @params = params.each_with_object({}) { |(k, v), h| h[k.to_s.downcase] = v }
         end
 
         # Returns the "type/subtype" string without parameters.
@@ -60,7 +60,7 @@ module RSIP
           subtype = m[2].downcase
 
           params = {}
-          str[m.end(0)..].scan(MIME_PARAM_REGEXP) do |k, v_quoted, v_unquoted|
+          str[m.end(0)..-1].scan(MIME_PARAM_REGEXP) do |k, v_quoted, v_unquoted|
             params[k.downcase] = v_quoted || v_unquoted.to_s.strip
           end
 

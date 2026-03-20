@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: ["master"]
+  pull_request:
+    branches: ["master"]
+
+jobs:
+  core-tests:
+    name: Core tests (Ruby ${{ matrix.ruby }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ["2.4", "2.7", "3.0", "3.2", "3.3"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+      - name: Run core specs
+        run: bundle exec rspec
+
+  agent-tests:
+    name: Agent tests (Ruby ${{ matrix.ruby }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ["2.4", "2.7", "3.0", "3.2", "3.3"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+      - name: Skip agent specs on non-3.3
+        if: matrix.ruby != '3.3'
+        run: echo "Skipping agent specs for Ruby ${{ matrix.ruby }}"
+      - name: Run agent specs on Ruby 3.3 only
+        if: matrix.ruby == '3.3' && hashFiles('spec/agent/**/*_spec.rb') != ''
+        run: bundle exec rspec spec/agent
+      - name: No-op when agent specs are absent
+        if: matrix.ruby == '3.3' && hashFiles('spec/agent/**/*_spec.rb') == ''
+        run: echo "No agent specs yet; skipping."

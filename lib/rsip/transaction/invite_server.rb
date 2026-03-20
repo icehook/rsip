@@ -36,7 +36,7 @@ module RSIP
       #   @return [Symbol] the transaction state *after* the transition
       # @!attribute [r] actions
       #   @return [Array<Hash>] ordered list of actions for the caller to execute
-      Result = Struct.new(:state, :actions, keyword_init: true)
+      Result = Struct.new(:state, :actions)
 
       # @return [Symbol] current transaction state
       #   One of +:proceeding+, +:completed+, +:confirmed+, +:terminated+.
@@ -63,8 +63,8 @@ module RSIP
         @timer_g_interval = Timers::TIMER_G
 
         @construction_result = Result.new(
-          state:   @state,
-          actions: [{ type: :send_provisional, code: 100 }]
+          @state,
+          [{ type: :send_provisional, code: 100 }]
         )
       end
 
@@ -103,26 +103,26 @@ module RSIP
         case @state
         when :proceeding
           if request.invite?
-            Result.new(state: @state, actions: [{ type: :resend_last_provisional }])
+            Result.new(@state, [{ type: :resend_last_provisional }])
           else
-            Result.new(state: @state, actions: [])
+            Result.new(@state, [])
           end
 
         when :completed
           if request.ack?
             _enter_confirmed
           elsif request.invite?
-            Result.new(state: @state, actions: [{ type: :resend_last_final }])
+            Result.new(@state, [{ type: :resend_last_final }])
           else
-            Result.new(state: @state, actions: [])
+            Result.new(@state, [])
           end
 
         when :confirmed
           # ACK retransmit — absorb silently (RFC 3261 s.17.2.1).
-          Result.new(state: @state, actions: [])
+          Result.new(@state, [])
 
         else
-          Result.new(state: @state, actions: [])
+          Result.new(@state, [])
         end
       end
 
@@ -140,24 +140,24 @@ module RSIP
       # @param response [RSIP::Message::SIPResponse] the response to send
       # @return [Result]
       def send_response(response)
-        return Result.new(state: @state, actions: []) unless @state == :proceeding
+        return Result.new(@state, []) unless @state == :proceeding
 
         code = response.status_code.to_i
 
         if code >= 100 && code <= 199
           @last_provisional = response
-          Result.new(state: @state, actions: [{ type: :send_response, response: response }])
+          Result.new(@state, [{ type: :send_response, response: response }])
 
         elsif code >= 200 && code <= 299
           # RFC 3261 s.13.3.1.4 — TU retransmits 2xx; IST moves to terminated.
           @state = :terminated
-          Result.new(state: @state, actions: [{ type: :send_response, response: response }])
+          Result.new(@state, [{ type: :send_response, response: response }])
 
         elsif code >= 300 && code <= 699
           _enter_completed(response)
 
         else
-          Result.new(state: @state, actions: [])
+          Result.new(@state, [])
         end
       end
 
@@ -178,36 +178,36 @@ module RSIP
       def timer_fired(name)
         case name
         when :timer_g
-          return Result.new(state: @state, actions: []) unless @state == :completed
+          return Result.new(@state, []) unless @state == :completed
 
           # Double the retransmit interval, cap at T2 (RFC 3261 s.17.2.1).
           @timer_g_interval = [@timer_g_interval * 2, Timers::T2].min
           new_g = Timer.new(name: :timer_g, interval_ms: @timer_g_interval)
 
           Result.new(
-            state:   @state,
-            actions: [
+            @state,
+            [
               { type: :resend_last_final },
               { type: :start_timer, timer: new_g }
             ]
           )
 
         when :timer_h
-          return Result.new(state: @state, actions: []) unless @state == :completed
+          return Result.new(@state, []) unless @state == :completed
 
           # No ACK received within 64*T1 — transaction timed out (RFC 3261 s.17.2.1).
           @state = :terminated
-          Result.new(state: @state, actions: [{ type: :report_timeout }])
+          Result.new(@state, [{ type: :report_timeout }])
 
         when :timer_i
-          return Result.new(state: @state, actions: []) unless @state == :confirmed
+          return Result.new(@state, []) unless @state == :confirmed
 
           # ACK absorption period over — terminate (RFC 3261 s.17.2.1).
           @state = :terminated
-          Result.new(state: @state, actions: [])
+          Result.new(@state, [])
 
         else
-          Result.new(state: @state, actions: [])
+          Result.new(@state, [])
         end
       end
 
@@ -219,7 +219,7 @@ module RSIP
       # @return [Result]
       def transport_error
         @state = :terminated
-        Result.new(state: @state, actions: [{ type: :report_transport_error }])
+        Result.new(@state, [{ type: :report_transport_error }])
       end
 
       private
@@ -246,7 +246,7 @@ module RSIP
 
         actions << { type: :start_timer, timer: Timer.new(name: :timer_h, interval_ms: Timers::TIMER_H) }
 
-        Result.new(state: @state, actions: actions)
+        Result.new(@state, actions)
       end
 
       # Transitions into +:confirmed+, starts Timer I, and cancels Timers G & H.
@@ -261,8 +261,8 @@ module RSIP
         interval_i = @transport == :udp ? Timers::TIMER_I : 0
 
         Result.new(
-          state:   @state,
-          actions: [
+          @state,
+          [
             { type: :cancel_timer, name: :timer_g },
             { type: :cancel_timer, name: :timer_h },
             { type: :start_timer,  timer: Timer.new(name: :timer_i, interval_ms: interval_i) }

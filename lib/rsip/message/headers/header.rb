@@ -202,7 +202,7 @@ module RSIP
           return unless m
 
           params = {}
-          v[m.end(0)..].scan(VIA_PARAM_REGEXP).each do |k, val|
+          v[m.end(0)..-1].scan(VIA_PARAM_REGEXP).each do |k, val|
             params[k.strip] = val.to_s.strip
           end
 

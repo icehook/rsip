@@ -1,0 +1,1316 @@
+plan_id: rsip-ua-phases
+objective: |
+  Implement a parse-first, two-tier architecture in one gem. Core tier remains
+  the default developer path for messaging/parsing on Ruby 2.4+ via require
+  "rsip". Agent tier remains opt-in for full SIP UA behavior on Ruby 3.3+ via
+  require "rsip/agent". Implement in 5 phases: Ruby 2.4 compat (core), MESSAGE
+  support (core), transport layer (agent), registration client (agent),
+  outbound/NAT traversal (agent), and public Agent API (agent).
+
+created_at: "2026-03-20T00:00:00Z"
+created_by: GitHub Copilot
+status: in_progress
+research_confidence: high
+
+tldr: |
+  RSIP stays parse-first while still gaining optional UA features in the same
+  gem. Core tier is the default path and remains Ruby 2.4+ friendly. Agent
+  tier is clearly opt-in and Ruby 3.3+ only. Agent dependencies are declared in
+  the gemspec with clear optional-path documentation, and CI skips agent tests
+  on non-3.3 jobs. Deliverables remain incremental and aligned with RFC 3261,
+  3263, 3428, 5626, and 7118.
+
+open_questions: []
+
+decisions:
+  - "Dependency strategy: declare core + agent dependencies in gemspec with explicit docs for parse-first usage and agent opt-in loading."
+  - "Developer experience priority: parse-first documentation and examples appear first in README and plan materials."
+  - "CI strategy: skip agent-tier tests on non-3.3 jobs; run agent-tier tests only on Ruby 3.3+ jobs."
+
+execution_now:
+  phase_focus: "Phase 0 + Phase 1"
+  sequencing:
+    - "task-001"
+    - "task-002"
+    - "task-003"
+    - "task-004"
+    - "task-005"
+    - "task-006"
+    - "task-007"
+    - "task-008"
+  active_task: "task-008"
+  immediate_commands:
+    - "bundle exec rspec spec/lib/rsip/transaction"
+    - "bundle exec rspec spec/lib/rsip/message"
+    - "bundle exec rspec"
+  done_definition_phase_0:
+    - "All listed Ruby 2.4 compatibility changes merged with no behavior regression"
+    - "Core suite passes on current Ruby"
+    - "CI matrix includes Ruby 2.4+ core path and skips agent tests outside Ruby 3.3"
+  done_definition_phase_1:
+    - "MESSAGE helper and defaults implemented"
+    - "Round-trip parse/build specs for MESSAGE pass"
+    - "Core parse-first docs updated with MESSAGE examples"
+
+pre_mortem:
+  overall_risk_level: medium
+
+  critical_failure_modes:
+    - scenario: |
+        Async/fiber scheduler behavior differs subtly between Ruby 3.3 versions
+        or when running inside a Rails app that also uses Async. Race conditions
+        emerge under load (100+ messages/second). Debugging is difficult because
+        it's timing-dependent.
+      likelihood: medium
+      impact: critical
+      mitigation: |
+        Deep integration testing with load (use Apache JMeter or similar to
+        generate realistic SIP load). Run Phase 2 tests in CI against a
+        containerized FreeSWITCH instance. Keep async gem pinned to tested
+        versions; document known constraints in README.
+
+    - scenario: |
+        TCP/WSS connection pool leaks references to sockets when exceptions occur
+        during partial reads or frame parsing. Connections accumulate over hours
+        of operation; agent eventually runs out of file descriptors.
+      likelihood: medium
+      impact: critical
+      mitigation: |
+        Add comprehensive error-handling tests for transport layer (simulate
+        socket errors, malformed frames, EOF mid-message). Use Ruby's GC stats
+        in tests to detect unclosed file handles. Add connection pool metrics
+        (open/closed/reused counts) for observability.
+
+    - scenario: |
+        Registration 401/407 auth loop enters infinite retry if the stored
+        password is wrong or the realm changes unexpectedly. Agent burns CPU
+        retrying with the same credentials.
+      likelihood: medium
+      impact: high
+      mitigation: |
+        Implement explicit retry limit (max 3 auth challenges per REGISTER).
+        Log each challenge with timestamp and reason. Emit :registration_failed
+        event after max retries so the application can intervene.
+
+    - scenario: |
+        Thread safety boundary between the Async reactor and external interface
+        is not properly enforced. A developer calls Agent#send_message from
+        multiple threads without synchronization; messages are dropped or
+        corrupted.
+      likelihood: high
+      impact: high
+      mitigation: |
+        Use a thread-safe Async::Queue to serialize all commands to the reactor.
+        Document thread-safety guarantees explicitly in Agent class docstring.
+        Provide a code example showing correct multi-threaded usage.
+
+    - scenario: |
+        Agent configuration validation is too permissive initially; later
+        developers add URIs that are technically valid SIP but cause parse errors
+        at runtime. The error message is cryptic (deep in parser stack).
+      likelihood: low
+      impact: medium
+      mitigation: |
+        Validate config eagerly: parse URIs, check realm format, validate
+        credential structure. Collect all validation errors and report them
+        together (not fail-fast on first error). Error messages reference RFC
+        section + provide a corrective example.
+
+    - scenario: |
+        Outbound keep-alive (CRLF for TCP/WSS) is implemented incorrectly and
+        fires too frequently or not at all, causing flows to be torn down by
+        NAT between keep-alives.
+      likelihood: low
+      impact: medium
+      mitigation: |
+        Test keep-alive with a simulated firewall (tc, iptables, or netcat
+        rules) that drops idle connections after N seconds. Verify keep-alive
+        fires below that threshold. Document the default 25s interval and
+        rationale in config docs.
+
+  assumptions:
+    - The existing core tier (message parsing, transactions, dialog, auth,
+      registrar) is stable and will not be rewritten.
+    - async gem 2.0+ is mature enough for production SIP load; no custom fiber
+      scheduler needed.
+    - Ruby 3.3+ is available in the production environment where the agent tier
+      will run.
+    - Developers will not embed RSIP agent directly in existing Rails apps
+      without understanding Async's interaction with Puma/Sidekiq (this is a
+      known constraint documented in the README, not a bug).
+
+implementation_specification:
+  code_structure: |
+    Core tier (loaded by `require "rsip"`) remains unchanged, with syntax fixes
+    only applied to files in the compatibility table. No new core classes or
+    modules are added.
+
+    Agent tier (loaded by `require "rsip/agent"`) introduces 5 new module trees:
+    - lib/rsip/transport/       — UDP, TCP, WebSocket transports
+    - lib/rsip/registration/    — Registration state machine and client
+    - lib/rsip/outbound/        — Flow management and keep-alive
+    - lib/rsip/agent.rb         — Public API entry point
+    - lib/rsip/agent/           — Agent internals (config, events, lifecycle)
+
+    All agent files check Ruby >= 3.3 at load time and raise a clear LoadError
+    if the runtime is too old.
+
+    Entry point: lib/rsip/agent.rb loads async, then all agent submodules.
+
+  affected_areas:
+    - lib/rsip/transaction/ (Phase 0: keyword_init fixes only)
+    - lib/rsip/message/body.rb (Phase 0: transform_keys fix)
+    - lib/rsip/sdp.rb (Phase 0: endless range fixes)
+    - lib/rsip/dialog.rb (Phase 0: endless range fixes)
+    - lib/rsip/message.rb (Phase 0: endless range fixes)
+    - lib/rsip/message/headers/header.rb (Phase 0: endless range fixes)
+    - lib/rsip/message/ (Phase 1: MessageHelper addition)
+    - lib/rsip/transport/ (Phase 2: new module tree, CREATED)
+    - lib/rsip/registration/ (Phase 3: new module tree, CREATED)
+    - lib/rsip/outbound/ (Phase 4: new module tree, CREATED)
+    - lib/rsip/agent.rb (Phase 5: new file, CREATED)
+    - lib/rsip/agent/ (Phase 5: new module tree, CREATED)
+    - spec/ (all phases: new test files for each component)
+    - .github/workflows/ (Phase 0: add Ruby 2.4+ test matrix)
+    - rsip.gemspec (all phases: dependency requirements and tier distinctions)
+    - README.md (parse-first guidance and opt-in agent usage)
+
+  component_details:
+    - component: Phase 0 (Ruby 2.4 Compat)
+      responsibility: |
+        Ensure all core parsing and protocol code runs on Ruby 2.4+. Replace
+        keyword_init Structs, endless ranges, and 2.5+ methods with equivalent
+        2.4-compatible syntax. All changes are syntactic; no behavior changes.
+      interfaces:
+        - No new public APIs. All existing signatures unchanged.
+
+    - component: Phase 1 (MESSAGE Support)
+      responsibility: |
+        Build SIP MESSAGE requests and responses. This is a core, non-I/O layer
+        addition. No network code. Pure builder pattern.
+      interfaces:
+        - "RSIP::Message::MessageHelper.build(target_uri, body, from, to, call_id, cseq, via, content_type: 'text/plain') → SIPRequest"
+        - "SIPRequest#message? → Boolean (auto-generated predicate)"
+
+    - component: Phase 2 (Async Transport)
+      responsibility: |
+        Multiplex UDP, TCP, and WSS transports on a single Async fiber loop.
+        Handle message framing, connection pooling, Via stamping, and transport
+        selection based on DNS results or explicit URI params.
+      interfaces:
+        - "RSIP::Transport::UDP — send/recv datagrams via Async::IO"
+        - "RSIP::Transport::TCP — persistent connections, Content-Length framing, pool"
+        - "RSIP::Transport::WebSocket — WSS via async-websocket, one frame = one message"
+        - "RSIP::Transport::Manager — select transport, dispatch to Transaction::Layer, stamp Via"
+
+    - component: Phase 3 (Registration)
+      responsibility: |
+        REGISTER with a SIP proxy, handle 401/407 challenges, maintain
+        registration via periodic re-registration, unregister on shutdown.
+      interfaces:
+        - "RSIP::Registration::Client — state machine (UNREGISTERED → REGISTERING → REGISTERED → REFRESHING → UNREGISTERING)"
+        - "Client#register → fiber, handles auth challenges, emits :registered or :registration_failed"
+
+    - component: Phase 4 (Outbound)
+      responsibility: |
+        Maintain reliable connections through NAT using RFC 5626. Track flows,
+        generate instance IDs and reg-ids, implement CRLF keep-alive, detect
+        flow failure, re-establish.
+      interfaces:
+        - "RSIP::Outbound::Flow — identifies a transport connection"
+        - "RSIP::Outbound::KeepAlive — CRLF timer for TCP/WSS"
+
+    - component: Phase 5 (Agent API)
+      responsibility: |
+        Single entry point that handles config loading, lifecycle (run/start/stop),
+        event dispatch, and thread-safe external interface (send_message). Hides
+        protocol complexity behind a conventional, modern Ruby DSL.
+      interfaces:
+        - "RSIP::Agent.new { |c| c.sip { |sip| ... }; c.transport { |t| ... }; c.on(:event) { ... } }"
+        - "RSIP::Agent.from_config(path) → Agent"
+        - "Agent#run → blocking, starts reactor and event loop"
+        - "Agent#start / #stop → non-blocking pair for embedding"
+        - "Agent#send_message(to, body, content_type:) → message_id or fires :message_sent / :message_failed"
+        - "Agent#registered?, #connected? → Boolean"
+
+  dependencies:
+    - component: Phase 1 (MESSAGE)
+      relationship: depends_on Phase 0
+      comment: "No hard dependency, but phase 0 must complete before release"
+
+    - component: Phase 2 (Transport)
+      relationship: depends_on Phase 0
+      comment: "Transport is independent feature; phase 0 must complete before release"
+
+    - component: Phase 3 (Registration)
+      relationship: depends_on Phase 2
+      comment: "Registration needs Transport to REGISTER with proxy"
+
+    - component: Phase 4 (Outbound)
+      relationship: depends_on Phase 3
+      comment: "Outbound manages flows created by Registration"
+
+    - component: Phase 5 (Agent API)
+      relationship: depends_on Phase 2, Phase 3, Phase 4
+      comment: "Agent composes Transport, Registration, Outbound. Can use Phase 1 MESSAGE if available"
+
+  integration_points:
+    - "Phase 2 Transport#Manager feeds parsed messages to RSIP::Transaction::Layer"
+    - "Phase 2 Transport uses RSIP::Message.parse (core)"
+    - "Phase 2 Transport uses RSIP::Message::Resolver for DNS (core)"
+    - "Phase 2 Transport uses Proxy::ViaHelper for via stamping (core)"
+    - "Phase 3 Registration uses Transport::Manager from Phase 2"
+    - "Phase 3 Registration uses Auth::DigestResponse (core) for challenge handling"
+    - "Phase 4 Outbound feeds keep-alive through Transport from Phase 2"
+    - "Phase 5 Agent integrates all layers and exposes high-level API"
+
+tasks:
+  - id: task-001
+    title: Fix keyword_init in transaction files
+    description: |
+      Replace Struct.new(:state, :actions, keyword_init: true) with
+      positional Struct.new(:state, :actions). Update all Result.new(state: ..., 
+      actions: ...) calls to Result.new(..., ...) positional form. Fix all 4 
+      transaction files (invite_client, invite_server, non_invite_client,
+      non_invite_server).
+    agent: gem-implementer
+    priority: high
+    status: completed
+    dependencies: []
+    context_files:
+      lib/rsip/transaction/invite_client.rb: "Has keyword_init: true on line 35"
+      lib/rsip/transaction/invite_server.rb: "Has keyword_init: true on line 39"
+      lib/rsip/transaction/non_invite_client.rb: "Has keyword_init: true on line 28"
+      lib/rsip/transaction/non_invite_server.rb: "Has keyword_init: true on line 26"
+    estimated_effort: small
+    estimated_files: 4
+    estimated_lines: 50
+    focus_area: Phase 0
+    verification:
+      - "All 4 files compile without syntax error"
+      - "All Result.new calls updated consistently per file"
+      - "bundle exec rspec runs all transaction specs and passes"
+    acceptance_criteria:
+      - "Struct definitions use positional args (state, actions) not keyword"
+      - "All call sites pass state and actions as positional args"
+      - "All specs pass"
+    failure_modes:
+      - scenario: "Missed a Result.new call somewhere; specs fail when calling Result.new with keyword args"
+        likelihood: medium
+        impact: high
+        mitigation: "Grep for Result.new and verify all uses updated. Run full spec suite per file."
+
+  - id: task-002
+    title: Fix transform_keys in message/body.rb
+    description: |
+      Replace transform_keys { |k| k.to_s.downcase } with 
+      each_with_object({}) { |(k, v), h| h[k.to_s.downcase] = v } in MIMEType 
+      initialization.
+    agent: gem-implementer
+    priority: high
+    status: completed
+    dependencies: []
+    context_files:
+      lib/rsip/message/body.rb: "MIMEType.initialize line 30 uses transform_keys"
+    estimated_effort: small
+    estimated_files: 1
+    estimated_lines: 3
+    focus_area: Phase 0
+    verification:
+      - "body.rb compiles without syntax error"
+      - "MIMEType params are still lowercase after init"
+      - "bundle exec rspec spec/lib/rsip/message/body* passes"
+    acceptance_criteria:
+      - "No use of Hash#transform_keys in the file"
+      - "Result of initialization matches test expectations (lowercase keys)"
+      - "Specs pass"
+
+  - id: task-003
+    title: Fix endless ranges (Phase 0)
+    description: |
+      Replace all [n..] ending range syntax with [n..-1]. Affects:
+      - lib/rsip/sdp.rb (lines 37, 49, 52, 63, 64, 77)
+      - lib/rsip/dialog.rb (line 243)
+      - lib/rsip/message.rb (line 231)
+      - lib/rsip/message/headers/header.rb (line 205)
+    agent: gem-implementer
+    priority: high
+    status: completed
+    dependencies: []
+    context_files:
+      lib/rsip/sdp.rb: "Multiple [n..] patterns in media parsing"
+      lib/rsip/dialog.rb: "route_set[1..] at line 243"
+      lib/rsip/message.rb: "line[match.end(0)..] expansion pattern"
+      lib/rsip/message/headers/header.rb: "v[m.end(0)..] in ViaHeader parsing"
+    estimated_effort: small
+    estimated_files: 4
+    estimated_lines: 20
+    focus_area: Phase 0
+    verification:
+      - "All 4 files compile without syntax error"
+      - "Range slicing produces same results as before (unit tests for each)"
+      - "bundle exec rspec runs and passes"
+    acceptance_criteria:
+      - "No endless range syntax [n..] remains in any file"
+      - "All slicing behavior unchanged (equivalent to [n..-1])"
+      - "Specs pass"
+    failure_modes:
+      - scenario: "Off-by-one error: [n..-1] excludes the last char when [n..] included it"
+        likelihood: low
+        impact: medium
+        mitigation: "Write explicit unit tests for each slicing operation before/after fix"
+
+  - id: task-004
+    title: Add Ruby 2.4+ CI matrix and validate
+    description: |
+      Add GitHub Actions jobs that run core tier tests on Ruby 2.4+ matrix and
+      run agent tier tests only on Ruby 3.3+. Explicitly skip agent-tier specs
+      on non-3.3 jobs. Verify all core tier specs pass and document tested Ruby
+      versions in README.
+    agent: gem-devops
+    priority: high
+    status: completed
+    dependencies:
+      - task-001
+      - task-002
+      - task-003
+    context_files:
+      .github/workflows/: "Add or update CI config"
+      README.md: "Document tested Ruby versions"
+    estimated_effort: small
+    estimated_files: 2
+    estimated_lines: 30
+    focus_area: Phase 0
+    verification:
+      - "CI job runs on Ruby 2.4+ and shows passing badge"
+      - "All 1400+ core specs pass on target Ruby versions"
+    acceptance_criteria:
+      - "GitHub Actions workflow includes Ruby 2.4+ test matrix"
+      - "Agent tier test job runs only on Ruby 3.3+"
+      - "Agent tier specs are skipped on non-3.3 jobs"
+      - "All core tier tests pass"
+      - "README lists minimum Ruby version (2.4) and tested versions"
+    failure_modes:
+      - scenario: "Ruby 2.4 not available in CI; must use 2.5 or 2.6 as floor"
+        likelihood: medium
+        impact: low
+        mitigation: "Use oldest available Ruby in the CI environment; document the difference"
+
+  - id: task-005
+    title: Verify message? predicate and add test coverage
+    description: |
+      MESSAGE is already in STRICT_REQUEST_METHODS. Verify that SIPRequest#message?
+      returns true for MESSAGE requests, false for others. Add comprehensive spec
+      coverage. This task requires no code changes if the predicate already works.
+    agent: gem-implementer
+    priority: medium
+    status: completed
+    dependencies:
+      - task-001
+    context_files:
+      lib/rsip/message/parser.rb: "STRICT_REQUEST_METHODS includes MESSAGE"
+      lib/rsip/message/sip_request.rb: "define_method loop generates message?"
+      spec/lib/rsip/message/sip_request_spec.rb: "Add message? tests"
+    estimated_effort: small
+    estimated_files: 2
+    estimated_lines: 20
+    focus_area: Phase 1
+    verification:
+      - "SIPRequest#message? returns true for MESSAGE, false for INVITE/BYE/etc"
+      - "New specs pass"
+    acceptance_criteria:
+      - "Spec file includes tests for message? predicate"
+      - "Spec covers MESSAGE request, non-MESSAGE request"
+      - "All specs pass"
+
+  - id: task-006
+    title: Implement MessageHelper
+    description: |
+      Implement RSIP::Message::MessageHelper analogous to CancelHelper and
+      ByeHelper. Builds a MESSAGE request from components (target URI, body,
+      from, to, call_id, cseq, via). Pure builder, no I/O. Follows existing
+      builder pattern in core tier.
+    agent: gem-implementer
+    priority: high
+    status: completed
+    dependencies:
+      - task-005
+    context_files:
+      lib/rsip/message/cancel_helper.rb: "Template for MessageHelper design"
+      lib/rsip/message/bye_helper.rb: "Alternative template"
+      spec/lib/rsip/message/message_helper_spec.rb: "New test file"
+    estimated_effort: small
+    estimated_files: 2
+    estimated_lines: 100
+    focus_area: Phase 1
+    verification:
+      - "MessageHelper#build returns a valid SIPRequest with MESSAGE method"
+      - "Built MESSAGE serializes and parses round-trip correctly"
+      - "All params (body, from, to, call_id, cseq, via) are preserved"
+    acceptance_criteria:
+      - "lib/rsip/message/message_helper.rb exists with build method"
+      - "Specs cover body-only, with content_type, with all params"
+      - "Round-trip test: build MESSAGE, serialize, parse, verify content"
+    failure_modes:
+      - scenario: "Body encoding is UTF-8 but SIP expects byte count in Content-Length; off-by-one on multi-byte chars"
+        likelihood: low
+        impact: medium
+        mitigation: "Test with emoji and special chars; verify Content-Length matches .bytesize not .length"
+
+  - id: task-007
+    title: Handle Content-Type defaults for MESSAGE
+    description: |
+      Ensure MESSAGE bodies default to text/plain when no Content-Type is
+      specified (RFC 3428 s.4). Verify that SIPResponse to MESSAGE also
+      defaults to text/plain if body is present. Add test coverage.
+    agent: gem-implementer
+    priority: medium
+    status: completed
+    dependencies:
+      - task-006
+    context_files:
+      lib/rsip/message/body.rb: "MIMEType default handling"
+      lib/rsip/message/sip_response.rb: "Response builder default handling"
+      spec/lib/rsip/message/message_helper_spec.rb: "Extend with default tests"
+    estimated_effort: small
+    estimated_files: 2
+    estimated_lines: 30
+    focus_area: Phase 1
+    verification:
+      - "MESSAGE without Content-Type has text/plain after build"
+      - "Response to MESSAGE without Content-Type has text/plain"
+      - "Specs cover explicit Content-Type (not overridden) and absent (defaulted)"
+    acceptance_criteria:
+      - "Default behavior is RFC 3428 s.4 compliant"
+      - "Explicit Content-Type is respected"
+      - "Specs pass"
+
+  - id: task-008
+    title: Write MESSAGE integration specs
+    description: |
+      Comprehensive spec coverage for MESSAGE requests: building, serializing,
+      parsing, edge cases (empty body, large body, multiple recipients as loop).
+      Use existing fixture pattern from spec/support/blueprints.rb.
+    agent: gem-implementer
+    priority: medium
+    status: in_progress
+    dependencies:
+      - task-006
+      - task-007
+    context_files:
+      spec/support/blueprints.rb: "Add MESSAGE fixture if not already present"
+      spec/lib/rsip/message/message_helper_spec.rb: "Comprehensive test file"
+    estimated_effort: medium
+    estimated_files: 2
+    estimated_lines: 150
+    focus_area: Phase 1
+    verification:
+      - "MESSAGE build/parse round-trip for various payloads"
+      - "Content-Type handling (default, explicit, multipart)"
+      - "Edge cases: empty body, large body, special chars in body"
+      - "All specs pass"
+    acceptance_criteria:
+      - "Test file has ≥20 examples covering MESSAGE scenarios"
+      - "All specs pass on Ruby 2.4+"
+      - "Fixtures added to blueprints.rb if needed"
+
+  - id: task-009
+    title: Setup transport module structure (Phase 2)
+    description: |
+      Create the transport module tree: lib/rsip/transport/ with subdirs for
+      individual transports. Create lib/rsip/agent.rb entry point that checks
+      Ruby >= 3.3 before requiring async. Add clear dependency requirements in
+      rsip.gemspec and document parse-first vs agent-tier usage in README.
+    agent: gem-implementer
+    priority: high
+    status: pending
+    dependencies:
+      - task-004
+    context_files:
+      lib/rsip/agent.rb: "Entry point, Ruby version check"
+      lib/rsip/transport/: "Create module structure"
+      rsip.gemspec: "Declare dependency requirements"
+      README.md: "Parse-first path and agent opt-in path"
+    estimated_effort: small
+    estimated_files: 5
+    estimated_lines: 50
+    focus_area: Phase 2
+    verification:
+      - "require 'rsip' works on Ruby 2.4 without async"
+      - "require 'rsip/agent' on Ruby < 3.3 raises LoadError with clear message"
+      - "require 'rsip/agent' on Ruby 3.3+ loads successfully"
+    acceptance_criteria:
+      - "lib/rsip/transport/ directory and module tree exist"
+      - "lib/rsip/agent.rb version check present and tested"
+      - "rsip.gemspec clearly defines dependency requirements"
+      - "README leads with parse-first usage and explicitly marks agent as opt-in"
+      - "README notes agent tier Ruby 3.3+ requirement"
+    failure_modes:
+      - scenario: "async gem is not available in dev environment due to platform issues; CI fails"
+        likelihood: low
+        impact: high
+        mitigation: "Use CI job split (core matrix + Ruby 3.3 agent job) and skip agent specs on non-3.3 jobs"
+
+  - id: task-010
+    title: Implement UDP transport
+    description: |
+      Implement RSIP::Transport::UDP using Async::IO. Binds to local
+      address:port. One datagram = one SIP message. Can send and receive.
+      Handles large messages (kick to TCP if > MTU). Pure async fiber-based.
+    agent: gem-implementer
+    priority: high
+    status: pending
+    dependencies:
+      - task-009
+    context_files:
+      lib/rsip/transport/udp.rb: "New transport class"
+      spec/agent/transport/udp_spec.rb: "Loopback self-test"
+    estimated_effort: medium
+    estimated_files: 2
+    estimated_lines: 200
+    focus_area: Phase 2
+    verification:
+      - "Sends/receives datagrams over loopback (self-test)"
+      - "Handles MTU boundary (log warning or raise if message too large)"
+      - "No resource leaks (test with :ruby33 tag, check GC)"
+    acceptance_criteria:
+      - "UDP transport sends and receives valid SIP messages"
+      - "Messages > MTU are rejected or logged as error"
+      - "Tests pass on Ruby 3.3+"
+    failure_modes:
+      - scenario: "Async::IO doesn't support UDP reliably on all platforms (unusual but possible)"
+        likelihood: low
+        impact: medium
+        mitigation: "Test on Linux, macOS, Windows CI matrix; document known issues"
+
+  - id: task-011
+    title: Implement TCP transport with framing
+    description: |
+      Implement RSIP::Transport::TCP using Async::IO. Persistent connections,
+      connection pooling (keyed by remote host:port), Content-Length-based
+      message framing. Handle partial reads, EOF, connection drops. Reuse
+      connections across multiple SIP transactions (stateless forwarding).
+    agent: gem-implementer
+    priority: high
+    status: pending
+    dependencies:
+      - task-009
+    context_files:
+      lib/rsip/transport/tcp.rb: "New transport class"
+      lib/rsip/message/framing.rb: "Use Framing constants for Content-Length"
+      spec/agent/transport/tcp_spec.rb: "Connection pool, framing, partial read tests"
+    estimated_effort: large
+    estimated_files: 2
+    estimated_lines: 400
+    focus_area: Phase 2
+    verification:
+      - "Connects to TCP server, sends/receives messages"
+      - "Handles partial reads (message split across 2+ recv() calls)"
+      - "Connection pool reuses connections for subsequent sends to same host:port"
+      - "Gracefully closes connections on EOF or error; no hanging sockets"
+      - "No resource leaks (test with metrics, GC stats)"
+    acceptance_criteria:
+      - "TCP transport sends and receives valid SIP messages over persistent connections"
+      - "Framing uses Content-Length; handles partial reads"
+      - "Connection pool reduces syscalls for repeated sends to same target"
+      - "All tests pass on Ruby 3.3+"
+    failure_modes:
+      - scenario: |
+          Partial read handling is buggy: receives 100 bytes of a 200-byte message,
+          stores them, then receives final 100 bytes. On second message, the first 100
+          bytes of the prior message are incorrectly reassembled with current message.
+        likelihood: medium
+        impact: critical
+        mitigation: |
+          Implement a framing buffer per connection. Test with netcat and manually
+          fragmented messages. Use structured logging to trace frame assembly.
+
+  - id: task-012
+    title: Implement WebSocket (WSS) transport
+    description: |
+      Implement RSIP::Transport::WebSocket using async-websocket gem. Handles
+      WSS connections. One WebSocket frame = one SIP message. Via transport
+      parameter is WS or WSS. Gracefully handles socket closure, message parsing.
+    agent: gem-implementer
+    priority: high
+    status: pending
+    dependencies:
+      - task-009
+    context_files:
+      lib/rsip/transport/websocket.rb: "New transport class"
+      spec/agent/transport/websocket_spec.rb: "Mock WebSocket server test"
+    estimated_effort: medium
+    estimated_files: 2
+    estimated_lines: 250
+    focus_area: Phase 2
+    verification:
+      - "Connects to WSS endpoint, sends/receives messages in frames"
+      - "One frame = one SIP message"
+      - "Handles socket closure and reconnection"
+    acceptance_criteria:
+      - "WebSocket transport sends and receives valid SIP messages"
+      - "Frame handling is SIP-aware (one frame per message)"
+      - "Tests pass on Ruby 3.3+"
+    failure_modes:
+      - scenario: "async-websocket gem API changes between versions or has platform bugs"
+        likelihood: low
+        impact: medium
+        mitigation: "Pin async-websocket version in gemspec. Use contracted spec against mock server, not real proxy"
+
+  - id: task-013
+    title: Implement Transport::Manager and Via stamping
+    description: |
+      Implement RSIP::Transport::Manager that selects the appropriate transport
+      (UDP/TCP/WSS) based on URI params or DNS results, dispatches incoming
+      messages to RSIP::Transaction::Layer for routing, stamps Via headers on
+      outgoing requests using Proxy::ViaHelper.add_via, and handles received/
+      rport parameters on inbound Via. Configurable MTU fallback threshold.
+    agent: gem-implementer
+    priority: high
+    status: pending
+    dependencies:
+      - task-010
+      - task-011
+      - task-012
+    context_files:
+      lib/rsip/transport/manager.rb: "New orchestrator class"
+      lib/rsip/proxy/via_helper.rb: "Reuse add_via for Via stamping"
+      lib/rsip/message/resolver.rb: "Reuse DNS resolution"
+      spec/agent/transport/manager_spec.rb: "Transport selection, Via stamping, message dispatch"
+    estimated_effort: large
+    estimated_files: 2
+    estimated_lines: 400
+    focus_area: Phase 2
+    verification:
+      - "Selects UDP for small message, TCP for large message"
+      - "Stamps Via on outgoing request with auto-generated branch"
+      - "Dispatches inbound message to Transaction::Layer"
+      - "Handles received/rport on Via for NAT traversal"
+      - "No message loss or corruption in request/response round-trip"
+    acceptance_criteria:
+      - "Transport selection follows RFC 3261 rules (size threshold, URI param, DNS result)"
+      - "Via branch is unique and includes magic cookie 'z9hG4bK'"
+      - "received/rport are correctly added on inbound requests"
+      - "Inbound message is correctly dispatched to transaction layer"
+      - "All tests pass"
+    failure_modes:
+      - scenario: "Via branch collision: two simultaneous transactions get the same branch"
+        likelihood: low
+        impact: high
+        mitigation: "Use SecureRandom.hex(16) or UUID for branch; test with concurrent load generator"
+
+  - id: task-014
+    title: Write transport integration tests
+    description: |
+      Integration tests for the entire transport layer: start a mock SIP server
+      (or use FreeSWITCH in Docker), send requests, receive responses, verify
+      round-trip integrity, test transport fallback on size, test connection
+      pooling across multiple transactions, test graceful shutdown.
+    agent: gem-browser-tester
+    priority: high
+    status: pending
+    dependencies:
+      - task-013
+    context_files:
+      spec/agent/transport/integration_spec.rb: "Full stack test with mock server"
+      spec/support/mock_sip_server.rb: "Reusable mock server fixture"
+    estimated_effort: large
+    estimated_files: 2
+    estimated_lines: 300
+    focus_area: Phase 2
+    verification:
+      - "End-to-end: send INVITE via Transport::Manager, receive 100 Trying, 180 Ringing, 200 OK"
+      - "Transport fallback: send message > MTU, verify TCP used instead of UDP"
+      - "Connection pool: send 10 requests to same host, verify reuse (metrics/logging)"
+      - "Graceful shutdown: stop transport manager while active connections exist, verify clean closure"
+    acceptance_criteria:
+      - "Integration tests use realistic SIP messages"
+      - "Tests pass on Ruby 3.3+"
+      - "Transport behavior matches RFC 3261, 3263, 7118 requirements"
+    failure_modes:
+      - scenario: "Mock server is too simplistic; doesn't accurately simulate proxy behavior"
+        likelihood: medium
+        impact: medium
+        mitigation: "Use FreeSWITCH in Docker for integration tests; mock server for unit tests only"
+
+  - id: task-015
+    title: Document transport layer
+    description: |
+      Write comprehensive YARD docs for Transport, UDP, TCP, WebSocket, Manager.
+      Include RFC citations for key behaviors. Provide usage examples: basic send,
+      handle inbound, transport selection. Add troubleshooting section (connection
+      errors, frame parsing issues).
+    agent: gem-documentation-writer
+    priority: medium
+    status: pending
+    dependencies:
+      - task-013
+    context_files:
+      lib/rsip/transport/: "Add YARD docstrings to all classes"
+      docs/TRANSPORT.md: "User-facing documentation (optional but helpful)"
+    estimated_effort: medium
+    estimated_files: 2
+    estimated_lines: 200
+    focus_area: Phase 2
+    verification:
+      - "bundle exec yard doc completes without warnings"
+      - "All public methods have docstrings with RFC citations"
+      - "Usage examples are present and correct"
+    acceptance_criteria:
+      - "100% of public Transport API documented with YARD"
+      - "RFC citations present for key RFC 3261, 3263, 7118 behaviors"
+      - "At least 3 usage examples in module-level docs"
+
+  - id: task-016
+    title: Implement Registration::Client state machine
+    description: |
+      Implement RSIP::Registration::Client as a pure state machine: UNREGISTERED
+      → REGISTERING → REGISTERED → REFRESHING → UNREGISTERING → (back to
+      UNREGISTERED). Use async fiber-based transitions. On 401/407, jump to
+      auth challenge handling. On 200 OK, extract expiry and start refresh timer.
+    agent: gem-implementer
+    priority: high
+    status: pending
+    dependencies:
+      - task-013
+    context_files:
+      lib/rsip/registration/client.rb: "New state machine"
+      lib/rsip/transaction/invite_client.rb: "Template for Result/action pattern"
+      spec/agent/registration/client_spec.rb: "State transition tests"
+    estimated_effort: large
+    estimated_files: 2
+    estimated_lines: 400
+    focus_area: Phase 3
+    verification:
+      - "State transitions match diagram: UNREGISTERED → REGISTERING → REGISTERED"
+      - "401/407 triggers auth challenge handling (internal transition)"
+      - "200 OK transitions to REGISTERED; starts refresh timer at expires/2"
+      - "Unregister transitions to UNREGISTERING → UNREGISTERED"
+      - "State queries (registered?, unregistering?) work correctly"
+    acceptance_criteria:
+      - "All state transitions tested with specs"
+      - "Auth challenge handling prevents infinite loops (max 3 retries)"
+      - "Refresh timer is accurate (test with Timecop or similar)"
+      - "All tests pass"
+    failure_modes:
+      - scenario: |
+          Refresh timer fires while a REGISTERING transaction is in-flight. Two
+          concurrent REGISTER messages cause CSeq to be out of sync; proxy rejects
+          subsequent registrations.
+        likelihood: medium
+        impact: high
+        mitigation: "Queue refresh request while REGISTERING in-flight; start refresh timer only after 200 OK"
+
+  - id: task-017
+    title: Handle 401/407 auth challenges in registration
+    description: |
+      When Client receives 401/407, extract the Proxy-Authenticate or WWW-Authenticate
+      header, compute digest response using Auth::DigestResponse (existing core code),
+      and re-REGISTER with Authorization header. Handle realm changes, nonce updates,
+      stale=true. Implement retry limit (max 3) to prevent infinite loops.
+    agent: gem-implementer
+    priority: high
+    status: pending
+    dependencies:
+      - task-016
+    context_files:
+      lib/rsip/registration/client.rb: "Add auth challenge handling"
+      lib/rsip/auth/digest_response.rb: "Reuse compute method"
+      spec/agent/registration/client_spec.rb: "Add auth challenge tests"
+    estimated_effort: medium
+    estimated_files: 1
+    estimated_lines: 200
+    focus_area: Phase 3
+    verification:
+      - "401/407 with Proxy-Authenticate is handled correctly"
+      - "Auth header computed correctly (matches expected digest)"
+      - "Retry limit prevents infinite loop on bad credentials"
+      - "Stale=true is handled (reuse nonce on retry)"
+      - "Error event (:registration_failed) fires after max retries"
+    acceptance_criteria:
+      - "401/407 challenges are properly handled with digest auth"
+      - "Retry limit prevents hanging on credential failures"
+      - "Events fired: :registration_challenge, :registration_failed"
+      - "All tests pass"
+    failure_modes:
+      - scenario: "Digest computation is wrong (algorithm not MD5, opaque handling wrong); always fails"
+        likelihood: low
+        impact: high
+        mitigation: "Test against real proxy (e.g., FreeSWITCH with digest auth enabled); use known test vectors"
+
+  - id: task-018
+    title: Implement re-registration timer logic
+    description: |
+      Extract expiry from Contact or Expires header in 200 OK. Schedule
+      re-registration fiber at expires/2 (not full expires). On timer fire,
+      send new REGISTER with same Call-ID, incremented CSeq, and new Via branch.
+      Handle edge cases: expiry = 0 (immediate unregister), expiry < 60 (clamp to safe minimum).
+    agent: gem-implementer
+    priority: high
+    status: pending
+    dependencies:
+      - task-016
+    context_files:
+      lib/rsip/registration/client.rb: "Add refresh timer logic"
+      spec/agent/registration/client_spec.rb: "Add re-registration tests"
+    estimated_effort: medium
+    estimated_files: 1
+    estimated_lines: 150
+    focus_area: Phase 3
+    verification:
+      - "Refresh timer fires at approximately expires/2"
+      - "Re-REGISTER has incremented CSeq and new Via branch"
+      - "Call-ID is preserved (same per RFC 3261 s.10.1)"
+      - "Edge case: expiry = 0 immediately unregisters"
+      - "Edge case: expiry < 60 is clamped or logged as warning"
+    acceptance_criteria:
+      - "Re-registration happens at correct interval (expires/2)"
+      - "CSeq and Via are updated correctly"
+      - "Call-ID is preserved across re-registration"
+      - "All tests pass"
+    failure_modes:
+      - scenario: "Timer precision: scheduled at expires/2 but fires 10x late, missing refresh window"
+        likelihood: low
+        impact: medium
+        mitigation: "Use Async::Task.current.reactor.schedule for precise timing; add margin (fire at expires/2.5 instead)"
+
+  - id: task-019
+    title: Write registration integration tests
+    description: |
+      Integration tests with mock SIP proxy (or FreeSWITCH): register, receive
+      200 OK, verify refresh timer fires, re-register, receive 200 OK again.
+      Test auth challenge (401/407), test unregistration (Expires: 0).
+    agent: gem-browser-tester
+    priority: high
+    status: pending
+    dependencies:
+      - task-018
+    context_files:
+      spec/agent/registration/integration_spec.rb: "Full registration workflow tests"
+      spec/support/mock_proxy.rb: "Mock proxy with auth support"
+    estimated_effort: large
+    estimated_files: 2
+    estimated_lines: 300
+    focus_area: Phase 3
+    verification:
+      - "E2E: register, receive 200 OK, emit :registered event"
+      - "E2E: refresh timer fires, re-register automatically"
+      - "E2E: 401/407 challenge, compute auth, retry, respond 200"
+      - "E2E: unregister, send Expires: 0, receive 200, state = UNREGISTERED"
+    acceptance_criteria:
+      - "All registration scenarios tested end-to-end"
+      - "Timing is accurate (refresh fires at right interval)"
+      - "Auth handling is correct and repeatable"
+      - "All tests pass"
+
+  - id: task-020
+    title: Implement Outbound::Flow management
+    description: |
+      Implement RSIP::Outbound::Flow: represents a single transport connection
+      that can carry multiple SIP transactions. Each connection gets a unique flow
+      token (generate with SecureRandom). Flow tracks its transport type, remote
+      address, creation time, last activity time. Detect flow failure (connection drop).
+    agent: gem-implementer
+    priority: medium
+    status: pending
+    dependencies:
+      - task-016
+    context_files:
+      lib/rsip/outbound/flow.rb: "New flow tracking class"
+      spec/agent/outbound/flow_spec.rb: "Flow lifecycle tests"
+    estimated_effort: small
+    estimated_files: 2
+    estimated_lines: 150
+    focus_area: Phase 4
+    verification:
+      - "Flow token is unique and properly formatted"
+      - "Flow tracks transport, remote address, timestamps"
+      - "Connection drop is detected and flow marked as failed"
+    acceptance_criteria:
+      - "Flow object represents a single connection"
+      - "Flow token scheme matches RFC 5626 expectations"
+      - "All tests pass"
+
+  - id: task-021
+    title: Implement Outbound::KeepAlive
+    description: |
+      Implement RSIP::Outbound::KeepAlive: periodic CRLF transmission on TCP/WSS
+      connections. Configurable interval (default 25s per RFC), can be disabled.
+      Fire CRLF before idle connection is torn down by NAT.
+    agent: gem-implementer
+    priority: high
+    status: pending
+    dependencies:
+      - task-020
+    context_files:
+      lib/rsip/outbound/keep_alive.rb: "New keep-alive timer"
+      spec/agent/outbound/keep_alive_spec.rb: "Keep-alive timing and behavior tests"
+    estimated_effort: medium
+    estimated_files: 2
+    estimated_lines: 150
+    focus_area: Phase 4
+    verification:
+      - "CRLF sent at configurable interval (default 25s)"
+      - "Keep-alive is disabled for UDP"
+      - "Keep-alive fires before connection idle threshold"
+      - "No keep-alive on idle connections that already have a pending transaction"
+    acceptance_criteria:
+      - "CRLF keep-alive fires at correct interval"
+      - "Configurable per transport and per agent config"
+      - "All tests pass"
+    failure_modes:
+      - scenario: "Keep-alive fires too frequently, consuming unneeded bandwidth"
+        likelihood: low
+        impact: low
+        mitigation: "Document the default 25s and rationale (typically half of NAT timeout)"
+
+  - id: task-022
+    title: Implement outbound negotiation and Contact params
+    description: |
+      Add `+sip.instance` (instance UUID) and `reg-id` parameters to Contact
+      header in REGISTER (RFC 5626 s.6.2). On 200 OK, parse Contact to detect
+      Require: outbound or Supported: outbound. If missing, fall back to simple
+      re-registration (non-outbound mode).
+    agent: gem-implementer
+    priority: medium
+    status: pending
+    dependencies:
+      - task-017
+      - task-021
+    context_files:
+      lib/rsip/registration/client.rb: "Add outbound contact params in REGISTER"
+      lib/rsip/outbound/: "Outbound negotiation logic"
+      spec/agent/outbound/outbound_spec.rb: "Negotiation and fallback tests"
+    estimated_effort: medium
+    estimated_files: 2
+    estimated_lines: 150
+    focus_area: Phase 4
+    verification:
+      - "Contact header includes +sip.instance and reg-id"
+      - "Outbound support is detected from response headers"
+      - "Fallback to non-outbound if proxy doesn't support Require: outbound"
+    acceptance_criteria:
+      - "RFC 5626 s.6.2 Contact parameters are correctly formatted"
+      - "Outbound negotiation is correct (Supported vs Require)"
+      - "Fallback to non-outbound mode is seamless"
+      - "All tests pass"
+
+  - id: task-023
+    title: Write outbound integration tests
+    description: |
+      Integration tests: register with outbound-capable proxy, verify flow
+      management, trigger connection drop, verify re-registration on new flow.
+      Test keep-alive effectiveness (simulate NAT timeout with firewall rules).
+    agent: gem-browser-tester
+    priority: medium
+    status: pending
+    dependencies:
+      - task-022
+    context_files:
+      spec/agent/outbound/integration_spec.rb: "Full outbound workflow tests"
+    estimated_effort: large
+    estimated_files: 1
+    estimated_lines: 250
+    focus_area: Phase 4
+    verification:
+      - "E2E: register with outbound, receive 200, flow established"
+      - "E2E: simulate connection drop, verify client detects via keep-alive failure"
+      - "E2E: on flow failure, re-register on new connection"
+    acceptance_criteria:
+      - "End-to-end outbound workflows tested"
+      - "Connection failure detection is automatic"
+      - "Re-establishment is transparent to app"
+      - "All tests pass"
+
+  - id: task-024
+    title: Design Agent config DSL
+    description: |
+      Design the configuration DSL (block-based, nested sections: sip, transport,
+      logging). Determine exact shape: sip.aor (URI string or SIPURI object?),
+      sip.credentials (hash with username/password, or Proc?), transport.protocols
+      (symbol array), transport.bind (string or separate host/port?). No code yet,
+      just design spec.
+    agent: gem-planner
+    priority: high
+    status: pending
+    dependencies:
+      - task-019
+    context_files: {}
+    estimated_effort: small
+    estimated_files: 0
+    estimated_lines: 0
+    focus_area: Phase 5
+    verification:
+      - "Design document captures all required config options"
+      - "Design is validated against Phase 2–4 implementation requirements"
+      - "Design is IDE-friendly (keyword args, type hints)"
+    acceptance_criteria:
+      - "Design spec includes sip, transport, logging sections"
+      - "All Phase 2–4 requirements are translatable to config options"
+      - "Design document is reviewed for clarity"
+
+  - id: task-025
+    title: Implement Agent::Configuration class
+    description: |
+      Implement RSIP::Agent::Configuration that accepts block-based DSL. Sections:
+      sip (aor, outbound_proxy, realm, credentials, register_expires, outbound,
+      instance_id), transport (protocols, bind, wss_url, keep_alive, dns_cache_ttl),
+      logging (level, output, sip_trace). Validate eagerly on construction.
+    agent: gem-implementer
+    priority: high
+    status: pending
+    dependencies:
+      - task-024
+    context_files:
+      lib/rsip/agent/configuration.rb: "New config class with DSL"
+      spec/agent/configuration_spec.rb: "Config validation and DSL tests"
+    estimated_effort: large
+    estimated_files: 2
+    estimated_lines: 400
+    focus_area: Phase 5
+    verification:
+      - "DSL accepts nested blocks: c.sip { |sip| sip.aor = ... }"
+      - "Validation: required fields (aor, outbound_proxy, credentials) must be present"
+      - "Validation: URI strings are parsed and validate"
+      - "Validation errors are collected and reported together (not fail-fast)"
+      - "Defaults are applied (register_expires=3600, keep_alive=25)"
+    acceptance_criteria:
+      - "Configuration accepts the design spec from task-024"
+      - "Validation is eager and provides clear error messages"
+      - "All config options are documented with YARD"
+      - "Specs cover valid and invalid configs"
+    failure_modes:
+      - scenario: "Validation is too strict; rejects a valid config that a real proxy would accept"
+        likelihood: medium
+        impact: medium
+        mitigation: "Be permissive: validate format (valid SIP URI) not semantics (proxy exists)"
+
+  - id: task-026
+    title: Implement config file loading
+    description: |
+      Implement Agent.from_config(path) that loads YAML config file. File format
+      maps 1:1 to DSL (same keys, same nesting). Supports programmatic override
+      after file load. No environment variable interpolation; caller handles that.
+    agent: gem-implementer
+    priority: medium
+    status: pending
+    dependencies:
+      - task-025
+    context_files:
+      lib/rsip/agent.rb: "Add from_config class method"
+      spec/agent/configuration_spec.rb: "Add file-load tests"
+      docs/example-config.yml: "Sample config file"
+    estimated_effort: small
+    estimated_files: 2
+    estimated_lines: 100
+    focus_area: Phase 5
+    verification:
+      - "YAML file loads and applies config via DSL"
+      - "Programmatic override works: from_config(path) { |c| c.sip { ... } }"
+      - "Missing file raises clear error"
+      - "Invalid YAML raises clear error"
+    acceptance_criteria:
+      - "from_config method loads and parses YAML"
+      - "Config can be overridden programmatically after load"
+      - "Error messages are clear (file not found, invalid YAML, invalid config)"
+      - "All tests pass"
+
+  - id: task-027
+    title: Implement Agent lifecycle (run, start, stop)
+    description: |
+      Implement RSIP::Agent#run (blocking, starts reactor and event loop, exits
+      on stop or fatal error), #start / #stop (non-blocking pair for embedding).
+      start spawns a background thread with reactor. stop is thread-safe.
+    agent: gem-implementer
+    priority: high
+    status: pending
+    dependencies:
+      - task-025
+    context_files:
+      lib/rsip/agent.rb: "Agent lifecycle methods"
+      spec/agent/agent_spec.rb: "Lifecycle tests"
+    estimated_effort: large
+    estimated_files: 2
+    estimated_lines: 300
+    focus_area: Phase 5
+    verification:
+      - "run blocks until stop is called (from another thread)"
+      - "start returns immediately; reactor runs in background thread"
+      - "stop is thread-safe (can be called from any thread)"
+      - "Graceful shutdown: pending transactions drain before exit"
+      - "No hanging threads or fiber leaks on stop"
+    acceptance_criteria:
+      - "Lifecycle methods work correctly in blocking and non-blocking modes"
+      - "Graceful shutdown works (pending requests complete)"
+      - "No resource leaks (test with ObjectSpace)"
+      - "All tests pass"
+    failure_modes:
+      - scenario: |
+          Graceful shutdown waits forever if a transaction is stuck in a state
+          machine (e.g., timeout for 180 Ringing never fires). App hangs on stop.
+        likelihood: medium
+        impact: high
+        mitigation: |
+          Implement shutdown timeout (force-kill after N seconds). Log hanging
+          transactions for debugging.
+
+  - id: task-028
+    title: Implement event callback system
+    description: |
+      Implement Agent#on(:event_name, &block) to register event handlers.
+      Support: :registered, :registration_failed, :message, :message_sent,
+      :message_failed, :unregistered, :transport_up, :transport_down. Multiple
+      handlers per event allowed. Handlers run in reactor context (async-safe).
+      Exceptions in handlers are caught, logged, do not crash agent.
+    agent: gem-implementer
+    priority: high
+    status: pending
+    dependencies:
+      - task-027
+    context_files:
+      lib/rsip/agent/event_loop.rb: "Event dispatcher"
+      lib/rsip/agent.rb: "on method"
+      spec/agent/agent_spec.rb: "Event dispatch tests"
+    estimated_effort: medium
+    estimated_files: 2
+    estimated_lines: 200
+    focus_area: Phase 5
+    verification:
+      - "on(:event_name) registers handler"
+      - "Multiple handlers per event work correctly"
+      - "Handlers are called with correct args (typed, documented)"
+      - "Exceptions in handlers are caught and logged"
+      - "Handler runs in reactor context (no manual sync needed)"
+    acceptance_criteria:
+      - "Event registration and dispatch work correctly"
+      - "Multiple handlers per event are executed in order"
+      - "Exceptions don't crash the agent"
+      - "All tests pass"
+
+  - id: task-029
+    title: Implement Agent#send_message
+    description: |
+      Implement Agent#send_message(to, body, content_type: "text/plain") →
+      message_id (or fires :message_sent / :message_failed callback). Thread-safe:
+      enqueues via Async::Queue. Constructs MESSAGE request, routes via Transport,
+      waits for 200 OK or error callback, fires corresponding event.
+    agent: gem-implementer
+    priority: high
+    status: pending
+    dependencies:
+      - task-028
+    context_files:
+      lib/rsip/agent.rb: "send_message method"
+      spec/agent/agent_spec.rb: "send_message tests"
+    estimated_effort: medium
+    estimated_files: 1
+    estimated_lines: 200
+    focus_area: Phase 5
+    verification:
+      - "send_message constructs MESSAGE with correct headers"
+      - "Message is routed via Transport::Manager to recipient"
+      - "On 200 OK, fires :message_sent event with message ID"
+      - "On failure, fires :message_failed event with error"
+      - "Thread-safe: can be called from external threads"
+    acceptance_criteria:
+      - "send_message is thread-safe"
+      - "MESSAGE is correctly constructed and routed"
+      - "Events are fired on success/failure"
+      - "All tests pass"
+    failure_modes:
+      - scenario: "200 OK to MESSAGE is lost before callback fires; :message_sent never fires"
+        likelihood: low
+        impact: medium
+        mitigation: |
+          Use transaction timeout (RFC 3261 s.17.1.2.2) to detect lost 200 OK.
+          Fire :message_failed on timeout.
+
+  - id: task-030
+    title: Write comprehensive Agent examples and docs
+    description: |
+      Example code: minimal agent (register + send message, <15 lines), full agent
+      with all config options, start/stop lifecycle, config file loading. Document
+      each callback: what args does it receive, when is it fired. Add troubleshooting
+      section.
+    agent: gem-documentation-writer
+    priority: medium
+    status: pending
+    dependencies:
+      - task-029
+    context_files:
+      lib/rsip/agent.rb: "YARD class and method docs"
+      docs/AGENT.md: "User guide with examples"
+      docs/example-minimal.rb: "Code example"
+      docs/example-full.rb: "Code example"
+    estimated_effort: medium
+    estimated_files: 4
+    estimated_lines: 300
+    focus_area: Phase 5
+    verification:
+      - "Examples run without error (tested manually)"
+      - "All callbacks documented with args and trigger timing"
+      - "README updated with agent tier instructions"
+    acceptance_criteria:
+      - "Agent class has comprehensive YARD docs"
+      - "≥3 working code examples in docs"
+      - "All configuration options documented"
+      - "Troubleshooting section included"
+
+  - id: task-031
+    title: Security review of Agent tier
+    description: |
+      Security review: thread-safety, credential handling (never logged in debug
+      output), URI parsing (no injection), timeout/retry limits (no DOS attacks),
+      signal handling (graceful shutdown on SIGTERM), error messages (no info
+      leakage).
+    agent: gem-reviewer
+    priority: high
+    status: pending
+    dependencies:
+      - task-029
+    context_files:
+      lib/rsip/agent/: "All agent code"
+      spec/agent/: "Security-relevant tests"
+    estimated_effort: medium
+    estimated_files: 20
+    estimated_lines: 0
+    focus_area: Phase 5
+    verification:
+      - "No credentials logged in debug output"
+      - "No URI injection vectors (URIs are validated)"
+      - "Timeout/retry limits prevent DOS (max 3 auth retries, keep-alive SIP timeout)"
+      - "Graceful shutdown handles SIGTERM"
+      - "Error messages don't leak secrets"
+    acceptance_criteria:
+      - "Security review completed; no critical issues"
+      - "Threat model documented (what the agent doesn't protect against)"
+      - "All findings resolved or documented as known limits"
+
+  - id: task-032
+    title: Final integration tests and release prep
+    description: |
+      Final end-to-end test: register, send MESSAGE, receive MESSAGE, verify
+      delivery via callback. Test against real SIP proxy (FreeSWITCH) or simulator.
+      Prepare release: update CHANGELOG, bump version, tag release.
+    agent: gem-browser-tester
+    priority: high
+    status: pending
+    dependencies:
+      - task-029
+      - task-031
+    context_files:
+      spec/agent/e2e_spec.rb: "Full end-to-end workflow"
+      CHANGELOG.md: "Prepare release notes"
+    estimated_effort: large
+    estimated_files: 2
+    estimated_lines: 250
+    focus_area: Phase 5
+    verification:
+      - "E2E: register, send MESSAGE, receive MESSAGE callback"
+      - "All tests pass on Ruby 3.3+"
+      - "No warnings or deprecations"
+    acceptance_criteria:
+      - "End-to-end workflow tested and working"
+      - "CHANGELOG updated with all changes"
+      - "Version bumped appropriately (minor, major, patch)"
+      - "Release tag created"

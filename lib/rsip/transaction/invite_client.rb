@@ -32,7 +32,7 @@ module RSIP
       #   @return [Symbol] current state after the event
       # @!attribute actions
       #   @return [Array<Hash>] ordered list of actions the caller must perform
-      Result = Struct.new(:state, :actions, keyword_init: true)
+      Result = Struct.new(:state, :actions)
 
       # @return [Symbol] current state of the transaction
       attr_reader :state
@@ -82,7 +82,7 @@ module RSIP
           handle_response_in_completed(response)
         when :terminated
           # RFC 3261 s.17.1.1.2 – ignore all responses in terminated state
-          Result.new(state: @state, actions: [])
+          Result.new(@state, [])
         end
       end
 
@@ -99,7 +99,7 @@ module RSIP
         when :timer_d
           handle_timer_d
         else
-          Result.new(state: @state, actions: [])
+          Result.new(@state, [])
         end
       end
 
@@ -111,7 +111,7 @@ module RSIP
       def transport_error
         # RFC 3261 s.17.1.4 – transport errors terminate the transaction
         @state = :terminated
-        Result.new(state: @state, actions: [{ type: :report_transport_error }])
+        Result.new(@state, [{ type: :report_transport_error }])
       end
 
       private
@@ -151,7 +151,7 @@ module RSIP
           actions << { type: :start_timer, timer: timer_d }
         end
 
-        Result.new(state: @state, actions: actions)
+        Result.new(@state, actions)
       end
 
       # Handles a response received while in +:completed+.
@@ -168,7 +168,7 @@ module RSIP
           actions << { type: :send_ack }
         end
 
-        Result.new(state: @state, actions: actions)
+        Result.new(@state, actions)
       end
 
       # Handles Timer A firing.
@@ -176,7 +176,7 @@ module RSIP
       #
       # @return [Result]
       def handle_timer_a
-        return Result.new(state: @state, actions: []) unless @state == :calling
+        return Result.new(@state, []) unless @state == :calling
 
         # Retransmit the request
         actions = [{ type: :retransmit_request }]
@@ -187,7 +187,7 @@ module RSIP
         # Restart Timer A with the new (doubled) interval
         actions << { type: :start_timer, timer: Timer.new(name: :timer_a, interval_ms: @timer_a_interval) }
 
-        Result.new(state: @state, actions: actions)
+        Result.new(@state, actions)
       end
 
       # Handles Timer B firing.
@@ -195,11 +195,11 @@ module RSIP
       #
       # @return [Result]
       def handle_timer_b
-        return Result.new(state: @state, actions: []) unless %i[calling proceeding].include?(@state)
+        return Result.new(@state, []) unless %i[calling proceeding].include?(@state)
 
         # RFC 3261 s.17.1.1.2 – Timer B fires: inform TU of timeout; terminate
         @state = :terminated
-        Result.new(state: @state, actions: [{ type: :report_timeout }])
+        Result.new(@state, [{ type: :report_timeout }])
       end
 
       # Handles Timer D firing.
@@ -207,11 +207,11 @@ module RSIP
       #
       # @return [Result]
       def handle_timer_d
-        return Result.new(state: @state, actions: []) unless @state == :completed
+        return Result.new(@state, []) unless @state == :completed
 
         # RFC 3261 s.17.1.1.2 – Timer D fires: transaction is done
         @state = :terminated
-        Result.new(state: @state, actions: [])
+        Result.new(@state, [])
       end
 
       # Returns Timer D with the appropriate interval for the current transport.

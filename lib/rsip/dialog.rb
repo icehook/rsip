@@ -240,7 +240,7 @@ module RSIP
         { :request_uri => remote_target, :route_set => route_set.dup }
       else
         { :request_uri => route_set.first,
-          :route_set   => route_set[1..] + [remote_target].compact }
+          :route_set   => route_set[1..-1] + [remote_target].compact }
       end
     end
 

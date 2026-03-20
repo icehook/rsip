@@ -34,7 +34,7 @@ module RSIP
     #
     # @return [Array<String>] unique media type strings
     def media_types
-      media_lines.map { |l| l[2..].split(" ").first }.compact.uniq
+      media_lines.map { |l| l[2..-1].split(" ").first }.compact.uniq
     end
 
     # Returns RTP payload type integers for a given media type.
@@ -46,10 +46,10 @@ module RSIP
     # @return [Array<Integer>] RTP payload type integers for the given media type
     def codecs_for_media(media_type)
       media_lines.each_with_object([]) do |line, codecs|
-        parts = line[2..].split(" ")
-        # parts[0]=type, parts[1]=port, parts[2]=proto, parts[3..]=fmt-list
+        parts = line[2..-1].split(" ")
+        # parts[0]=type, parts[1]=port, parts[2]=proto, parts[3..-1]=fmt-list
         next unless parts[0] == media_type
-        codecs.concat(parts[3..].map(&:to_i))
+        codecs.concat(parts[3..-1].map(&:to_i))
       end
     end
 
@@ -60,8 +60,8 @@ module RSIP
     # @return [Array<Integer>] all RTP payload type integers from all media lines
     def extract_codecs
       media_lines.flat_map do |line|
-        parts = line[2..].split(" ")
-        parts[3..].map(&:to_i)
+        parts = line[2..-1].split(" ")
+        parts[3..-1].map(&:to_i)
       end
     end
 
@@ -74,7 +74,7 @@ module RSIP
     def connection_info
       c_line = @lines.find { |l| l.start_with?("c=") }
       return nil unless c_line
-      parts = c_line[2..].split(" ")
+      parts = c_line[2..-1].split(" ")
       parts[2]
     end
   end

@@ -3,6 +3,23 @@ require 'spec_helper'
 include RSIP::Message
 
 describe RSIP::Message::SIPRequest do
+  describe 'MESSAGE predicate' do
+    it 'returns true for MESSAGE requests' do
+      msg_text = "MESSAGE sip:user@example.com SIP/2.0\r\nFrom: <sip:alice@example.com>\r\nTo: <sip:user@example.com>\r\nCall-ID: msg-1@example.com\r\nCSeq: 1 MESSAGE\r\nContent-Length: 5\r\n\r\nhello"
+      request = Message.parse(msg_text, :strict => true)
+
+      request.message?.should == true
+      request.invite?.should == false
+    end
+
+    it 'returns false for non-MESSAGE requests' do
+      request = Message.parse(INVITE, :strict => true)
+
+      request.message?.should == false
+      request.invite?.should == true
+    end
+  end
+
   it 'can be built' do
     RSIP::Message::SIPRequest.new('', {}, []).should be_an_instance_of(RSIP::Message::SIPRequest)
   end

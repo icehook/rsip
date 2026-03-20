@@ -314,9 +314,12 @@ module RSIP
         ct_header = headers_by_key("content-type").first
         ct_str = ct_header ? ct_header.value : nil
 
-        # RFC 3261 Section 7.4.1: default type for INVITE is application/sdp
+        # RFC 3261 Section 7.4.1: default type for INVITE is application/sdp.
+        # RFC 3428 Section 4: default type for MESSAGE is text/plain.
         if ct_str.nil? && invite?
           ct_str = Body::DEFAULT_CONTENT_TYPE_STR
+        elsif ct_str.nil? && message?
+          ct_str = "text/plain"
         end
 
         Body.new(body_str, ct_str)

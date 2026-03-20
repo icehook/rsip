@@ -52,6 +52,33 @@ Or install directly:
 gem install rsip
 ```
 
+### Usage Tiers (Parse-First)
+
+RSIP supports two explicit usage tiers in the same gem:
+
+1. Parse/messaging core (default):
+
+```ruby
+require "rsip"
+```
+
+- Ruby: `>= 2.4`
+- Focus: SIP parsing/building and protocol helpers
+- No networking runtime required
+
+1. Optional agent tier (networking/UA):
+
+```ruby
+require "rsip"
+require "rsip/agent"
+```
+
+- Ruby: `>= 3.3`
+- Additional dependencies: `async`, `async-io`, `async-websocket`, `io-event`
+- Focus: transport, registration, outbound, and user-agent lifecycle
+
+If you only need parsing or messaging helpers, use `require "rsip"` only.
+
 ---
 
 ## Quick Start

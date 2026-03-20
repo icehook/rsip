@@ -25,7 +25,7 @@ module RSIP
       #   @return [Symbol] current state after the event
       # @!attribute [r] actions
       #   @return [Array<Hash>] ordered list of action hashes
-      Result = Struct.new(:state, :actions, keyword_init: true)
+      Result = Struct.new(:state, :actions)
 
       # @return [Symbol] current state: +:trying+, +:proceeding+, +:completed+,
       #   or +:terminated+
@@ -79,10 +79,10 @@ module RSIP
           handle_response_in_early_state(response)
         when :completed
           # RFC 3261 s.17.1.2.2: absorb retransmitted responses silently
-          Result.new(state: @state, actions: [])
+          Result.new(@state, [])
         else
           # :terminated — ignore
-          Result.new(state: @state, actions: [])
+          Result.new(@state, [])
         end
       end
 
@@ -97,7 +97,7 @@ module RSIP
       # @param name [Symbol] timer name (e.g. +:timer_e+, +:timer_f+, +:timer_k+)
       # @return [Result]
       def timer_fired(name)
-        return Result.new(state: @state, actions: []) if @state == :terminated
+        return Result.new(@state, []) if @state == :terminated
 
         case name
         when :timer_e
@@ -107,7 +107,7 @@ module RSIP
         when :timer_k
           handle_timer_k
         else
-          Result.new(state: @state, actions: [])
+          Result.new(@state, [])
         end
       end
 
@@ -119,7 +119,7 @@ module RSIP
       # @return [Result]
       def transport_error
         @state = :terminated
-        Result.new(state: @state, actions: [{ type: :report_transport_error }])
+        Result.new(@state, [{ type: :report_transport_error }])
       end
 
       private
@@ -148,17 +148,17 @@ module RSIP
             actions << { type: :start_timer, timer: Timer.new(name: :timer_e, interval_ms: T2) }
           end
 
-          Result.new(state: @state, actions: actions)
+          Result.new(@state, actions)
         elsif code >= 200
           # RFC 3261 s.17.1.2.2: final response → :completed; start Timer K
           @state = :completed
           timer_k = Timer.new(name: :timer_k, interval_ms: udp? ? T4 : 0)
-          Result.new(state: @state, actions: [
+          Result.new(@state, [
             { type: :pass_to_tu, response: response },
             { type: :start_timer, timer: timer_k }
           ])
         else
-          Result.new(state: @state, actions: [])
+          Result.new(@state, [])
         end
       end
 
@@ -171,19 +171,19 @@ module RSIP
           # RFC 3261 s.17.1.2.2: double the interval, cap at T2, retransmit
           @timer_e_interval = [@timer_e_interval * 2, T2].min
           new_timer = Timer.new(name: :timer_e, interval_ms: @timer_e_interval)
-          Result.new(state: @state, actions: [
+          Result.new(@state, [
             { type: :retransmit_request },
             { type: :start_timer, timer: new_timer }
           ])
         when :proceeding
           # RFC 3261 s.17.1.2.2: fixed T2 retransmit interval in :proceeding
           new_timer = Timer.new(name: :timer_e, interval_ms: T2)
-          Result.new(state: @state, actions: [
+          Result.new(@state, [
             { type: :retransmit_request },
             { type: :start_timer, timer: new_timer }
           ])
         else
-          Result.new(state: @state, actions: [])
+          Result.new(@state, [])
         end
       end
 
@@ -194,7 +194,7 @@ module RSIP
       # @return [Result]
       def handle_timer_f
         @state = :terminated
-        Result.new(state: @state, actions: [{ type: :report_timeout }])
+        Result.new(@state, [{ type: :report_timeout }])
       end
 
       # Handles :timer_k in :completed state.
@@ -203,10 +203,10 @@ module RSIP
       #
       # @return [Result]
       def handle_timer_k
-        return Result.new(state: @state, actions: []) unless @state == :completed
+        return Result.new(@state, []) unless @state == :completed
 
         @state = :terminated
-        Result.new(state: @state, actions: [])
+        Result.new(@state, [])
       end
     end
   end

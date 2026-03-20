@@ -23,7 +23,7 @@ module RSIP
       #   @return [Symbol] the transaction state after the event
       # @!attribute [r] actions
       #   @return [Array<Hash>] ordered list of actions the caller must perform
-      Result = Struct.new(:state, :actions, keyword_init: true)
+      Result = Struct.new(:state, :actions)
 
       # @return [Symbol] current transaction state
       attr_reader :state
@@ -75,15 +75,15 @@ module RSIP
         case @state
         when :trying
           # TU has not responded yet; no action (RFC 3261 s.17.2.2)
-          Result.new(state: @state, actions: [])
+          Result.new(@state, [])
         when :proceeding
           # Resend last provisional response (RFC 3261 s.17.2.2)
-          Result.new(state: @state, actions: [{ type: :resend_last_provisional }])
+          Result.new(@state, [{ type: :resend_last_provisional }])
         when :completed
           # Resend last final response (RFC 3261 s.17.2.2)
-          Result.new(state: @state, actions: [{ type: :resend_last_final }])
+          Result.new(@state, [{ type: :resend_last_final }])
         when :terminated
-          Result.new(state: @state, actions: [])
+          Result.new(@state, [])
         end
       end
 
@@ -106,14 +106,14 @@ module RSIP
           if provisional?(response)
             @last_provisional = response
             @state = :proceeding
-            Result.new(state: @state, actions: [{ type: :send_response, response: response }])
+            Result.new(@state, [{ type: :send_response, response: response }])
           else
             @last_final = response
             @state = :completed
             timer_j = build_timer_j
             Result.new(
-              state: @state,
-              actions: [
+              @state,
+              [
                 { type: :send_response, response: response },
                 { type: :start_timer, timer: timer_j }
               ]
@@ -121,9 +121,9 @@ module RSIP
           end
         when :completed
           # Final already sent; reject duplicate (RFC 3261 s.17.2.2)
-          Result.new(state: @state, actions: [])
+          Result.new(@state, [])
         when :terminated
-          Result.new(state: @state, actions: [])
+          Result.new(@state, [])
         end
       end
 
@@ -141,9 +141,9 @@ module RSIP
             # RFC 3261 s.17.2.2: Timer J fires → enter Terminated state
             @state = :terminated
           end
-          Result.new(state: @state, actions: [])
+          Result.new(@state, [])
         else
-          Result.new(state: @state, actions: [])
+          Result.new(@state, [])
         end
       end
 
@@ -155,7 +155,7 @@ module RSIP
       # @return [Result]
       def transport_error
         @state = :terminated
-        Result.new(state: @state, actions: [{ type: :report_transport_error }])
+        Result.new(@state, [{ type: :report_transport_error }])
       end
 
       private

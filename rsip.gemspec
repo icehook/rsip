@@ -15,6 +15,7 @@ Gem::Specification.new do |gem|
   gem.executables   = gem.files.grep(%r{^bin/}).map { |f| File.basename(f) }
   gem.test_files    = gem.files.grep(%r{^(test|spec|features)/})
   gem.require_paths = ['lib']
+  gem.required_ruby_version = '>= 2.4'
 
   gem.add_development_dependency 'bundler', '>= 1.8.4'
   gem.add_development_dependency 'ffaker', '>= 1.13.0'
@@ -28,4 +29,12 @@ Gem::Specification.new do |gem|
   gem.add_runtime_dependency 'hashie', '>= 2.1.1'
   gem.add_runtime_dependency 'i18n', '>= 0.6.1'
   gem.add_runtime_dependency 'multi_json', '>= 1.1'
+
+  # Tier compatibility metadata:
+  # - Core tier (require "rsip"): Ruby >= 2.4
+  # - Agent tier (require "rsip/agent"): Ruby >= 3.3 and async dependencies
+  gem.metadata = {} if gem.metadata.nil?
+  gem.metadata['rsip.core_ruby'] = '>= 2.4'
+  gem.metadata['rsip.agent_ruby'] = '>= 3.3'
+  gem.metadata['rsip.agent_dependencies'] = 'async (~> 2.0), async-io (~> 1.0), async-websocket (~> 0.26), io-event (~> 1.0)'
 end
