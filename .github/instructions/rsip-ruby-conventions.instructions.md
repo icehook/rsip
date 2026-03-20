@@ -20,7 +20,16 @@ applyTo: "lib/**/*.rb, spec/**/*.rb, test/**/*.rb"
 - Use classes (not modules) for objects that carry state: `SIPRequest`, `SIPResponse`, `SIPURI`, header classes.
 - Nest all implementation under the `RSIP::` namespace; never define top-level constants or methods.
 - Use `include` to mix in shared behavior (e.g., `Parser` includes `Header` for constants and lookups).
-- Prefer explicit `require` at the top of each file over autoload or implicit loading.
+- Prefer composition over inheritance; avoid deep class hierarchies. For example, `SIPRequest` and `SIPResponse` are separate classes that share a common module for parsing behavior, rather than inheriting from a common parent.
+- Prefer explicit module namespaces over anonymous modules or classes. For example, define `RSIP::Message::Parser` rather than an anonymous `Parser` class inside `message.rb`.
+- Prefer autoloading in top level `RSIP` module for submodules and classes, rather than requiring files at the top of each file. For example:
+  ```ruby
+  module RSIP
+    autoload :Message, 'rsip/message'
+    autoload :Transport, 'rsip/transport'
+  end
+  ```
+- Prefer requiring gems or libs in the parent module file (e.g., `rsip.rb`) rather than in individual files, to avoid circular dependencies and ensure consistent load order.
 - Keep module files focused: one primary concern per file.
 
 ## Constants And Frozen Values
@@ -34,6 +43,8 @@ applyTo: "lib/**/*.rb, spec/**/*.rb, test/**/*.rb"
 - Use `%w[]` for word arrays and `%r{}` for regexes that contain `/` characters to avoid escaping.
 - Name constants in `SCREAMING_SNAKE_CASE` that clearly describe their RFC or domain purpose.
 - Do not add `# frozen_string_literal: true` magic comments - this codebase intentionally omits them for compatibility.
+- Avoid defining constants inside methods or blocks; they should be at the class/module level.
+- Avoid magic strings in code; if a string has special meaning (e.g., a header name, transport type), define it as a constant.
 
 ## Error Handling
 

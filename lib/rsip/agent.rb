@@ -12,6 +12,11 @@ module RSIP
     require "async"
     require "async/io"
     require "async/websocket"
+    require "rsip/transport"
+    require "rsip/transport/manager"
+    require "rsip/transport/udp"
+    require "rsip/transport/tcp"
+    require "rsip/transport/websocket"
   rescue LoadError => e
     raise LoadError,
       "RSIP agent tier dependencies are missing. Install: async (~> 2.0), async-io (~> 1.0), async-websocket (~> 0.26), io-event (~> 1.0). Original error: #{e.message}"

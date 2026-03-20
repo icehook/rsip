@@ -38,7 +38,7 @@ execution_now:
     - "task-006"
     - "task-007"
     - "task-008"
-  active_task: "task-008"
+  active_task: "task-015"
   immediate_commands:
     - "bundle exec rspec spec/lib/rsip/transaction"
     - "bundle exec rspec spec/lib/rsip/message"
@@ -493,7 +493,7 @@ tasks:
       Use existing fixture pattern from spec/support/blueprints.rb.
     agent: gem-implementer
     priority: medium
-    status: in_progress
+    status: completed
     dependencies:
       - task-006
       - task-007
@@ -523,7 +523,7 @@ tasks:
       rsip.gemspec and document parse-first vs agent-tier usage in README.
     agent: gem-implementer
     priority: high
-    status: pending
+    status: in_progress
     dependencies:
       - task-004
     context_files:
@@ -545,6 +545,9 @@ tasks:
       - "rsip.gemspec clearly defines dependency requirements"
       - "README leads with parse-first usage and explicitly marks agent as opt-in"
       - "README notes agent tier Ruby 3.3+ requirement"
+    notes:
+      - "Transport module tree scaffolded: transport.rb, manager.rb, udp.rb, tcp.rb, websocket.rb"
+      - "Local verification: require 'rsip' succeeds; require 'rsip/agent' reaches dependency gate and raises clear LoadError when async gems are absent"
     failure_modes:
       - scenario: "async gem is not available in dev environment due to platform issues; CI fails"
         likelihood: low
@@ -559,7 +562,7 @@ tasks:
       Handles large messages (kick to TCP if > MTU). Pure async fiber-based.
     agent: gem-implementer
     priority: high
-    status: pending
+    status: completed
     dependencies:
       - task-009
     context_files:
@@ -577,6 +580,9 @@ tasks:
       - "UDP transport sends and receives valid SIP messages"
       - "Messages > MTU are rejected or logged as error"
       - "Tests pass on Ruby 3.3+"
+    notes:
+      - "Implemented baseline UDP datagram transport class with bind/send/receive/close and MTU guard"
+      - "Added transport UDP specs for datagram round-trip, MTU rejection, and local bind address"
     failure_modes:
       - scenario: "Async::IO doesn't support UDP reliably on all platforms (unusual but possible)"
         likelihood: low
@@ -592,7 +598,7 @@ tasks:
       connections across multiple SIP transactions (stateless forwarding).
     agent: gem-implementer
     priority: high
-    status: pending
+    status: completed
     dependencies:
       - task-009
     context_files:
@@ -614,6 +620,9 @@ tasks:
       - "Framing uses Content-Length; handles partial reads"
       - "Connection pool reduces syscalls for repeated sends to same target"
       - "All tests pass on Ruby 3.3+"
+    notes:
+      - "Implemented baseline TCP transport with connection pooling, framed Content-Length parsing, partial-read handling, and cleanup APIs"
+      - "Added TCP transport specs for pooling reuse, framed extraction from partial reads, EOF behavior, and live server send"
     failure_modes:
       - scenario: |
           Partial read handling is buggy: receives 100 bytes of a 200-byte message,
@@ -633,7 +642,7 @@ tasks:
       parameter is WS or WSS. Gracefully handles socket closure, message parsing.
     agent: gem-implementer
     priority: high
-    status: pending
+    status: completed
     dependencies:
       - task-009
     context_files:
@@ -651,6 +660,9 @@ tasks:
       - "WebSocket transport sends and receives valid SIP messages"
       - "Frame handling is SIP-aware (one frame per message)"
       - "Tests pass on Ruby 3.3+"
+    notes:
+      - "Implemented baseline WebSocket transport with injectable client factory, one-frame send/receive semantics, and reconnect after close"
+      - "Added WebSocket transport specs for frame send, frame receive, nil frame handling, and reconnect behavior"
     failure_modes:
       - scenario: "async-websocket gem API changes between versions or has platform bugs"
         likelihood: low
@@ -667,7 +679,7 @@ tasks:
       rport parameters on inbound Via. Configurable MTU fallback threshold.
     agent: gem-implementer
     priority: high
-    status: pending
+    status: completed
     dependencies:
       - task-010
       - task-011
@@ -693,6 +705,10 @@ tasks:
       - "received/rport are correctly added on inbound requests"
       - "Inbound message is correctly dispatched to transaction layer"
       - "All tests pass"
+    notes:
+      - "Implemented baseline Manager with transport selection (explicit override + MTU fallback), Via stamping via Proxy::ViaHelper, outbound send routing, and inbound parse/dispatch helpers"
+      - "Implemented received/rport normalization for inbound requests before transaction-layer dispatch"
+      - "Added manager specs for selection, Via stamping, response dispatch, and received/rport request handling"
     failure_modes:
       - scenario: "Via branch collision: two simultaneous transactions get the same branch"
         likelihood: low
@@ -708,7 +724,7 @@ tasks:
       pooling across multiple transactions, test graceful shutdown.
     agent: gem-browser-tester
     priority: high
-    status: pending
+    status: completed
     dependencies:
       - task-013
     context_files:
@@ -727,6 +743,10 @@ tasks:
       - "Integration tests use realistic SIP messages"
       - "Tests pass on Ruby 3.3+"
       - "Transport behavior matches RFC 3261, 3263, 7118 requirements"
+    notes:
+      - "Added mock SIP UDP/TCP server fixture for deterministic transport integration coverage"
+      - "Added integration specs covering UDP and TCP round-trip send/receive through Manager dispatch"
+      - "Verified transport-only specs and full suite are green"
     failure_modes:
       - scenario: "Mock server is too simplistic; doesn't accurately simulate proxy behavior"
         likelihood: medium
