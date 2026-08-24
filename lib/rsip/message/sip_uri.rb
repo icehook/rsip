@@ -26,6 +26,29 @@ module RSIP
         @attributes = attributes.with_indifferent_access
       end
 
+      # Builds a Contact URI carrying GRUU-related registration parameters.
+      #
+      # RFC 5627 Section 4.1 defines the +sip.instance Contact parameter.
+      # RFC 5627 Section 5 defines public and temporary GRUUs as Contact URI
+      # parameters, and RFC 5626 Section 4.1 defines the reg-id Contact parameter
+      # for outbound registrations.
+      #
+      # @param gruu_uri [String] SIP URI to parse for the Contact addr-spec
+      # @param instance_id [String] AOR instance identifier (typically a URN UUID)
+      # @param reg_id [Integer, String, nil] outbound registration identifier
+      # @return [SIPURI, nil] parsed URI with +sip.instance and optional reg-id params
+      # @see RSIP::Message::Parser.parse_uri
+      def self.gruu_contact(gruu_uri, instance_id:, reg_id: nil)
+        uri = Parser.parse_uri(gruu_uri)
+        return unless uri
+
+        uri.params["+sip.instance"] = instance_id.to_s =~ /\A<.*>\z/ ? instance_id.to_s : "<#{instance_id}>"
+        uri.params["reg-id"] = reg_id.to_s unless reg_id.nil?
+        uri.build_full!
+
+        uri
+      end
+
       # Returns a new {SIPURI} with attributes replaced by +options+.
       # Does not mutate the receiver. Supports merging or blacklisting params.
       #
@@ -150,7 +173,11 @@ module RSIP
       # Returns the URI parameter hash (key => value or key => nil for valueless params).
       # @return [Hash]
       def params
-        @attributes[:params] || {}
+        p = @attributes[:params]
+        return @attributes[:params] = {}.with_indifferent_access unless p
+        return p if p.is_a?(HashWithIndifferentAccess)
+
+        @attributes[:params] = p.with_indifferent_access
       end
 
       # Returns URI parameters serialized as a semicolon-separated string.
@@ -219,6 +246,73 @@ module RSIP
           user.params[:npdi]
         else
           false
+        end
+      end
+
+      # Returns true when the URI contains GRUU-identifying Contact parameters.
+      #
+      # RFC 5627 Section 5 defines "pub-gruu" and "temp-gruu" Contact parameters.
+      # RFC 5627 Section 8.7 defines the "gr" URI parameter to indicate a GRUU.
+      #
+      # @return [Boolean] true when the URI has a GRUU-related parameter
+      def gruu?
+        params.has_key?("gr") || params.has_key?("pub-gruu") || params.has_key?("temp-gruu")
+      end
+
+      # Returns the public GRUU Contact parameter value.
+      #
+      # RFC 5627 Section 5.1 defines the "pub-gruu" Contact parameter.
+      #
+      # @return [String, nil] public GRUU URI parameter value
+      def pub_gruu
+        params["pub-gruu"]
+      end
+
+      # Returns the temporary GRUU Contact parameter value.
+      #
+      # RFC 5627 Section 5.2 defines the "temp-gruu" Contact parameter.
+      #
+      # @return [String, nil] temporary GRUU URI parameter value
+      def temp_gruu
+        params["temp-gruu"]
+      end
+
+      # Returns the +sip.instance Contact parameter value without angle brackets.
+      #
+      # RFC 5627 Section 4.1 defines the "+sip.instance" Contact parameter and
+      # specifies it as a quoted string containing a URN enclosed in angle brackets.
+      #
+      # @return [String, nil] instance ID without surrounding angle brackets
+      def sip_instance
+        value = params["+sip.instance"]
+        return unless value
+
+        value.to_s.sub(/\A</, "").sub(/>\z/, "")
+      end
+
+      # Returns the outbound registration identifier from the "reg-id" param.
+      #
+      # RFC 5626 Section 4.1 defines the "reg-id" Contact parameter.
+      #
+      # @return [Integer, nil] registration identifier
+      def reg_id
+        value = params["reg-id"]
+        value.nil? ? nil : value.to_i
+      end
+
+      # Returns the detected GRUU parameter type for the URI.
+      #
+      # RFC 5627 Section 5 defines "pub-gruu" and "temp-gruu" Contact
+      # parameters. RFC 5627 Section 8.7 defines the "gr" URI parameter.
+      #
+      # @return [Symbol, nil] :pub, :temp, :gr, or nil
+      def gruu_type
+        if pub_gruu
+          :pub
+        elsif temp_gruu
+          :temp
+        elsif params.has_key?("gr")
+          :gr
         end
       end
 
@@ -381,7 +475,11 @@ module RSIP
         # Returns the user parameter hash.
         # @return [Hash]
         def params
-          @attributes[:params] || {}
+          p = @attributes[:params]
+          return @attributes[:params] = {}.with_indifferent_access unless p
+          return p if p.is_a?(HashWithIndifferentAccess)
+
+          @attributes[:params] = p.with_indifferent_access
         end
 
         # Returns user parameters serialized as a semicolon-separated string.
