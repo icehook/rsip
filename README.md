@@ -27,6 +27,7 @@ RSIP intentionally does not aim for full RFC compliance. It targets common carri
 - [DNS Resolution](#dns-resolution)
 - [Grammar Validation](#grammar-validation)
 - [Digest Authentication](#digest-authentication)
+- [SHAKEN/STIR](#shakenstir)
 - [OPTIONS Handling](#options-handling)
 - [Registrar](#registrar)
 - [Proxy Helpers](#proxy-helpers)
@@ -848,6 +849,41 @@ header_value = RSIP::Auth::DigestResponse.build_header(params)
 
 # For Proxy-Authorization:
 header_value = RSIP::Auth::DigestResponse.build_header(params, proxy: true)
+```
+
+---
+
+## SHAKEN/STIR
+
+`RSIP::Auth::ShakenStir` provides practical helpers for RFC 8224/8225/8226/8588 flows:
+
+- build and sign SHAKEN PASSporT tokens (`ES256`)
+- verify PASSporT with a PEM public key or certificate
+- build and parse SIP `Identity` header values
+
+```ruby
+ec_key_pem = File.read("spc-private-key.pem")
+
+passport = RSIP::Auth::ShakenStir.sign_passport(
+  orig: "12125551212",
+  dest: "12125551213",
+  attest: "A",
+  origid: "550e8400-e29b-41d4-a716-446655440000",
+  x5u: "https://certs.example.com/spc.pem",
+  private_key_pem: ec_key_pem
+)
+
+identity = RSIP::Auth::ShakenStir.build_identity_header(
+  passport: passport,
+  info: "https://certs.example.com/spc.pem"
+)
+
+verification = RSIP::Auth::ShakenStir.verify_passport(
+  passport: passport,
+  public_key_pem: File.read("spc-public-key.pem")
+)
+
+verification["valid"] # => true / false
 ```
 
 ---
