@@ -17,6 +17,7 @@ quick start, and a full API overview, then return here for deeper reference mate
 | [agent.md](agent.md) | How-to + Reference | Agent tier guide: lifecycle (`run`/`start`/`stop`), event callbacks, YAML configuration, and MESSAGE sending |
 | [transport.md](transport.md) | How-to + Reference | Transport layer: UDP, TCP, and WebSocket setup, automatic transport selection, inbound message handling |
 | [security.md](security.md) | Explanation | Agent tier security model: credential handling, URI validation, threat model, and known limitations |
+| [rfc_index.md](rfc_index.md) | Reference | Index of all relevant RFCs with implementation status, priority tier, and source file mapping |
 
 ### Supporting Material
 
@@ -24,6 +25,7 @@ quick start, and a full API overview, then return here for deeper reference mate
 |------|-------------|
 | `rfc/rfc3261.txt` | RFC 3261 source text (SIP) |
 | `rfc/rfc3263.txt` | RFC 3263 source text (Locating SIP Servers) |
+| `rfc_index.md` | Full RFC index with implementation status and source file mapping |
 
 ---
 
