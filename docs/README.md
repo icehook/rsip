@@ -15,6 +15,7 @@ quick start, and a full API overview, then return here for deeper reference mate
 |------|------|-------------|
 | [architecture_blueprint.md](architecture_blueprint.md) | Reference | Complete architectural reference: module hierarchy, parsing pipeline, data structures, layer dependencies, and extension patterns |
 | [agent.md](agent.md) | How-to + Reference | Agent tier guide: lifecycle (`run`/`start`/`stop`), event callbacks, YAML configuration, and MESSAGE sending |
+| [rfc_implementation_audit.md](rfc_implementation_audit.md) | Reference | Catalog of every RFC claimed or cited by the repo, with an audit of actual implementation scope |
 | [transport.md](transport.md) | How-to + Reference | Transport layer: UDP, TCP, and WebSocket setup, automatic transport selection, inbound message handling |
 | [security.md](security.md) | Explanation | Agent tier security model: credential handling, URI validation, threat model, and known limitations |
 | [rfc_index.md](rfc_index.md) | Reference | Index of all relevant RFCs with implementation status, priority tier, and source file mapping |
@@ -23,8 +24,7 @@ quick start, and a full API overview, then return here for deeper reference mate
 
 | Path | Description |
 |------|-------------|
-| `rfc/rfc3261.txt` | RFC 3261 source text (SIP) |
-| `rfc/rfc3263.txt` | RFC 3263 source text (Locating SIP Servers) |
+| `rfc/` | Source text files for every RFC listed in `rfc_implementation_audit.md` |
 | `rfc_index.md` | Full RFC index with implementation status and source file mapping |
 
 ---
@@ -47,10 +47,10 @@ end-user documentation.
   - Correct: `digest_auth.md`, `proxy_usage.md`, `transaction_fsm.md`
   - Avoid: `DigestAuth.md`, `PROXY_USAGE.MD`, `transaction-fsm.md`
 
-### Diátaxis Document Types
+### Diataxis Document Types
 
 Every document should serve exactly one primary purpose. Use the
-[Diátaxis framework](https://diataxis.fr/) to identify the right type before writing:
+[Diataxis framework](https://diataxis.fr/) to identify the right type before writing:
 
 | Type | Question it answers | Example |
 |------|---------------------|---------|
@@ -109,7 +109,7 @@ Wrap prose at 100 characters per line. Code examples and tables are exempt.
 
 ## Adding a New Document
 
-1. **Choose a type.** Decide which Diátaxis quadrant the document belongs to before writing
+1. **Choose a type.** Decide which Diataxis quadrant the document belongs to before writing
    a single line (see the table above).
 
 2. **Name the file.** Use lowercase snake_case: `your_topic.md`.
