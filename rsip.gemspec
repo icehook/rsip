@@ -19,15 +19,11 @@ Gem::Specification.new do |gem|
 
   # Core development dependencies
   gem.add_development_dependency 'bundler', '>= 1.8.4'
-  gem.add_development_dependency 'factory_bot', '>= 5.0.2'
-  gem.add_development_dependency 'faker', '>= 2.19.0'
   gem.add_development_dependency 'ffaker', '>= 1.13.0'
   gem.add_development_dependency 'pry', '>= 0.9.12.0'
   gem.add_development_dependency 'rspec', '~> 3.0'
   gem.add_development_dependency 'rubocop', '>= 0.80.0'
   gem.add_development_dependency 'ruby-lsp', '>= 0.1.29'
-  gem.add_development_dependency 'ruby-lsp-rspec', '>= 0.1.29'
-  gem.add_development_dependency 'yard', '>= 0.9.20'
 
   # Agent tier development dependencies (Ruby >= 3.3 only).
   # async requires Ruby >= 3.1; the agent tier requires Ruby >= 3.3.
@@ -43,7 +39,6 @@ Gem::Specification.new do |gem|
   gem.add_runtime_dependency 'hashie', '>= 2.1.1'
   gem.add_runtime_dependency 'i18n', '>= 0.6.1'
   gem.add_runtime_dependency 'multi_json', '>= 1.1'
-  gem.add_runtime_dependency 'yaml', '>= 0.4.0'
 
   # Tier compatibility metadata:
   # - Core tier (require "rsip"): Ruby >= 2.4
