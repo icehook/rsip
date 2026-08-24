@@ -27,21 +27,87 @@ module RSIP
       # before forwarding. The branch parameter MUST start with the magic cookie
       # "z9hG4bK" (RFC 3261 s.8.1.1.7).
       #
+      # When +rport: true+ is passed, the bare "rport" parameter (without a value)
+      # is appended to the Via per RFC 3581 s.4. The remote recipient fills in the
+      # actual source port when echoing the Via in the response.
+      #
       # @param request [RSIP::Message::SIPRequest] the request to modify
       # @param sent_by [String] proxy host:port, e.g. "proxy.example.com:5060"
       # @param transport [String] transport protocol: "UDP", "TCP", "TLS", or "SCTP"
       # @param branch [String, nil] branch parameter value; auto-generated with the
       #   RFC 3261 magic cookie prefix when nil
+      # @param rport [Boolean] when true, include a bare rport parameter (RFC 3581 s.4)
       # @return [RSIP::Message::SIPRequest] new request with the Via prepended; the
       #   original request is never mutated
-      def add_via(request, sent_by:, transport: "UDP", branch: nil)
+      def add_via(request, sent_by:, transport: "UDP", branch: nil, rport: false)
         # RFC 3261 s.8.1.1.7: the branch MUST begin with the magic cookie "z9hG4bK".
         branch ||= "z9hG4bK#{SecureRandom.hex(8)}"
 
         via_line = "Via: SIP/2.0/#{transport} #{sent_by};branch=#{branch}"
+        # RFC 3581 s.4: add bare rport parameter when requested by the UA.
+        via_line += ";rport" if rport
+
         new_via  = RSIP::Message::Header.parse_line(via_line)
 
         new_headers = [new_via] + request.headers
+
+        RSIP::Message::SIPRequest.build(
+          request.method,
+          request.heading[:uri],
+          "2.0",
+          new_headers,
+          request.body
+        )
+      end
+
+      # Stamps the received and rport parameters on the top Via header of an
+      # inbound request, as required by RFC 3261 s.18.2.1 and RFC 3581 s.4.
+      #
+      # RFC 3261 s.18.2.1: if the source address of the packet differs from the
+      # sent-by address in the Via, the receiving element MUST add a "received"
+      # parameter containing the actual source address.
+      #
+      # RFC 3581 s.4: if the top Via has a bare "rport" parameter (no value), the
+      # receiving element MUST fill it in with the source port of the request.
+      # This allows NAT traversal by sending responses to the actual source port.
+      #
+      # @param request [RSIP::Message::SIPRequest] the inbound request to modify
+      # @param source_host [String] actual source IP address of the packet
+      # @param source_port [Integer, nil] actual source port; used only when the
+      #   Via contains a bare rport parameter
+      # @return [RSIP::Message::SIPRequest] new request with the top Via stamped;
+      #   the original request is never mutated
+      def stamp_received_rport(request, source_host, source_port = nil)
+        via_headers = request.headers_by_key("via")
+        return request if via_headers.nil? || via_headers.empty?
+
+        top_via = via_headers.first
+        via_value = top_via.value.to_s
+
+        # Determine whether the sent-by host differs from the source host.
+        # RFC 3261 s.18.2.1: add received= when they differ.
+        parsed = top_via.parsed_value
+        sent_by_host = parsed&.object.is_a?(Hash) ? parsed.object["host"].to_s : ""
+
+        needs_received = sent_by_host.downcase != source_host.to_s.downcase
+
+        if needs_received
+          if via_value =~ /;\s*received\s*=\s*[^\s;,>]*/i
+            via_value = via_value.gsub(/;\s*received\s*=\s*[^\s;,>]*/i, ";received=#{source_host}")
+          else
+            via_value += ";received=#{source_host}"
+          end
+        end
+
+        # RFC 3581 s.4: fill in the rport value when the bare parameter is present.
+        if source_port && via_value =~ /;\s*rport(?!\s*=\d)/i
+          via_value = via_value.gsub(/;\s*rport(?!\s*=\d)/i, ";rport=#{source_port}")
+        end
+
+        new_via_line = "#{top_via.key}: #{via_value}"
+        new_top_via  = RSIP::Message::Header.parse_line(new_via_line)
+
+        new_headers = request.headers.map { |h| h.equal?(top_via) ? new_top_via : h }
 
         RSIP::Message::SIPRequest.build(
           request.method,

@@ -387,3 +387,139 @@ RSpec.describe RSIP::Auth::DigestResponse do
     end
   end
 end
+
+# ---------------------------------------------------------------------------
+# RFC 8760 — SHA-256 and SHA-512-256 algorithm support
+# ---------------------------------------------------------------------------
+RSpec.describe RSIP::Auth::DigestResponse, "RFC 8760 stronger algorithms" do
+  let(:realm)    { "sip.example.com" }
+  let(:nonce)    { "testnonce42" }
+  let(:username) { "bob" }
+  let(:password) { "hunter2" }
+  let(:method)   { "INVITE" }
+  let(:uri)      { "sip:alice@example.com" }
+  let(:cnonce)   { "clientnonce01" }
+  let(:nc)       { "00000001" }
+
+  # SHA-256 — no qop
+  describe ".compute with algorithm=SHA-256 (no qop)" do
+    let(:challenge) { { "realm" => realm, "nonce" => nonce, "algorithm" => "SHA-256" } }
+    subject(:params) do
+      described_class.compute(challenge: challenge, username: username,
+                              password: password, method: method, uri: uri,
+                              cnonce: cnonce, nc: nc)
+    end
+
+    it "sets algorithm to SHA-256" do
+      expect(params["algorithm"]).to eq("SHA-256")
+    end
+
+    it "computes response as SHA-256(HA1:nonce:HA2)" do
+      ha1      = Digest::SHA256.hexdigest("#{username}:#{realm}:#{password}")
+      ha2      = Digest::SHA256.hexdigest("#{method}:#{uri}")
+      expected = Digest::SHA256.hexdigest("#{ha1}:#{nonce}:#{ha2}")
+      expect(params["response"]).to eq(expected)
+    end
+
+    it "response is 64 hex chars (256-bit)" do
+      expect(params["response"]).to match(/\A[0-9a-f]{64}\z/)
+    end
+
+    it "does not include qop, nc, or cnonce when no qop in challenge" do
+      expect(params).not_to include("qop", "nc", "cnonce")
+    end
+  end
+
+  # SHA-256 — with qop=auth
+  describe ".compute with algorithm=SHA-256 and qop=auth" do
+    let(:challenge) do
+      { "realm" => realm, "nonce" => nonce, "algorithm" => "SHA-256", "qop" => "auth" }
+    end
+    subject(:params) do
+      described_class.compute(challenge: challenge, username: username,
+                              password: password, method: method, uri: uri,
+                              cnonce: cnonce, nc: nc)
+    end
+
+    it "includes qop, nc, and cnonce" do
+      expect(params).to include("qop", "nc", "cnonce")
+    end
+
+    it "computes response using SHA-256 with qop formula" do
+      ha1      = Digest::SHA256.hexdigest("#{username}:#{realm}:#{password}")
+      ha2      = Digest::SHA256.hexdigest("#{method}:#{uri}")
+      expected = Digest::SHA256.hexdigest("#{ha1}:#{nonce}:#{nc}:#{cnonce}:auth:#{ha2}")
+      expect(params["response"]).to eq(expected)
+    end
+  end
+
+  # SHA-256-sess
+  describe ".compute with algorithm=SHA-256-sess" do
+    let(:challenge) do
+      { "realm" => realm, "nonce" => nonce, "algorithm" => "SHA-256-sess", "qop" => "auth" }
+    end
+    subject(:params) do
+      described_class.compute(challenge: challenge, username: username,
+                              password: password, method: method, uri: uri,
+                              cnonce: cnonce, nc: nc)
+    end
+
+    it "computes HA1 as SHA-256(SHA-256(user:realm:pass):nonce:cnonce)" do
+      base_ha1 = Digest::SHA256.hexdigest("#{username}:#{realm}:#{password}")
+      ha1      = Digest::SHA256.hexdigest("#{base_ha1}:#{nonce}:#{cnonce}")
+      ha2      = Digest::SHA256.hexdigest("#{method}:#{uri}")
+      expected = Digest::SHA256.hexdigest("#{ha1}:#{nonce}:#{nc}:#{cnonce}:auth:#{ha2}")
+      expect(params["response"]).to eq(expected)
+    end
+  end
+
+  # SHA-512-256
+  describe ".compute with algorithm=SHA-512-256 (no qop)" do
+    let(:challenge) { { "realm" => realm, "nonce" => nonce, "algorithm" => "SHA-512-256" } }
+    subject(:params) do
+      described_class.compute(challenge: challenge, username: username,
+                              password: password, method: method, uri: uri,
+                              cnonce: cnonce, nc: nc)
+    end
+
+    it "sets algorithm to SHA-512-256" do
+      expect(params["algorithm"]).to eq("SHA-512-256")
+    end
+
+    it "response is 64 hex chars (256-bit truncated SHA-512)" do
+      expect(params["response"]).to match(/\A[0-9a-f]{64}\z/)
+    end
+  end
+
+  # Unsupported algorithm
+  describe ".compute with unsupported algorithm" do
+    let(:challenge) { { "realm" => realm, "nonce" => nonce, "algorithm" => "MD7" } }
+
+    it "raises ArgumentError" do
+      expect do
+        described_class.compute(challenge: challenge, username: username,
+                                password: password, method: method, uri: uri)
+      end.to raise_error(ArgumentError, /unsupported digest algorithm/i)
+    end
+  end
+
+  # Round-trip: challenge with SHA-256, response built and header formatted
+  describe "full round-trip: SHA-256 challenge -> response -> header" do
+    it "produces a parseable Digest Authorization header value" do
+      challenge_params = RSIP::Auth::DigestChallenge.generate(
+        realm: realm, algorithm: "SHA-256", qop: "auth"
+      )
+      response_params = described_class.compute(
+        challenge: challenge_params,
+        username:  username,
+        password:  password,
+        method:    method,
+        uri:       uri
+      )
+      header = described_class.build_header(response_params)
+      expect(header).to start_with("Digest ")
+      expect(header).to include("algorithm=SHA-256")
+      expect(header).to match(/response="[0-9a-f]{64}"/)
+    end
+  end
+end

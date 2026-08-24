@@ -120,14 +120,14 @@ describe RSIP::Transaction::InviteClient do
   end
 
   # ---------------------------------------------------------------------------
-  # 5. 2xx in :calling → :terminated
+  # 5. 2xx in :calling → :accepted (RFC 6026)
   # ---------------------------------------------------------------------------
   describe "#receive_response with 2xx in :calling state" do
     let(:response_200) { stub_response(200) }
 
-    it "transitions to :terminated" do
+    it "transitions to :accepted (RFC 6026 Section 8.4, not :terminated)" do
       result = udp_tc.receive_response(response_200)
-      expect(result.state).to eq(:terminated)
+      expect(result.state).to eq(:accepted)
     end
 
     it "passes the response to the TU" do
@@ -136,14 +136,33 @@ describe RSIP::Transaction::InviteClient do
       expect(pass[:response]).to eq(response_200)
     end
 
-    it "does NOT send ACK (TU handles it)" do
+    it "does NOT send ACK (TU handles it per RFC 6026)" do
       result = udp_tc.receive_response(response_200)
       expect(result.actions.map { |a| a[:type] }).not_to include(:send_ack)
+    end
+
+    it "starts Timer M (RFC 6026 Section 8.4)" do
+      result = udp_tc.receive_response(response_200)
+      start_timer = result.actions.find { |a| a[:type] == :start_timer }
+      expect(start_timer).not_to be_nil
+      expect(start_timer[:timer].name).to eq(:timer_m)
+    end
+
+    it "cancels Timer A (no more retransmits needed)" do
+      result = udp_tc.receive_response(response_200)
+      cancel = result.actions.find { |a| a[:type] == :cancel_timer && a[:name] == :timer_a }
+      expect(cancel).not_to be_nil
+    end
+
+    it "cancels Timer B" do
+      result = udp_tc.receive_response(response_200)
+      cancel = result.actions.find { |a| a[:type] == :cancel_timer && a[:name] == :timer_b }
+      expect(cancel).not_to be_nil
     end
   end
 
   # ---------------------------------------------------------------------------
-  # 6. 2xx in :proceeding → :terminated
+  # 6. 2xx in :proceeding → :accepted (RFC 6026)
   # ---------------------------------------------------------------------------
   describe "#receive_response with 2xx in :proceeding state" do
     let(:response_180) { stub_response(180) }
@@ -151,15 +170,55 @@ describe RSIP::Transaction::InviteClient do
 
     before { udp_tc.receive_response(response_180) }
 
-    it "transitions to :terminated" do
+    it "transitions to :accepted (RFC 6026 Section 8.4)" do
       result = udp_tc.receive_response(response_200)
-      expect(result.state).to eq(:terminated)
+      expect(result.state).to eq(:accepted)
     end
 
     it "passes the response to the TU" do
       result = udp_tc.receive_response(response_200)
       pass = result.actions.find { |a| a[:type] == :pass_to_tu }
       expect(pass[:response]).to eq(response_200)
+    end
+
+    it "starts Timer M" do
+      result = udp_tc.receive_response(response_200)
+      start_timer = result.actions.find { |a| a[:type] == :start_timer }
+      expect(start_timer[:timer].name).to eq(:timer_m)
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # RFC 6026 — :accepted state behavior
+  # ---------------------------------------------------------------------------
+  describe "RFC 6026 :accepted state" do
+    let(:response_200) { stub_response(200) }
+    let(:response_200b) { stub_response(200) }
+
+    before { udp_tc.receive_response(response_200) }
+
+    it "passes retransmitted 2xx to TU while in :accepted" do
+      result = udp_tc.receive_response(response_200b)
+      expect(result.state).to eq(:accepted)
+      pass = result.actions.find { |a| a[:type] == :pass_to_tu }
+      expect(pass).not_to be_nil
+    end
+
+    it "ignores non-2xx responses in :accepted" do
+      result = udp_tc.receive_response(stub_response(486))
+      expect(result.state).to eq(:accepted)
+      expect(result.actions).to be_empty
+    end
+
+    it "transitions :accepted -> :terminated when Timer M fires" do
+      result = udp_tc.timer_fired(:timer_m)
+      expect(result.state).to eq(:terminated)
+    end
+
+    it "ignores Timer M in states other than :accepted" do
+      tc = RSIP::Transaction::InviteClient.new(stub_request, transport: :udp)
+      result = tc.timer_fired(:timer_m)
+      expect(result.state).to eq(:calling)
     end
   end
 

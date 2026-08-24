@@ -150,3 +150,329 @@ describe RSIP::SDP do
     end
   end
 end
+
+# =============================================================================
+# RFC 8866 — direction attributes and media section parsing
+# =============================================================================
+describe RSIP::SDP, "RFC 8866 direction and media sections" do
+  let(:sdp_sendrecv) do
+    [
+      "v=0",
+      "o=- 1 1 IN IP4 192.0.2.1",
+      "s=-",
+      "c=IN IP4 192.0.2.1",
+      "t=0 0",
+      "m=audio 20000 RTP/AVP 0 8 101",
+      "a=rtpmap:0 PCMU/8000",
+      "a=rtpmap:8 PCMA/8000",
+      "a=rtpmap:101 telephone-event/8000",
+      "a=sendrecv"
+    ].join("\r\n")
+  end
+
+  let(:sdp_sendonly) do
+    [
+      "v=0",
+      "o=- 1 1 IN IP4 192.0.2.1",
+      "s=-",
+      "c=IN IP4 192.0.2.1",
+      "t=0 0",
+      "a=sendonly",
+      "m=audio 20000 RTP/AVP 0 8",
+      "a=rtpmap:0 PCMU/8000"
+    ].join("\r\n")
+  end
+
+  let(:sdp_audio_video) do
+    [
+      "v=0",
+      "o=- 2 2 IN IP4 10.0.0.1",
+      "s=-",
+      "c=IN IP4 10.0.0.1",
+      "t=0 0",
+      "m=audio 30000 RTP/AVP 0 8",
+      "a=sendrecv",
+      "m=video 30002 RTP/AVP 96",
+      "a=rtpmap:96 H264/90000",
+      "a=recvonly"
+    ].join("\r\n")
+  end
+
+  describe "#direction" do
+    it "returns sendrecv as default when no session-level direction attribute" do
+      sdp = RSIP::SDP.new(sdp_sendrecv)
+      # no session-level attribute here — direction is on media level
+      expect(sdp.direction).to eq("sendrecv")
+    end
+
+    it "returns the session-level direction attribute when present" do
+      sdp = RSIP::SDP.new(sdp_sendonly)
+      expect(sdp.direction).to eq("sendonly")
+    end
+  end
+
+  describe "#direction_for_media" do
+    it "returns media-level direction when present" do
+      sdp = RSIP::SDP.new(sdp_sendrecv)
+      expect(sdp.direction_for_media(0)).to eq("sendrecv")
+    end
+
+    it "falls back to session-level direction when media has none" do
+      sdp = RSIP::SDP.new(sdp_sendonly)
+      expect(sdp.direction_for_media(0)).to eq("sendonly")
+    end
+
+    it "returns per-media direction independently for each section" do
+      sdp = RSIP::SDP.new(sdp_audio_video)
+      expect(sdp.direction_for_media(0)).to eq("sendrecv")
+      expect(sdp.direction_for_media(1)).to eq("recvonly")
+    end
+
+    it "returns nil for out-of-range index" do
+      sdp = RSIP::SDP.new(sdp_sendrecv)
+      expect(sdp.direction_for_media(99)).to be_nil
+    end
+  end
+
+  describe "#media_sections" do
+    it "returns one section per m= line" do
+      sdp = RSIP::SDP.new(sdp_audio_video)
+      expect(sdp.media_sections.length).to eq(2)
+    end
+
+    it "parses type, port, proto, and formats" do
+      sdp = RSIP::SDP.new(sdp_sendrecv)
+      section = sdp.media_sections.first
+      expect(section[:type]).to eq("audio")
+      expect(section[:port]).to eq(20000)
+      expect(section[:proto]).to eq("RTP/AVP")
+      expect(section[:formats]).to eq([0, 8, 101])
+    end
+
+    it "collects a= attributes per section" do
+      sdp = RSIP::SDP.new(sdp_sendrecv)
+      attrs = sdp.media_sections.first[:attributes]
+      expect(attrs).to include("sendrecv")
+      expect(attrs.any? { |a| a.start_with?("rtpmap:0") }).to be true
+    end
+  end
+
+  describe "#rejected_media?" do
+    let(:sdp_with_rejected) do
+      [
+        "v=0",
+        "o=- 1 1 IN IP4 1.2.3.4",
+        "s=-",
+        "c=IN IP4 1.2.3.4",
+        "t=0 0",
+        "m=audio 20000 RTP/AVP 0",
+        "m=video 0 RTP/AVP 96"
+      ].join("\r\n")
+    end
+
+    it "returns false for active stream" do
+      sdp = RSIP::SDP.new(sdp_with_rejected)
+      expect(sdp.rejected_media?(0)).to be false
+    end
+
+    it "returns true for port-0 stream (RFC 3264 rejection)" do
+      sdp = RSIP::SDP.new(sdp_with_rejected)
+      expect(sdp.rejected_media?(1)).to be true
+    end
+  end
+
+  describe "#rtpmap_for_media" do
+    it "parses rtpmap attributes for a media section" do
+      sdp = RSIP::SDP.new(sdp_sendrecv)
+      maps = sdp.rtpmap_for_media(0)
+      expect(maps.length).to eq(3)
+      pcmu = maps.find { |m| m[:payload_type] == 0 }
+      expect(pcmu[:encoding]).to eq("PCMU")
+      expect(pcmu[:clock_rate]).to eq(8000)
+    end
+
+    it "returns empty array for out-of-range index" do
+      sdp = RSIP::SDP.new(sdp_sendrecv)
+      expect(sdp.rtpmap_for_media(99)).to eq([])
+    end
+
+    it "parses channel count when present" do
+      body = "v=0\r\no=- 1 1 IN IP4 1.2.3.4\r\ns=-\r\nt=0 0\r\n" \
+             "m=audio 20000 RTP/AVP 9\r\na=rtpmap:9 G722/8000/2\r\n"
+      sdp  = RSIP::SDP.new(body)
+      maps = sdp.rtpmap_for_media(0)
+      expect(maps.first[:channels]).to eq(2)
+    end
+  end
+end
+
+# =============================================================================
+# RFC 3264 — Offer/Answer model
+# =============================================================================
+describe RSIP::SDP::OfferAnswer, "RFC 3264 offer/answer" do
+  let(:offer_body) do
+    [
+      "v=0",
+      "o=- 1 1 IN IP4 192.0.2.1",
+      "s=-",
+      "c=IN IP4 192.0.2.1",
+      "t=0 0",
+      "m=audio 20000 RTP/AVP 0 8 18 101",
+      "a=rtpmap:0 PCMU/8000",
+      "a=rtpmap:8 PCMA/8000",
+      "a=rtpmap:18 G729/8000",
+      "a=rtpmap:101 telephone-event/8000",
+      "a=sendrecv"
+    ].join("\r\n")
+  end
+
+  let(:offer_with_video) do
+    [
+      "v=0",
+      "o=- 1 1 IN IP4 10.0.0.1",
+      "s=-",
+      "c=IN IP4 10.0.0.1",
+      "t=0 0",
+      "m=audio 20000 RTP/AVP 0 8",
+      "a=rtpmap:0 PCMU/8000",
+      "a=rtpmap:8 PCMA/8000",
+      "a=sendrecv",
+      "m=video 20002 RTP/AVP 96",
+      "a=rtpmap:96 H264/90000",
+      "a=sendrecv"
+    ].join("\r\n")
+  end
+
+  let(:offer_sendonly) do
+    [
+      "v=0",
+      "o=- 1 1 IN IP4 192.0.2.1",
+      "s=-",
+      "c=IN IP4 192.0.2.1",
+      "t=0 0",
+      "m=audio 20000 RTP/AVP 0 8",
+      "a=rtpmap:0 PCMU/8000",
+      "a=sendonly"
+    ].join("\r\n")
+  end
+
+  subject(:answer_sdp_str) do
+    RSIP::SDP::OfferAnswer.answer(
+      RSIP::SDP.new(offer_body),
+      supported_codecs: [0, 8, 101],
+      local_host:       "203.0.113.5",
+      local_audio_port: 30000,
+      session_id:       "12345"
+    )
+  end
+
+  it "produces a valid SDP string starting with v=0" do
+    expect(answer_sdp_str).to start_with("v=0\r\n")
+  end
+
+  it "includes the local host in the c= line" do
+    expect(answer_sdp_str).to include("c=IN IP4 203.0.113.5")
+  end
+
+  it "includes the local audio port" do
+    expect(answer_sdp_str).to include("m=audio 30000")
+  end
+
+  it "limits codecs to the intersection of offer and supported codecs" do
+    # offer has 0,8,18,101; supported is 0,8,101 => should have 0,8,101 (not 18)
+    m_line = answer_sdp_str.lines.find { |l| l.start_with?("m=audio") }
+    formats = m_line.chomp.split(" ")[3..-1].map(&:to_i)
+    expect(formats).to match_array([0, 8, 101])
+    expect(formats).not_to include(18)
+  end
+
+  it "includes rtpmap lines for accepted codecs" do
+    expect(answer_sdp_str).to include("a=rtpmap:0 PCMU/8000")
+    expect(answer_sdp_str).to include("a=rtpmap:8 PCMA/8000")
+    expect(answer_sdp_str).to include("a=rtpmap:101 telephone-event/8000")
+    expect(answer_sdp_str).not_to include("a=rtpmap:18")
+  end
+
+  it "does not include explicit sendrecv (RFC 3264 default)" do
+    expect(answer_sdp_str).not_to include("a=sendrecv")
+  end
+
+  context "when offer is sendonly" do
+    subject(:answer_str) do
+      RSIP::SDP::OfferAnswer.answer(
+        RSIP::SDP.new(offer_sendonly),
+        supported_codecs: [0, 8],
+        local_host:       "203.0.113.5",
+        session_id:       "99"
+      )
+    end
+
+    it "inverts sendonly to recvonly in the answer (RFC 3264 Section 6.1)" do
+      expect(answer_str).to include("a=recvonly")
+    end
+  end
+
+  context "when offer has video that the answerer does not support" do
+    subject(:answer_str) do
+      RSIP::SDP::OfferAnswer.answer(
+        RSIP::SDP.new(offer_with_video),
+        supported_codecs: [0, 8],  # no video codec 96
+        local_host:       "203.0.113.5",
+        session_id:       "77"
+      )
+    end
+
+    it "rejects the video stream with port 0 (RFC 3264 Section 8.2)" do
+      m_video = answer_str.lines.find { |l| l.start_with?("m=video") }
+      expect(m_video).not_to be_nil
+      port = m_video.split(" ")[1].to_i
+      expect(port).to eq(0)
+    end
+
+    it "still accepts the audio stream" do
+      m_audio = answer_str.lines.find { |l| l.start_with?("m=audio") }
+      expect(m_audio).not_to be_nil
+      expect(m_audio.split(" ")[1].to_i).to be > 0
+    end
+  end
+
+  context "when the caller overrides the direction" do
+    subject(:answer_str) do
+      RSIP::SDP::OfferAnswer.answer(
+        RSIP::SDP.new(offer_body),
+        supported_codecs: [0, 8],
+        local_host:       "203.0.113.5",
+        session_id:       "55",
+        direction:        "inactive"
+      )
+    end
+
+    it "uses the overridden direction" do
+      expect(answer_str).to include("a=inactive")
+    end
+  end
+
+  context "when offer has no codec overlap" do
+    let(:offer_no_overlap) do
+      [
+        "v=0",
+        "o=- 1 1 IN IP4 1.2.3.4",
+        "s=-",
+        "c=IN IP4 1.2.3.4",
+        "t=0 0",
+        "m=audio 20000 RTP/AVP 9 18"
+      ].join("\r\n")
+    end
+
+    it "rejects the stream with port 0" do
+      answer = RSIP::SDP::OfferAnswer.answer(
+        RSIP::SDP.new(offer_no_overlap),
+        supported_codecs: [0, 8],
+        local_host:       "1.2.3.5",
+        session_id:       "11"
+      )
+      m_line = answer.lines.find { |l| l.start_with?("m=audio") }
+      expect(m_line.split(" ")[1].to_i).to eq(0)
+    end
+  end
+end

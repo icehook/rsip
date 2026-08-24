@@ -1,15 +1,21 @@
 # frozen_string_literal: true
 
 require "digest/md5"
+require "openssl"
 require "securerandom"
 
 module RSIP
   module Auth
     # Computes Digest authentication credentials for a SIP UAC (client side).
     #
-    # Implements RFC 3261 Section 22.2 and RFC 7616 digest response computation,
-    # producing the parameter hash needed to build an Authorization or
+    # Implements RFC 3261 Section 22.2, RFC 7616, and RFC 8760 digest response
+    # computation, producing the parameter hash needed to build an Authorization or
     # Proxy-Authorization header.
+    #
+    # Supported algorithms (RFC 8760 Section 4.1):
+    # - MD5 / MD5-sess          (RFC 3261 / RFC 7616)
+    # - SHA-256 / SHA-256-sess  (RFC 8760)
+    # - SHA-512-256 / SHA-512-256-sess (RFC 8760)
     #
     # @example Basic usage (no qop)
     #   challenge = { "realm" => "sip.example.com", "nonce" => "abc123" }
@@ -23,8 +29,14 @@ module RSIP
     #   header_value = RSIP::Auth::DigestResponse.build_header(params)
     #   # => 'Digest username="alice", realm="sip.example.com", ...'
     #
+    # @example SHA-256 (RFC 8760)
+    #   challenge = { "realm" => "sip.example.com", "nonce" => "abc123",
+    #                 "algorithm" => "SHA-256", "qop" => "auth" }
+    #   params = RSIP::Auth::DigestResponse.compute(challenge: challenge, ...)
+    #
     # @see https://tools.ietf.org/html/rfc3261#section-22.2 RFC 3261 Section 22.2
     # @see https://tools.ietf.org/html/rfc7616 RFC 7616 HTTP Digest Authentication
+    # @see https://tools.ietf.org/html/rfc8760 RFC 8760 Strengthening Digest Auth
     class DigestResponse
       # Keys whose values must be double-quoted in a Digest Authorization header.
       # @api private
@@ -43,6 +55,11 @@ module RSIP
       # only present when the challenge includes a +qop+ directive.
       # The +opaque+ key is forwarded verbatim from the challenge when present.
       #
+      # Algorithm selection follows RFC 8760 Section 4.1:
+      # - "MD5" / "MD5-sess"          (default; RFC 3261 compatible)
+      # - "SHA-256" / "SHA-256-sess"  (RFC 8760)
+      # - "SHA-512-256" / "SHA-512-256-sess" (RFC 8760; SHA-512 output truncated to 256 bits)
+      #
       # @param challenge [Hash{String => String}] parsed challenge parameters from a
       #   WWW-Authenticate or Proxy-Authenticate header.  Expected keys:
       #   +realm+, +nonce+, and optionally +algorithm+, +qop+, +opaque+.
@@ -57,6 +74,7 @@ module RSIP
       #   Defaults to "00000001".  Callers that track nonce reuse should pass the
       #   current count.
       # @return [Hash{String => String}] response parameters
+      # @raise [ArgumentError] if the algorithm is not one of the supported values
       def self.compute(challenge:, username:, password:, method:, uri:,
                        body: nil, cnonce: nil, nc: nil)
         realm     = challenge["realm"]
@@ -68,13 +86,13 @@ module RSIP
         cnonce ||= SecureRandom.hex(8)
 
         ha1 = compute_ha1(username, realm, password, algorithm, nonce, cnonce)
-        ha2 = compute_ha2(method, uri, qop, body)
+        ha2 = compute_ha2(method, uri, qop, body, algorithm)
 
         response =
           if qop == "auth" || qop == "auth-int"
-            Digest::MD5.hexdigest("#{ha1}:#{nonce}:#{nc}:#{cnonce}:#{qop}:#{ha2}")
+            hexdigest(algorithm, "#{ha1}:#{nonce}:#{nc}:#{cnonce}:#{qop}:#{ha2}")
           else
-            Digest::MD5.hexdigest("#{ha1}:#{nonce}:#{ha2}")
+            hexdigest(algorithm, "#{ha1}:#{nonce}:#{ha2}")
           end
 
         params = {
@@ -136,9 +154,9 @@ module RSIP
 
       # @api private
       def self.compute_ha1(username, realm, password, algorithm, nonce, cnonce)
-        base = Digest::MD5.hexdigest("#{username}:#{realm}:#{password}")
-        if algorithm == "MD5-sess"
-          Digest::MD5.hexdigest("#{base}:#{nonce}:#{cnonce}")
+        base = hexdigest(algorithm, "#{username}:#{realm}:#{password}")
+        if algorithm.end_with?("-sess")
+          hexdigest(algorithm, "#{base}:#{nonce}:#{cnonce}")
         else
           base
         end
@@ -146,15 +164,51 @@ module RSIP
       private_class_method :compute_ha1
 
       # @api private
-      def self.compute_ha2(method, uri, qop, body)
+      def self.compute_ha2(method, uri, qop, body, algorithm = "MD5")
         if qop == "auth-int"
-          body_hash = Digest::MD5.hexdigest(body.to_s)
-          Digest::MD5.hexdigest("#{method}:#{uri}:#{body_hash}")
+          body_hash = hexdigest(algorithm, body.to_s)
+          hexdigest(algorithm, "#{method}:#{uri}:#{body_hash}")
         else
-          Digest::MD5.hexdigest("#{method}:#{uri}")
+          hexdigest(algorithm, "#{method}:#{uri}")
         end
       end
       private_class_method :compute_ha2
+
+      # Returns the lowercase hex digest of +data+ using the given SIP algorithm name.
+      #
+      # Supported algorithm names (RFC 8760 Section 4.1):
+      # - "MD5", "MD5-sess"
+      # - "SHA-256", "SHA-256-sess"
+      # - "SHA-512-256", "SHA-512-256-sess"
+      #
+      # SHA-512-256 produces the first 256 bits (32 bytes / 64 hex chars) of a
+      # SHA-512 digest, as defined in FIPS 180-4 Section 5.3.6.
+      #
+      # @param algorithm [String] SIP digest algorithm name
+      # @param data [String] data to hash
+      # @return [String] lowercase hex digest
+      # @raise [ArgumentError] if the algorithm is unsupported
+      # @api private
+      def self.hexdigest(algorithm, data)
+        case algorithm.upcase
+        when "MD5", "MD5-SESS"
+          Digest::MD5.hexdigest(data)
+        when "SHA-256", "SHA-256-SESS"
+          Digest::SHA256.hexdigest(data)
+        when "SHA-512-256", "SHA-512-256-SESS"
+          # SHA-512/256 per FIPS 180-4: SHA-512 with truncation to 256 bits.
+          # OpenSSL provides this as "SHA512-256" on supported platforms.
+          # Fall back to taking the first 64 hex chars of SHA-512 otherwise.
+          begin
+            OpenSSL::Digest.hexdigest("SHA512-256", data)
+          rescue OpenSSL::Digest::DigestError
+            Digest::SHA512.hexdigest(data)[0, 64]
+          end
+        else
+          raise ArgumentError, "Unsupported digest algorithm: #{algorithm}"
+        end
+      end
+      private_class_method :hexdigest
     end
   end
 end

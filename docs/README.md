@@ -18,12 +18,14 @@ quick start, and a full API overview, then return here for deeper reference mate
 | [rfc_implementation_audit.md](rfc_implementation_audit.md) | Reference | Catalog of every RFC claimed or cited by the repo, with an audit of actual implementation scope |
 | [transport.md](transport.md) | How-to + Reference | Transport layer: UDP, TCP, and WebSocket setup, automatic transport selection, inbound message handling |
 | [security.md](security.md) | Explanation | Agent tier security model: credential handling, URI validation, threat model, and known limitations |
+| [rfc_index.md](rfc_index.md) | Reference | Index of all relevant RFCs with implementation status, priority tier, and source file mapping |
 
 ### Supporting Material
 
 | Path | Description |
 |------|-------------|
 | `rfc/` | Source text files for every RFC listed in `rfc_implementation_audit.md` |
+| `rfc_index.md` | Full RFC index with implementation status and source file mapping |
 
 ---
 

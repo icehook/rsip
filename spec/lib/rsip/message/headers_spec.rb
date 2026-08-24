@@ -518,6 +518,29 @@ describe 'Header Classes' do
     end
   end
 
+  # ===== IdentityHeader Tests =====
+  describe 'IdentityHeader' do
+    it 'should parse Identity header' do
+      header = Header.parse_line('Identity: abc.def.ghi;info=<https://certs.example.com/spc.pem>;alg=ES256;ppt=shaken')
+      header.should be_an_instance_of Header::IdentityHeader
+    end
+
+    it "should return 'Identity' for default_name" do
+      header = Header.parse_line('Identity: abc.def.ghi;info=<https://certs.example.com/spc.pem>;alg=ES256;ppt=shaken')
+      header.default_name.should == 'Identity'
+    end
+
+    it 'should lazy-parse Identity params and preserve PASSporT token' do
+      header = Header.parse_line('Identity: abc.def.ghi;info=<https://certs.example.com/spc.pem>;alg=ES256;ppt=shaken')
+      parsed = header.parsed_value
+      parsed.should be_an_instance_of Header::ParsedValue
+      parsed.object['passport'].should == 'abc.def.ghi'
+      parsed.object['params']['info'].should == 'https://certs.example.com/spc.pem'
+      parsed.object['params']['alg'].should == 'ES256'
+      parsed.object['params']['ppt'].should == 'shaken'
+    end
+  end
+
   # ===== MaxForwardsHeader Tests =====
   describe 'MaxForwardsHeader' do
     it 'should parse Max-Forwards header' do

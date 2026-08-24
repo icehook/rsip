@@ -1,18 +1,31 @@
 module RSIP
-  # Minimal SDP (Session Description Protocol) parser for call routing use cases.
-  # Parses RFC 4566 / RFC 2327 SDP bodies embedded in SIP messages.
-  # Focus: extracting media codecs and connection info, NOT full SDP spec compliance.
+  # SDP (Session Description Protocol) parser and offer/answer negotiator.
   #
-  # RFC 4566: SDP Session Description Protocol.
-  # RFC 2327: Obsoleted SDP specification (predecessor to RFC 4566).
+  # Parses RFC 8866 / RFC 4566 SDP bodies embedded in SIP messages and
+  # implements the RFC 3264 offer/answer model for media negotiation.
+  #
+  # RFC 8866: SDP: Session Description Protocol (obsoletes RFC 4566).
+  # RFC 4566: SDP Session Description Protocol (obsoleted by RFC 8866).
+  # RFC 3264: An Offer/Answer Model with the Session Description Protocol.
   # RFC 3261 Section 13.2.1: SDP bodies are carried in SIP INVITE messages.
+  # RFC 3551: RTP static payload type assignments.
   #
   # @example Parse codecs from an INVITE body
   #   sdp = request.sdp
   #   sdp.media_types        # => ["audio", "video"]
   #   sdp.codecs_for_media("audio")  # => [0, 8, 101]
   #   sdp.connection_info    # => "192.0.2.1"
+  #
+  # @example Offer/Answer negotiation (RFC 3264)
+  #   offer  = RSIP::SDP.new(invite_body)
+  #   answer = RSIP::SDP::OfferAnswer.answer(offer, supported_codecs: [0, 8, 101],
+  #                                           local_host: "192.0.2.2",
+  #                                           local_audio_port: 20000)
   class SDP
+    # Valid media direction attribute values per RFC 8866 Section 6.
+    # @return [Array<String>]
+    DIRECTIONS = %w[sendrecv sendonly recvonly inactive].freeze
+
     # @param body [String] raw SDP body string (CRLF or LF line endings)
     def initialize(body)
       @body = body.to_s
@@ -20,7 +33,7 @@ module RSIP
     end
 
     # Returns all m= (media description) lines as raw strings.
-    # RFC 4566 Section 5.14: m= lines have the format
+    # RFC 8866 Section 5.14: m= lines have the format
     # "m=<media> <port> <proto> <fmt list>".
     #
     # @return [Array<String>] raw m= lines
@@ -29,7 +42,7 @@ module RSIP
     end
 
     # Returns unique media type strings from all m= lines.
-    # RFC 4566 Section 5.14: the first field of an m= line is the media type
+    # RFC 8866 Section 5.14: the first field of an m= line is the media type
     # (e.g., "audio", "video", "application").
     #
     # @return [Array<String>] unique media type strings
@@ -38,7 +51,7 @@ module RSIP
     end
 
     # Returns RTP payload type integers for a given media type.
-    # RFC 4566 Section 5.14: fmt-list fields (positions 4+) in an m= line are
+    # RFC 8866 Section 5.14: fmt-list fields (positions 4+) in an m= line are
     # RTP payload type numbers per RFC 3551.
     # RFC 3551: RTP payload types for standard audio and video encodings.
     #
@@ -54,7 +67,7 @@ module RSIP
     end
 
     # Returns all RTP payload type integers across all m= lines.
-    # RFC 4566 Section 5.14: fmt-list fields contain payload type numbers.
+    # RFC 8866 Section 5.14: fmt-list fields contain payload type numbers.
     # RFC 3551: static payload type assignments.
     #
     # @return [Array<Integer>] all RTP payload type integers from all media lines
@@ -66,7 +79,7 @@ module RSIP
     end
 
     # Returns the connection address from the session-level c= line, or nil if absent.
-    # RFC 4566 Section 5.7: c= (connection data) line format:
+    # RFC 8866 Section 5.7: c= (connection data) line format:
     # "c=<nettype> <addrtype> <connection-address>".
     # Only the session-level c= line is inspected; media-level c= lines are ignored.
     #
@@ -76,6 +89,240 @@ module RSIP
       return nil unless c_line
       parts = c_line[2..-1].split(" ")
       parts[2]
+    end
+
+    # Returns the session-level direction attribute, or "sendrecv" as the RFC default.
+    #
+    # RFC 8866 Section 6: a= attribute lines set the media direction.
+    # The default direction when no attribute is present is "sendrecv"
+    # (RFC 3264 Section 6.1).
+    #
+    # @return [String] one of "sendrecv", "sendonly", "recvonly", "inactive"
+    def direction
+      session_attrs = session_level_attributes
+      DIRECTIONS.find { |d| session_attrs.include?(d) } || "sendrecv"
+    end
+
+    # Returns all a= attribute lines in the session-level (before the first m=).
+    # RFC 8866 Section 5.13: a= lines are attribute fields.
+    #
+    # @return [Array<String>] attribute values (the part after "a=")
+    def session_level_attributes
+      @session_level_attributes ||= begin
+        attrs = []
+        @lines.each do |line|
+          break if line.start_with?("m=")
+          attrs << line[2..-1] if line.start_with?("a=")
+        end
+        attrs
+      end
+    end
+
+    # Returns parsed media sections as an array of Hashes.
+    # Each hash has keys :type, :port, :proto, :formats (Array<Integer>),
+    # :attributes (Array<String>), :connection (String or nil).
+    #
+    # RFC 8866 Section 5.14: each m= line starts a media section; subsequent
+    # a= and c= lines up to the next m= belong to that section.
+    #
+    # @return [Array<Hash>] media sections in order
+    def media_sections
+      @media_sections ||= begin
+        sections = []
+        current = nil
+
+        @lines.each do |line|
+          if line.start_with?("m=")
+            current = parse_media_line(line)
+            sections << current
+          elsif current
+            if line.start_with?("a=")
+              current[:attributes] << line[2..-1]
+            elsif line.start_with?("c=")
+              parts = line[2..-1].split(" ")
+              current[:connection] = parts[2]
+            end
+          end
+        end
+
+        sections
+      end
+    end
+
+    # Returns the direction for a specific media section by index.
+    # Falls back to the session-level direction when the media section has no
+    # direction attribute of its own.
+    #
+    # RFC 3264 Section 6: direction attributes apply at media or session level.
+    # RFC 8866 Section 6: media-level overrides session-level.
+    #
+    # @param index [Integer] zero-based media section index
+    # @return [String, nil] direction string, or nil when index is out of range
+    def direction_for_media(index)
+      section = media_sections[index]
+      return nil unless section
+      DIRECTIONS.find { |d| section[:attributes].include?(d) } || direction
+    end
+
+    # Returns true if the media section at +index+ is rejected (port 0).
+    # RFC 3264 Section 8.2: the answerer rejects a media stream by setting port 0.
+    #
+    # @param index [Integer] zero-based media section index
+    # @return [Boolean]
+    def rejected_media?(index)
+      section = media_sections[index]
+      return false unless section
+      section[:port] == 0
+    end
+
+    # Returns all a= rtpmap lines for a media section, parsed into Hashes.
+    # RFC 8866 Section 6.6: a=rtpmap:<payload type> <encoding name>/<clock rate>[/<channels>].
+    #
+    # @param index [Integer] zero-based media section index
+    # @return [Array<Hash>] each hash has :payload_type (Integer), :encoding (String),
+    #   :clock_rate (Integer), :channels (Integer or nil)
+    def rtpmap_for_media(index)
+      section = media_sections[index]
+      return [] unless section
+      section[:attributes].each_with_object([]) do |attr, maps|
+        m = attr.match(/\Artpmap:(\d+)\s+([^\/]+)\/(\d+)(?:\/(\d+))?\z/)
+        next unless m
+        maps << {
+          :payload_type => m[1].to_i,
+          :encoding     => m[2],
+          :clock_rate   => m[3].to_i,
+          :channels     => m[4] ? m[4].to_i : nil
+        }
+      end
+    end
+
+    # Offer/Answer negotiation per RFC 3264.
+    #
+    # Given an offer SDP, produces a minimal answer SDP using the intersection
+    # of offered and locally supported codecs. Media streams with no codec
+    # overlap are rejected by setting port 0 (RFC 3264 Section 8.2).
+    #
+    # @see https://tools.ietf.org/html/rfc3264 RFC 3264 Offer/Answer Model
+    # @see https://tools.ietf.org/html/rfc8866 RFC 8866 SDP
+    module OfferAnswer
+      extend self
+
+      # Generates an answer SDP from an offer SDP and local capabilities.
+      #
+      # RFC 3264 Section 6: generating the answer.
+      # RFC 3264 Section 8.2: rejecting a media stream by setting port to 0.
+      # RFC 3264 Section 6.1: the answer direction is the inverse of the offer direction.
+      #
+      # @param offer [RSIP::SDP] the parsed offer SDP
+      # @param supported_codecs [Array<Integer>] locally supported RTP payload types
+      # @param local_host [String] local IP address for the c= line
+      # @param local_audio_port [Integer] starting port for audio streams (default 20000)
+      # @param local_video_port [Integer] starting port for video streams (default 20002)
+      # @param username [String] local username for the o= line (default "-")
+      # @param session_id [String, nil] session ID for the o= line (default: generated)
+      # @param direction [String, nil] override direction; when nil, the direction is
+      #   derived by inverting the offer direction per RFC 3264 Section 6.1
+      # @return [String] raw SDP answer string with CRLF line endings
+      def answer(offer, supported_codecs:, local_host:,
+                 local_audio_port: 20000, local_video_port: 20002,
+                 username: "-", session_id: nil, direction: nil)
+        sid = session_id || Time.now.to_i.to_s
+
+        lines = []
+        lines << "v=0"
+        lines << "o=#{username} #{sid} #{sid} IN IP4 #{local_host}"
+        lines << "s=-"
+        lines << "c=IN IP4 #{local_host}"
+        lines << "t=0 0"
+
+        audio_port = local_audio_port
+        video_port = local_video_port
+
+        offer.media_sections.each_with_index do |section, idx|
+          offer_codecs  = section[:formats]
+          common_codecs = offer_codecs & supported_codecs.map(&:to_i)
+
+          if common_codecs.empty?
+            # RFC 3264 Section 8.2: reject the stream with port 0.
+            lines << "m=#{section[:type]} 0 #{section[:proto]} #{offer_codecs.first || 0}"
+            next
+          end
+
+          local_port =
+            case section[:type]
+            when "audio" then audio_port.tap { audio_port += 2 }
+            when "video" then video_port.tap { video_port += 2 }
+            else 9
+            end
+
+          lines << "m=#{section[:type]} #{local_port} #{section[:proto]} #{common_codecs.join(" ")}"
+
+          # Add rtpmap attributes for accepted codecs where the offer supplied them.
+          offer_rtpmaps = build_rtpmap_from_section(section)
+          common_codecs.each do |pt|
+            rtpmap = offer_rtpmaps[pt]
+            lines << "a=rtpmap:#{rtpmap[:payload_type]} #{rtpmap[:encoding]}/#{rtpmap[:clock_rate]}" if rtpmap
+          end
+
+          # RFC 3264 Section 6.1: invert offer direction for the answer.
+          answer_direction = direction || invert_direction(offer.direction_for_media(idx))
+          lines << "a=#{answer_direction}" unless answer_direction == "sendrecv"
+        end
+
+        lines.join("\r\n") + "\r\n"
+      end
+
+      private
+
+      # Returns the inverse media direction per RFC 3264 Section 6.1.
+      # sendrecv <-> sendrecv, sendonly <-> recvonly, inactive <-> inactive.
+      #
+      # @param offer_direction [String] direction from the offer
+      # @return [String] inverted direction for the answer
+      def invert_direction(offer_direction)
+        case offer_direction
+        when "sendonly" then "recvonly"
+        when "recvonly" then "sendonly"
+        else "sendrecv"
+        end
+      end
+
+      # Builds a Hash of payload_type => rtpmap hash from a media section's attributes.
+      #
+      # @param section [Hash] media section hash from {SDP#media_sections}
+      # @return [Hash{Integer => Hash}]
+      def build_rtpmap_from_section(section)
+        section[:attributes].each_with_object({}) do |attr, maps|
+          m = attr.match(/\Artpmap:(\d+)\s+([^\/]+)\/(\d+)(?:\/(\d+))?\z/)
+          next unless m
+          pt = m[1].to_i
+          maps[pt] = {
+            :payload_type => pt,
+            :encoding     => m[2],
+            :clock_rate   => m[3].to_i,
+            :channels     => m[4] ? m[4].to_i : nil
+          }
+        end
+      end
+    end
+
+    private
+
+    # Parses a single m= line into a media section Hash.
+    # RFC 8866 Section 5.14: "m=<media> <port> <proto> <fmt list>".
+    #
+    # @param line [String] raw m= line including the "m=" prefix
+    # @return [Hash] with :type, :port, :proto, :formats, :attributes, :connection
+    def parse_media_line(line)
+      parts = line[2..-1].split(" ")
+      {
+        :type       => parts[0].to_s,
+        :port       => parts[1].to_i,
+        :proto      => parts[2].to_s,
+        :formats    => parts[3..-1].to_a.map(&:to_i),
+        :attributes => [],
+        :connection => nil
+      }
     end
   end
 end

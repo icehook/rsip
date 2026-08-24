@@ -4,17 +4,25 @@ require_relative "timer"
 
 module RSIP
   module Transaction
-    # INVITE client transaction state machine (RFC 3261 Section 17.1.1).
+    # INVITE client transaction state machine (RFC 3261 Section 17.1.1,
+    # updated by RFC 6026).
     #
     # Implements the pure state machine for an INVITE client transaction.
     # No threads or I/O are performed here; the caller is responsible for
     # scheduling timers and sending/receiving messages.
     #
-    # == States
-    # * +:calling+     – initial state; retransmitting INVITE (UDP only)
-    # * +:proceeding+  – provisional response received
-    # * +:completed+   – final non-2xx response received; waiting for Timer D
-    # * +:terminated+  – transaction is done
+    # == States (RFC 3261 Section 17.1.1, RFC 6026 Section 8.4)
+    # * +:calling+     -- initial state; retransmitting INVITE (UDP only)
+    # * +:proceeding+  -- provisional response received
+    # * +:accepted+    -- 2xx response received; Timer M running (RFC 6026)
+    # * +:completed+   -- final non-2xx response received; waiting for Timer D
+    # * +:terminated+  -- transaction is done
+    #
+    # RFC 6026 replaces the direct :calling/:proceeding -> :terminated transition
+    # on 2xx with a new :accepted state. From :accepted, retransmitted 2xx
+    # responses are still passed to the TU so the TU can issue separate ACK
+    # messages for each dialog established by a forked INVITE. Timer M fires
+    # to eventually move :accepted -> :terminated.
     #
     # == Usage
     #   tc = RSIP::Transaction::InviteClient.new(invite_request, transport: :udp)
@@ -24,7 +32,8 @@ module RSIP
     #   result = tc.receive_response(response)
     #   result.actions.each { |action| handle(action) }
     #
-    # @see https://www.rfc-editor.org/rfc/rfc3261#section-17.1.1
+    # @see https://www.rfc-editor.org/rfc/rfc3261#section-17.1.1 RFC 3261 Section 17.1.1
+    # @see https://www.rfc-editor.org/rfc/rfc6026 RFC 6026 Correct Transaction Handling for 2xx
     class InviteClient
       # Result returned from every event method.
       #
@@ -77,6 +86,9 @@ module RSIP
         case @state
         when :calling, :proceeding
           handle_response_in_early_state(response)
+        when :accepted
+          # RFC 6026 Section 8.4: in :accepted, retransmitted 2xx are passed to TU.
+          handle_response_in_accepted(response)
         when :completed
           # RFC 3261 s.17.1.1.2 – absorb retransmitted final responses; resend ACK
           handle_response_in_completed(response)
@@ -88,7 +100,7 @@ module RSIP
 
       # Processes a fired timer notification.
       #
-      # @param name [Symbol] the timer name (e.g. +:timer_a+, +:timer_b+, +:timer_d+)
+      # @param name [Symbol] the timer name (e.g. +:timer_a+, +:timer_b+, +:timer_d+, +:timer_m+)
       # @return [Result]
       def timer_fired(name)
         case name
@@ -98,6 +110,8 @@ module RSIP
           handle_timer_b
         when :timer_d
           handle_timer_d
+        when :timer_m
+          handle_timer_m
         else
           Result.new(@state, [])
         end
@@ -122,7 +136,7 @@ module RSIP
       end
 
       # Handles a response received while in +:calling+ or +:proceeding+.
-      # RFC 3261 s.17.1.1.2
+      # RFC 3261 s.17.1.1.2; updated by RFC 6026 s.8.4 (2xx -> :accepted).
       #
       # @param response [RSIP::Message::SIPResponse]
       # @return [Result]
@@ -140,15 +154,41 @@ module RSIP
           actions << { type: :pass_to_tu, response: response }
 
         elsif code >= 200 && code <= 299
-          # RFC 3261 s.17.1.1.2 – 2xx: TU handles ACK; transaction terminates
-          @state = :terminated
+          # RFC 6026 s.8.4: 2xx moves to :accepted (not :terminated).
+          # Timer B is cancelled; Timer M is started.
+          # The TU is responsible for sending ACK.
+          if @state == :calling
+            actions << { type: :cancel_timer, name: :timer_a }
+          end
+          actions << { type: :cancel_timer, name: :timer_b }
+          @state = :accepted
           actions << { type: :pass_to_tu, response: response }
+          actions << { type: :start_timer, timer: timer_m }
 
         elsif code >= 300 && code <= 699
           # RFC 3261 s.17.1.1.2 – final non-2xx: transaction layer sends ACK
           @state = :completed
           actions << { type: :send_ack }
           actions << { type: :start_timer, timer: timer_d }
+        end
+
+        Result.new(@state, actions)
+      end
+
+      # Handles a response received while in +:accepted+.
+      # RFC 6026 s.8.4: retransmitted 2xx responses are passed to the TU so
+      # the TU can send ACK for each dialog established by a forked INVITE.
+      # Non-2xx responses are silently absorbed in this state.
+      #
+      # @param response [RSIP::Message::SIPResponse]
+      # @return [Result]
+      def handle_response_in_accepted(response)
+        code = response.status_code
+        actions = []
+
+        if code >= 200 && code <= 299
+          # RFC 6026 s.8.4: deliver retransmitted 2xx to TU for ACK generation.
+          actions << { type: :pass_to_tu, response: response }
         end
 
         Result.new(@state, actions)
@@ -214,6 +254,19 @@ module RSIP
         Result.new(@state, [])
       end
 
+      # Handles Timer M firing.
+      # RFC 6026 s.8.4: Timer M fires in :accepted state, terminating the transaction.
+      # The interval is 64*T1 (same as Timer B), long enough for all 2xx
+      # retransmissions to be received and delivered to the TU.
+      #
+      # @return [Result]
+      def handle_timer_m
+        return Result.new(@state, []) unless @state == :accepted
+
+        @state = :terminated
+        Result.new(@state, [])
+      end
+
       # Returns Timer D with the appropriate interval for the current transport.
       # UDP: 32 seconds; TCP: 0 (fire immediately / next tick).
       #
@@ -221,6 +274,14 @@ module RSIP
       def timer_d
         interval = udp? ? 32_000 : 0
         Timer.new(name: :timer_d, interval_ms: interval)
+      end
+
+      # Returns Timer M for the :accepted state per RFC 6026 Section 8.4.
+      # Interval is 64*T1 on all transports.
+      #
+      # @return [Timer]
+      def timer_m
+        Timer.new(name: :timer_m, interval_ms: Timers::TIMER_M)
       end
     end
   end

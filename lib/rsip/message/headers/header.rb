@@ -707,6 +707,38 @@ module RSIP
           'Proxy-Authorization'
         end
       end
+
+      # Header for the Identity field.
+      # RFC 8224 Section 4: carries a signed PASSporT token and parameters used
+      # to validate caller identity (for example info, alg, and ppt).
+      class IdentityHeader < GenericHeader
+        # @param v [String, nil] raw Identity header value
+        # @return [ParsedValue] wrapping a Hash with "passport" and "params" keys
+        def self.parse_value(v, _options = {})
+          return unless v
+
+          segments = v.to_s.split(';')
+          passport = segments.shift.to_s.strip
+          params = {}
+
+          segments.each do |segment|
+            key, raw = segment.split('=', 2)
+            next if key.nil? || key.strip.empty?
+
+            val = raw.to_s.strip
+            val = val[1..-2] if val.start_with?('<') && val.end_with?('>')
+            val = val[1..-2] if val.start_with?('"') && val.end_with?('"')
+            params[key.strip.downcase] = val
+          end
+
+          ParsedValue.new({ 'passport' => passport, 'params' => params })
+        end
+
+        # @return [String] "Identity"
+        def default_name
+          'Identity'
+        end
+      end
       # Header for the Alert-Info field.
       # RFC 3261 Section 20.4: provides a pointer to an alternative ring tone or ringback tone.
       # Value is a comma-separated list of URI references with optional parameters.
@@ -991,6 +1023,7 @@ module RSIP
         'authorization' => AuthorizationHeader,
         'proxy-authenticate' => ProxyAuthenticateHeader,
         'proxy-authorization' => ProxyAuthorizationHeader,
+        'identity' => IdentityHeader,
         'alert-info' => AlertInfoHeader,
         'call-info' => CallInfoHeader,
         'error-info' => ErrorInfoHeader,

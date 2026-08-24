@@ -9,15 +9,22 @@ module RSIP
     #
     # Implements the server-side (challenge generation) of RFC 3261 Section 22.2
     # Digest authentication, as originally specified by RFC 7616 (HTTP Digest
-    # Authentication).
+    # Authentication) and extended by RFC 8760 to support stronger hash algorithms.
     #
-    # @example Generate a WWW-Authenticate challenge header value
-    #   params = RSIP::Auth::DigestChallenge.generate(realm: "sip.example.com")
+    # Supported algorithms (RFC 8760 Section 4.1):
+    # - "MD5" / "MD5-sess"            (default; RFC 3261 / RFC 7616)
+    # - "SHA-256" / "SHA-256-sess"    (RFC 8760)
+    # - "SHA-512-256" / "SHA-512-256-sess" (RFC 8760)
+    #
+    # @example Generate a WWW-Authenticate challenge with SHA-256 (RFC 8760)
+    #   params = RSIP::Auth::DigestChallenge.generate(realm: "sip.example.com",
+    #                                                  algorithm: "SHA-256")
     #   header_value = RSIP::Auth::DigestChallenge.build_header(params)
-    #   # => 'Digest realm="sip.example.com", nonce="...", algorithm=MD5, qop="auth"'
+    #   # => 'Digest realm="sip.example.com", nonce="...", algorithm=SHA-256, qop="auth"'
     #
     # @see https://tools.ietf.org/html/rfc3261#section-22.2 RFC 3261 Section 22.2
     # @see https://tools.ietf.org/html/rfc7616 RFC 7616 HTTP Digest Authentication
+    # @see https://tools.ietf.org/html/rfc8760 RFC 8760 Strengthening Digest Auth
     class DigestChallenge
       # Per-process secret used for HMAC nonce signing.
       # Generated once at class load time to avoid nonce forgery across restarts.
@@ -30,13 +37,14 @@ module RSIP
       QUOTED_KEYS = %w[realm nonce qop stale].freeze
 
       # Generates Digest challenge parameters suitable for a WWW-Authenticate or
-      # Proxy-Authenticate header (RFC 3261 s.22.2 / RFC 7616 s.3).
+      # Proxy-Authenticate header (RFC 3261 s.22.2 / RFC 7616 s.3 / RFC 8760).
       #
       # The nonce is structured as <tt>hex_timestamp:random:hmac</tt> so that
       # {valid_nonce?} can re-derive the HMAC without additional state.
       #
       # @param realm [String] the protection domain (e.g. "sip.example.com")
-      # @param algorithm [String] digest algorithm, "MD5" or "MD5-sess" (default "MD5")
+      # @param algorithm [String] digest algorithm: "MD5" (default), "MD5-sess",
+      #   "SHA-256", "SHA-256-sess", "SHA-512-256", "SHA-512-256-sess" (RFC 8760)
       # @param qop [String, nil] quality-of-protection value, typically "auth";
       #   pass +nil+ to omit the qop parameter entirely
       # @return [Hash{String => String}] challenge parameters
