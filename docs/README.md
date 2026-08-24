@@ -46,10 +46,10 @@ end-user documentation.
   - Correct: `digest_auth.md`, `proxy_usage.md`, `transaction_fsm.md`
   - Avoid: `DigestAuth.md`, `PROXY_USAGE.MD`, `transaction-fsm.md`
 
-### Diátaxis Document Types
+### Diataxis Document Types
 
 Every document should serve exactly one primary purpose. Use the
-[Diátaxis framework](https://diataxis.fr/) to identify the right type before writing:
+[Diataxis framework](https://diataxis.fr/) to identify the right type before writing:
 
 | Type | Question it answers | Example |
 |------|---------------------|---------|
@@ -108,7 +108,7 @@ Wrap prose at 100 characters per line. Code examples and tables are exempt.
 
 ## Adding a New Document
 
-1. **Choose a type.** Decide which Diátaxis quadrant the document belongs to before writing
+1. **Choose a type.** Decide which Diataxis quadrant the document belongs to before writing
    a single line (see the table above).
 
 2. **Name the file.** Use lowercase snake_case: `your_topic.md`.
