@@ -45,6 +45,11 @@ module RSIP
       # @return [Integer]
       TIMER_D = 32 * 1_000
 
+      # Wait time for retransmitted 2xx responses in the INVITE client transaction
+      # accepted state (RFC 6026 Section 8.4). 64*T1 = 32 000 ms.
+      # @return [Integer]
+      TIMER_M = 64 * T1
+
       # Non-INVITE request retransmit interval. Doubles on each fire, up to T2.
       # @return [Integer]
       TIMER_E = T1
