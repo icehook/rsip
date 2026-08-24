@@ -36,10 +36,13 @@ module RSIP
 
       # Builds a PRACK request to acknowledge a reliable provisional response.
       #
-      # RFC 3262 Section 4: the PRACK request copies the To, From, Call-ID, and
-      # route set from the dialog established by the original request. The RAck
+      # RFC 3262 Section 4: the PRACK request copies the To, From, and Call-ID
+      # from the dialog established by the original request. The RAck
       # header value is assembled from the RSeq of the provisional response and
       # the CSeq of the original INVITE.
+      #
+      # Note: Route/Record-Route headers are not copied automatically; pass them
+      # via +additional_headers+ if required by the dialog's route set.
       #
       # @param provisional [RSIP::Message::SIPResponse] the reliable 1xx to acknowledge
       # @param original_request [RSIP::Message::SIPRequest] the request that triggered

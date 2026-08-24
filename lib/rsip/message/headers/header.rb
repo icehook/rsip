@@ -991,8 +991,8 @@ module RSIP
       #   Header.parse_line("RSeq: 988789").parsed_value.object
       #   # => 988789
       class RSeqHeader < GenericHeader
-        # Matches a positive integer (RFC 3262 Section 5: 1*DIGIT, non-zero).
-        RSEQ_REGEXP = /\A(\d+)\z/
+        # Matches a positive non-zero integer (RFC 3262 Section 5: 1*DIGIT, non-zero).
+        RSEQ_REGEXP = /\A([1-9]\d*)\z/
 
         # @param v [String, nil] raw header value (a single non-zero integer)
         # @return [ParsedValue] wrapping the Integer value, or wrapping the raw string

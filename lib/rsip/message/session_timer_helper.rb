@@ -8,8 +8,8 @@ module RSIP
     # session interval and which party is responsible for sending the refresh.
     #
     # This module provides:
-    # - {.add_session_timer_headers} -- annotates an INVITE/re-INVITE with
-    #   Session-Expires and Min-SE headers for outgoing requests
+    # - {#session_timer_headers} -- returns Session-Expires and Min-SE headers
+    #   for outgoing INVITE/re-INVITE requests
     # - {.session_timer_params}     -- extracts negotiated timer parameters from
     #   a response or request
     # - {.refresh_required?}        -- tests whether a session has passed its
@@ -77,8 +77,9 @@ module RSIP
               result["session_expires"] = obj["expires"]
               result["refresher"] = obj.dig("params", "refresher")
             else
-              # fallback: raw value
-              result["session_expires"] = obj.to_s.strip.to_i
+              # fallback: raw value -- nil for unparseable input
+              raw = obj.to_s.strip
+              result["session_expires"] = raw.match?(/\A\d+\z/) ? raw.to_i : nil
             end
           end
         end
@@ -88,7 +89,12 @@ module RSIP
           pv = min_se_headers.first.parsed_value
           if pv
             obj = pv.object
-            result["min_se"] = obj.is_a?(Hash) ? obj["expires"] : obj.to_s.strip.to_i
+            result["min_se"] = if obj.is_a?(Hash)
+            obj["expires"]
+          else
+            raw = obj.to_s.strip
+            raw.match?(/\A\d+\z/) ? raw.to_i : nil
+          end
           end
         end
 

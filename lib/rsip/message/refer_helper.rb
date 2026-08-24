@@ -39,7 +39,7 @@ module RSIP
         headers << Header.parse_line("To: #{to}")
         headers << Header.parse_line("Call-ID: #{call_id}")
         headers << Header.parse_line("CSeq: #{cseq} REFER")
-        headers << Header.parse_line("Refer-To: <#{refer_to_uri}>")
+        headers << Header.parse_line("Refer-To: #{refer_to_uri.to_s.strip.start_with?("<") ? refer_to_uri : "<#{refer_to_uri}>"}")
         headers << Header.parse_line("Max-Forwards: #{max_forwards}")
         headers << Header.parse_line("Content-Length: 0")
         headers << Header.parse_line("Via: #{via}") if via
@@ -66,9 +66,7 @@ module RSIP
         return nil unless headers && !headers.empty?
 
         val = headers.first.value.to_s.strip
-        # Prefer angle-bracket form; fall back to bare URI.
-        m = val.match(/<([^>]+)>/) || val.match(/\A(\S+)/)
-        m ? m[1] : nil
+        Parser.parse_uri_from_address_of_record(val)
       end
 
       # Returns true when +request+ is a REFER request.
