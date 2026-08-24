@@ -15,6 +15,7 @@ quick start, and a full API overview, then return here for deeper reference mate
 |------|------|-------------|
 | [architecture_blueprint.md](architecture_blueprint.md) | Reference | Complete architectural reference: module hierarchy, parsing pipeline, data structures, layer dependencies, and extension patterns |
 | [agent.md](agent.md) | How-to + Reference | Agent tier guide: lifecycle (`run`/`start`/`stop`), event callbacks, YAML configuration, and MESSAGE sending |
+| [rfc_implementation_audit.md](rfc_implementation_audit.md) | Reference | Catalog of every RFC claimed or cited by the repo, with an audit of actual implementation scope |
 | [transport.md](transport.md) | How-to + Reference | Transport layer: UDP, TCP, and WebSocket setup, automatic transport selection, inbound message handling |
 | [security.md](security.md) | Explanation | Agent tier security model: credential handling, URI validation, threat model, and known limitations |
 
