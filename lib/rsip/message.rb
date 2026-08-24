@@ -83,6 +83,8 @@ module RSIP
           header_lines << { line: line, number: i }
         end
 
+        require "rsip/message/reason_helper"
+
         i += 1
       end
 
