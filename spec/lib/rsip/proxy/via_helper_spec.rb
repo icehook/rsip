@@ -220,3 +220,122 @@ RSpec.describe RSIP::Proxy::ViaHelper do
     end
   end
 end
+
+# =============================================================================
+# RFC 3581 — rport parameter in add_via and stamp_received_rport
+# =============================================================================
+RSpec.describe RSIP::Proxy::ViaHelper, "RFC 3581 rport" do
+  let(:raw_invite) do
+    "INVITE sip:bob@biloxi.com SIP/2.0\r\n" \
+    "Via: SIP/2.0/UDP pc33.atlanta.com;branch=z9hG4bK776asdhds\r\n" \
+    "Max-Forwards: 70\r\n" \
+    "To: Bob <sip:bob@biloxi.com>\r\n" \
+    "From: Alice <sip:alice@atlanta.com>;tag=1928301774\r\n" \
+    "Call-ID: a84b4c76e66710@pc33.atlanta.com\r\n" \
+    "CSeq: 314159 INVITE\r\n" \
+    "Content-Length: 0\r\n" \
+    "\r\n"
+  end
+
+  let(:request) { RSIP::Message.parse(raw_invite) }
+
+  # ---------------------------------------------------------------------------
+  # add_via with rport: true
+  # ---------------------------------------------------------------------------
+  describe ".add_via with rport: true" do
+    subject(:new_req) do
+      described_class.add_via(request,
+                              sent_by: "proxy.example.com:5060",
+                              transport: "UDP",
+                              branch: "z9hG4bKtest",
+                              rport: true)
+    end
+
+    it "prepends a Via with the bare rport parameter" do
+      top_via_value = new_req.headers_by_key("via").first.value
+      expect(top_via_value).to include(";rport")
+    end
+
+    it "leaves the original Via intact as second Via" do
+      via_headers = new_req.headers_by_key("via")
+      expect(via_headers.length).to eq(2)
+      expect(via_headers.last.value).to include("pc33.atlanta.com")
+    end
+  end
+
+  describe ".add_via without rport (default)" do
+    subject(:new_req) do
+      described_class.add_via(request,
+                              sent_by: "proxy.example.com:5060",
+                              transport: "UDP",
+                              branch: "z9hG4bKtest")
+    end
+
+    it "does not include rport in the Via" do
+      top_via_value = new_req.headers_by_key("via").first.value
+      expect(top_via_value).not_to include("rport")
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # stamp_received_rport
+  # ---------------------------------------------------------------------------
+  describe ".stamp_received_rport" do
+    let(:raw_with_rport) do
+      "INVITE sip:bob@biloxi.com SIP/2.0\r\n" \
+      "Via: SIP/2.0/UDP pc33.atlanta.com;branch=z9hG4bKtest;rport\r\n" \
+      "Max-Forwards: 70\r\n" \
+      "To: Bob <sip:bob@biloxi.com>\r\n" \
+      "From: Alice <sip:alice@atlanta.com>;tag=1928301774\r\n" \
+      "Call-ID: test123@atlanta.com\r\n" \
+      "CSeq: 1 INVITE\r\n" \
+      "Content-Length: 0\r\n" \
+      "\r\n"
+    end
+
+    let(:req_with_rport) { RSIP::Message.parse(raw_with_rport) }
+
+    it "fills in rport value when bare rport parameter is present (RFC 3581 Section 4)" do
+      stamped = described_class.stamp_received_rport(req_with_rport, "10.0.0.1", 61234)
+      via_value = stamped.headers_by_key("via").first.value
+      expect(via_value).to include("rport=61234")
+    end
+
+    it "adds received= when source host differs from sent-by (RFC 3261 Section 18.2.1)" do
+      stamped = described_class.stamp_received_rport(req_with_rport, "203.0.113.5", 61234)
+      via_value = stamped.headers_by_key("via").first.value
+      expect(via_value).to include("received=203.0.113.5")
+    end
+
+    it "does not add received= when source host matches sent-by" do
+      stamped = described_class.stamp_received_rport(req_with_rport, "pc33.atlanta.com", 5060)
+      via_value = stamped.headers_by_key("via").first.value
+      expect(via_value).not_to include("received=")
+    end
+
+    it "does not stamp rport when no rport parameter is present" do
+      stamped = described_class.stamp_received_rport(request, "10.0.0.1", 5060)
+      via_value = stamped.headers_by_key("via").first.value
+      expect(via_value).not_to include("rport=")
+    end
+
+    it "returns the original request unchanged when it has no Via headers" do
+      raw_no_via = "OPTIONS sip:bob@biloxi.com SIP/2.0\r\nContent-Length: 0\r\n\r\n"
+      req_no_via = RSIP::Message.parse(raw_no_via)
+      result = described_class.stamp_received_rport(req_no_via, "1.2.3.4", 5060)
+      expect(result).to be(req_no_via)
+    end
+
+    it "replaces an existing received= value on re-stamp" do
+      raw_with_received = "INVITE sip:bob@biloxi.com SIP/2.0\r\n" \
+        "Via: SIP/2.0/UDP pc33.atlanta.com;branch=z9hG4bKtest;rport;received=1.1.1.1\r\n" \
+        "Max-Forwards: 70\r\nTo: <sip:bob@biloxi.com>\r\nFrom: <sip:alice@atlanta.com>;tag=1\r\n" \
+        "Call-ID: xyz\r\nCSeq: 1 INVITE\r\nContent-Length: 0\r\n\r\n"
+      req2 = RSIP::Message.parse(raw_with_received)
+      stamped = described_class.stamp_received_rport(req2, "2.2.2.2", 5060)
+      via_value = stamped.headers_by_key("via").first.value
+      expect(via_value).to include("received=2.2.2.2")
+      expect(via_value).not_to include("received=1.1.1.1")
+    end
+  end
+end

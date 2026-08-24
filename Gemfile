@@ -5,7 +5,6 @@ gemspec
 
 group :development do
   gem 'ruby-lsp', require: false
-  gem 'yard', '>= 0.9.20', require: false
 end
 
 platforms :jruby do
