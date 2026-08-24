@@ -168,7 +168,7 @@ This document describes the security posture of the RSIP Agent tier (Ruby >= 3.3
 
 2. **Authentication of the SIP proxy**: The Agent does not validate SIP proxy certificates or perform hostname verification beyond what Async::WebSocket provides. A man-in-the-middle proxy can impersonate the SIP server.
 
-3. **Replay attack prevention**: The Agent does not implement nonce-based replay prevention. The core RSIP auth layer supports RFC 2617 digest auth (used in REGISTER), which provides nonce-based protection, but the Agent itself does not add application-level replay defense.
+3. **Replay attack prevention**: The Agent does not implement nonce-based replay prevention. The core RSIP auth layer supports RFC 7616 digest auth (used in REGISTER), which provides nonce-based protection, but the Agent itself does not add application-level replay defense.
 
 4. **Rate limiting**: The Agent does not implement per-peer rate limiting. Malicious peers can flood the Agent with INVITE or MESSAGE requests; the transaction layer queues them, but they consume memory. Applications must implement rate limiting if needed.
 
@@ -180,7 +180,7 @@ This document describes the security posture of the RSIP Agent tier (Ruby >= 3.3
 
 6. **Denial of service via REFER/redirection**: If the SIP network sends a REFER with a malicious URI, the Agent will follow it only if the application implements REFER handling (which is not built-in). The core registrar handles REFER, but Agent does not.
 
-7. **Cryptographic strength**: Digest auth (RFC 2617) uses MD5 by default, which is no longer cryptographically strong. For compliance with FIPS or modern security standards, the proxy must support a stronger algorithm; the Agent defers to the proxy's challenge.
+7. **Cryptographic strength**: Digest auth (RFC 7616) uses MD5 by default, which is no longer cryptographically strong. For compliance with FIPS or modern security standards, the proxy must support a stronger algorithm; the Agent defers to the proxy's challenge.
 
 ## Verification and Testing
 
@@ -208,7 +208,7 @@ All security properties are verified by `/spec/agent/security_spec.rb`, which in
 
 ## RFC References
 
-- **RFC 2617**: HTTP Authentication: Basic and Digest Access Authentication (digest auth used in REGISTER)
+- **RFC 7616**: HTTP Digest Authentication (digest auth used in REGISTER, replacing RFC 2617)
 - **RFC 3261**: SIP: Session Initiation Protocol (core state machines, auth, transaction handling)
 - **RFC 5626**: SIP Outbound (keep-alive, flow handling)
 - **RFC 7118**: SIP WebSocket specification (WSS transport)

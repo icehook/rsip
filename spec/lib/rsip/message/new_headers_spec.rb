@@ -496,4 +496,131 @@ describe "New and fixed RFC 3261 header classes" do
       www_auth.first.should be_an_instance_of Header::WWWAuthenticateHeader
     end
   end
+
+  # ===== RFC 3262: RSeqHeader =====
+  describe "RSeqHeader (RFC 3262)" do
+    it "parses from standard header name 'RSeq'" do
+      header = Header.parse_line("RSeq: 988789")
+      header.should be_an_instance_of Header::RSeqHeader
+    end
+
+    it "returns 'RSeq' for default_name" do
+      Header.parse_line("RSeq: 988789").default_name.should == "RSeq"
+    end
+
+    it "lazy-parses the value as an Integer" do
+      pv = Header.parse_line("RSeq: 988789").parsed_value
+      pv.object.should == 988789
+    end
+
+    it "parses the minimum non-zero value" do
+      pv = Header.parse_line("RSeq: 1").parsed_value
+      pv.object.should == 1
+    end
+
+    it "returns a ParsedValue wrapping the raw string for non-numeric input" do
+      pv = Header.parse_line("RSeq: bad-value").parsed_value
+      pv.object.should == "bad-value"
+    end
+
+    it "is accessible in a parsed reliable provisional response" do
+      raw = "SIP/2.0 180 Ringing\r\n" \
+            "Via: SIP/2.0/UDP host:5060;branch=z9hG4bK1\r\n" \
+            "From: <sip:alice@example.com>;tag=a1\r\n" \
+            "To: <sip:bob@example.com>;tag=b1\r\n" \
+            "Call-ID: rseq-test@example.com\r\n" \
+            "CSeq: 1 INVITE\r\n" \
+            "RSeq: 500\r\n" \
+            "Content-Length: 0\r\n\r\n"
+      msg = Message.parse(raw)
+      rseq = msg.headers_by_key("rseq").first
+      rseq.should_not be_nil
+      rseq.parsed_value.object.should == 500
+    end
+  end
+
+  # ===== RFC 3262: RAckHeader =====
+  describe "RAckHeader (RFC 3262)" do
+    it "parses from standard header name 'RAck'" do
+      header = Header.parse_line("RAck: 988789 1 INVITE")
+      header.should be_an_instance_of Header::RAckHeader
+    end
+
+    it "returns 'RAck' for default_name" do
+      Header.parse_line("RAck: 988789 1 INVITE").default_name.should == "RAck"
+    end
+
+    it "lazy-parses rseq, cseq, and method as a Hash" do
+      pv = Header.parse_line("RAck: 988789 1 INVITE").parsed_value
+      pv.object.should == { "rseq" => 988789, "cseq" => 1, "method" => "INVITE" }
+    end
+
+    it "handles PRACK acknowledging a REFER provisional" do
+      pv = Header.parse_line("RAck: 42 2 REFER").parsed_value
+      pv.object["method"].should == "REFER"
+      pv.object["rseq"].should == 42
+    end
+
+    it "returns a ParsedValue wrapping the raw string for unrecognized format" do
+      pv = Header.parse_line("RAck: not-valid").parsed_value
+      pv.object.should == "not-valid"
+    end
+
+    it "is accessible in a parsed PRACK request" do
+      raw = "PRACK sip:bob@example.com SIP/2.0\r\n" \
+            "Via: SIP/2.0/UDP host:5060;branch=z9hG4bK2\r\n" \
+            "From: <sip:alice@example.com>;tag=a1\r\n" \
+            "To: <sip:bob@example.com>;tag=b1\r\n" \
+            "Call-ID: rack-test@example.com\r\n" \
+            "CSeq: 2 PRACK\r\n" \
+            "RAck: 100 1 INVITE\r\n" \
+            "Content-Length: 0\r\n\r\n"
+      msg = Message.parse(raw)
+      rack = msg.headers_by_key("rack").first
+      rack.should_not be_nil
+      rack.parsed_value.object.should == { "rseq" => 100, "cseq" => 1, "method" => "INVITE" }
+    end
+  end
+
+  # ===== RFC 4028: MinSEHeader =====
+  describe "MinSEHeader (RFC 4028)" do
+    it "parses from standard header name 'Min-SE'" do
+      header = Header.parse_line("Min-SE: 90")
+      header.should be_an_instance_of Header::MinSEHeader
+    end
+
+    it "returns 'Min-SE' for default_name" do
+      Header.parse_line("Min-SE: 90").default_name.should == "Min-SE"
+    end
+
+    it "lazy-parses the expires value as an Integer" do
+      pv = Header.parse_line("Min-SE: 90").parsed_value
+      pv.object['expires'].should == 90
+    end
+
+    it "parses params if present" do
+      pv = Header.parse_line("Min-SE: 90;foo=bar").parsed_value
+      pv.object['params']['foo'].should == 'bar'
+    end
+
+    it "returns a ParsedValue wrapping raw string for non-numeric input" do
+      pv = Header.parse_line("Min-SE: bad").parsed_value
+      pv.object.should == "bad"
+    end
+
+    it "is accessible in a parsed INVITE with Min-SE" do
+      raw = "INVITE sip:bob@example.com SIP/2.0\r\n" \
+            "Via: SIP/2.0/UDP host:5060;branch=z9hG4bK3\r\n" \
+            "From: <sip:alice@example.com>;tag=a1\r\n" \
+            "To: <sip:bob@example.com>\r\n" \
+            "Call-ID: min-se-test@example.com\r\n" \
+            "CSeq: 1 INVITE\r\n" \
+            "Min-SE: 90\r\n" \
+            "Content-Length: 0\r\n\r\n"
+      msg = Message.parse(raw)
+      min_se = msg.headers_by_key("min-se").first
+      min_se.should_not be_nil
+      min_se.parsed_value.object['expires'].should == 90
+    end
+  end
 end

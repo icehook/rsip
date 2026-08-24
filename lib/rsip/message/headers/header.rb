@@ -982,6 +982,99 @@ module RSIP
         end
       end
 
+      # Header for the RSeq field.
+      # RFC 3262 Section 5: carries the sequence number of a reliable provisional
+      # response. The UAS places a strictly increasing 32-bit unsigned integer into
+      # this header when sending a 1xx response with Require: 100rel.
+      #
+      # @example
+      #   Header.parse_line("RSeq: 988789").parsed_value.object
+      #   # => 988789
+      class RSeqHeader < GenericHeader
+        # Matches a positive integer (RFC 3262 Section 5: 1*DIGIT, non-zero).
+        RSEQ_REGEXP = /\A(\d+)\z/
+
+        # @param v [String, nil] raw header value (a single non-zero integer)
+        # @return [ParsedValue] wrapping the Integer value, or wrapping the raw string
+        def self.parse_value(v, _options = {})
+          return unless v
+
+          m = v.to_s.strip.match(RSEQ_REGEXP)
+          return ParsedValue.new(v) unless m
+
+          ParsedValue.new(m[1].to_i)
+        end
+
+        # @return [String] "RSeq"
+        def default_name
+          "RSeq"
+        end
+      end
+
+      # Header for the RAck field.
+      # RFC 3262 Section 5: sent in a PRACK request to acknowledge a reliable
+      # provisional response. The value is "rseq cseq method" where rseq is the
+      # value from the RSeq header of the response being acknowledged, cseq is the
+      # CSeq number of the original request, and method is that request's method.
+      #
+      # @example
+      #   Header.parse_line("RAck: 988789 1 INVITE").parsed_value.object
+      #   # => { "rseq" => 988789, "cseq" => 1, "method" => "INVITE" }
+      class RAckHeader < GenericHeader
+        # Matches "rseq cseq method" per RFC 3262 Section 7.2.
+        RACK_REGEXP = /\A(\d+)\s+(\d+)\s+(\S+)\z/
+
+        # @param v [String, nil] raw header value (e.g., "988789 1 INVITE")
+        # @return [ParsedValue] wrapping a Hash with "rseq", "cseq", "method" keys,
+        #   or wrapping the raw string when the format is not recognized
+        def self.parse_value(v, _options = {})
+          return unless v
+
+          m = v.to_s.strip.match(RACK_REGEXP)
+          return ParsedValue.new(v) unless m
+
+          ParsedValue.new({ "rseq" => m[1].to_i, "cseq" => m[2].to_i, "method" => m[3] })
+        end
+
+        # @return [String] "RAck"
+        def default_name
+          "RAck"
+        end
+      end
+
+      # Header for the Min-SE field.
+      # RFC 4028 Section 4: specifies the minimum value for the Session-Expires header
+      # that the UA is willing to accept. Like Session-Expires, the value is a
+      # delta-time in seconds with optional parameters.
+      #
+      # @example
+      #   Header.parse_line("Min-SE: 90").parsed_value.object
+      #   # => { "expires" => 90, "params" => {} }
+      class MinSEHeader < GenericHeader
+        # Matches the numeric delta-time at the start of the value.
+        MIN_SE_REGEXP = /\A(\d+)/
+
+        # @param v [String, nil] raw header value (e.g., "90")
+        # @return [ParsedValue] wrapping a Hash with "expires" (Integer) and "params" (Hash),
+        #   or wrapping the raw string when the format is not recognized
+        def self.parse_value(v, _options = {})
+          return unless v
+
+          m = v.to_s.strip.match(MIN_SE_REGEXP)
+          return ParsedValue.new(v) unless m
+
+          params = {}
+          v.to_s.scan(/;\s*([^=;\s]+)(?:\s*=\s*([^;\s]*))?/) { |k, val| params[k] = val }
+
+          ParsedValue.new({ "expires" => m[1].to_i, "params" => params })
+        end
+
+        # @return [String] "Min-SE"
+        def default_name
+          "Min-SE"
+        end
+      end
+
       # Mapping of lowercase standard SIP header names to their header classes.
       # Used by {.parse_line} to select the appropriate class for each header.
       # @return [HashWithIndifferentAccess{String => Class}]
@@ -1036,7 +1129,10 @@ module RSIP
         'content-disposition' => ContentDispositionHeader,
         'content-language' => ContentLanguageHeader,
         'allow-events' => AllowEventsHeader,
-        'session-expires' => SessionExpiresHeader
+        'session-expires' => SessionExpiresHeader,
+        'rseq' => RSeqHeader,
+        'rack' => RAckHeader,
+        'min-se' => MinSEHeader
       }.with_indifferent_access
 
       # Mapping of single-letter compact SIP header names to their header classes.
