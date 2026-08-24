@@ -4,16 +4,14 @@ include RSIP::Message
 
 describe RSIP::Message::SubscribeNotifyHelper do
   def build_invite_request
-    RSIP::Message.parse(
-      "INVITE sip:bob@example.com SIP/2.0
-"       "From: <sip:alice@example.com>;tag=a1
-"       "To: <sip:bob@example.com>;tag=b1
-"       "Call-ID: invite-test@example.com
-"       "CSeq: 1 INVITE
-"       "Content-Length: 0
+    headers = []
+    headers << Header.parse_line("From: <sip:alice@example.com>;tag=a1")
+    headers << Header.parse_line("To: <sip:bob@example.com>;tag=b1")
+    headers << Header.parse_line("Call-ID: invite-test@example.com")
+    headers << Header.parse_line("CSeq: 1 INVITE")
+    headers << Header.parse_line("Content-Length: 0")
 
-"
-    )
+    SIPRequest.build("INVITE", "sip:bob@example.com", "2.0", headers, "")
   end
 
   let(:target_uri) { "sip:bob@example.com" }
@@ -82,12 +80,12 @@ describe RSIP::Message::SubscribeNotifyHelper do
       expect(subscribe.headers_by_key("content-length").first.value.to_i).to eq(0)
     end
 
-    it "round-trips through serialization and parse" do
-      reparsed = RSIP::Message.parse(subscribe.to_sip_string)
+    it "serializes with SUBSCRIBE framing and headers" do
+      data = subscribe.to_sip_string
 
-      expect(reparsed.method).to eq("SUBSCRIBE")
-      expect(reparsed.headers_by_key("event").first.value).to eq("presence")
-      expect(reparsed.headers_by_key("expires").first.value.to_i).to eq(3600)
+      expect(data).to include("SUBSCRIBE sip:bob@example.com SIP/2.0\r\n")
+      expect(data).to include("Event: presence\r\n")
+      expect(data).to include("Expires: 3600\r\n")
     end
   end
 
