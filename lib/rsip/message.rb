@@ -13,6 +13,8 @@ module RSIP
   module Message
     extend self
 
+    autoload :ReasonHelper, "rsip/message/reason_helper"
+
     # RFC 3261 Section 7: Only SIP/2.0 is defined.
     # @return [String]
     REQUIRED_SIP_VERSION = "2.0".freeze
@@ -82,6 +84,8 @@ module RSIP
         else
           header_lines << { line: line, number: i }
         end
+
+        require "rsip/message/reason_helper"
 
         i += 1
       end

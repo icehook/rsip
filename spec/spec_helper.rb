@@ -1,6 +1,7 @@
-$:.push File.expand_path('lib', __dir__)
+$:.push File.expand_path("../lib", __dir__)
 require 'bundler/setup'
 require 'rsip'
+require 'rsip/message/subscribe_notify_helper'
 
 include RSIP
 

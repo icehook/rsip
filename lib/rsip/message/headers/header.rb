@@ -31,7 +31,47 @@ module RSIP
       # @param value [String] raw comma-separated header value (e.g., "text/plain, application/sdp")
       # @return [Array<String>] individual token strings
       def tokenize_comma_separated(value)
-        value.to_s.split(/\s*,\s*/).reject { |token| token.nil? || token.empty? }
+        value.to_s.split(/\s*,\s*/).collect { |token| token.to_s.strip }.reject { |token| token.empty? }
+      end
+
+      # Splits a comma-separated header value while preserving quoted strings
+      # and angle-bracket URI segments that may themselves contain commas.
+      #
+      # @param value [String, nil] raw comma-separated header value
+      # @return [Array<String>] individual entry strings
+      def split_header_values(value)
+        entries = []
+        current = ""
+        in_quotes = false
+        angle_depth = 0
+
+        value.to_s.each_char do |char|
+          case char
+          when "\""
+            in_quotes = !in_quotes
+            current << char
+          when "<"
+            angle_depth += 1 unless in_quotes
+            current << char
+          when ">"
+            angle_depth -= 1 if !in_quotes && angle_depth.positive?
+            current << char
+          when ","
+            if in_quotes || angle_depth.positive?
+              current << char
+            else
+              token = current.strip
+              entries << token unless token.empty?
+              current = ""
+            end
+          else
+            current << char
+          end
+        end
+
+        token = current.strip
+        entries << token unless token.empty?
+        entries
       end
 
       # Parses a WWW-Authenticate, Authorization, Proxy-Authenticate, or
@@ -1075,6 +1115,255 @@ module RSIP
         end
       end
 
+      # Header for the Reason field.
+      # RFC 3326 Section 2: carries reason information for BYE and CANCEL. Multiple values allowed.
+      class ReasonHeader < GenericHeader
+        # @param v [String, nil] raw header value (comma-separated reason entries)
+        # @return [ParsedValue] wrapping an Array of Hash values, or nil
+        def self.parse_value(v, _options = {})
+          return unless v
+
+          reasons = Header.split_header_values(v).collect do |entry|
+            segments = entry.to_s.split(/\s*;\s*/)
+            reason = { "protocol" => segments.shift.to_s.strip }
+
+            segments.each do |segment|
+              key, raw = segment.split("=", 2)
+              next if key.nil? || key.strip.empty?
+
+              case key.strip.downcase
+              when "cause"
+                reason["cause"] = raw.to_i unless raw.nil? || raw.strip.empty?
+              when "text"
+                text = raw.to_s.strip
+                text = text[1..-2] if text.start_with?("\"") && text.end_with?("\"")
+                reason["text"] = text
+              end
+            end
+
+            reason
+          end
+
+          ParsedValue.new(reasons)
+        end
+
+        # @return [String] "Reason"
+        def default_name
+          "Reason"
+        end
+      end
+
+      # Header for the Privacy field.
+      # RFC 3323 Section 4.2: list of privacy-type tokens.
+      class PrivacyHeader < GenericHeader
+        # @param v [String, nil] raw header value (comma-separated privacy tokens)
+        # @return [ParsedValue] wrapping an Array of token strings, or nil
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(Header.tokenize_comma_separated(v)) if v
+        end
+
+        # @return [String] "Privacy"
+        def default_name
+          "Privacy"
+        end
+      end
+
+      # Header for the Replaces field.
+      # RFC 3891 Section 3: identifies the dialog to be replaced. Used for attended transfer and call pickup.
+      class ReplacesHeader < GenericHeader
+        # @param v [String, nil] raw header value (e.g., "call-id;to-tag=a;from-tag=b;early-only")
+        # @return [ParsedValue] wrapping a Hash with dialog replacement data, or nil
+        def self.parse_value(v, _options = {})
+          return unless v
+
+          segments = v.to_s.split(/\s*;\s*/)
+          parsed = {
+            "call_id" => segments.shift.to_s.strip,
+            "to_tag" => nil,
+            "from_tag" => nil,
+            "early_only" => false
+          }
+
+          segments.each do |segment|
+            key, raw = segment.split("=", 2)
+            next if key.nil? || key.strip.empty?
+
+            case key.strip.downcase
+            when "to-tag"
+              parsed["to_tag"] = raw.to_s.strip
+            when "from-tag"
+              parsed["from_tag"] = raw.to_s.strip
+            when "early-only"
+              parsed["early_only"] = true
+            end
+          end
+
+          ParsedValue.new(parsed)
+        end
+
+        # @return [String] "Replaces"
+        def default_name
+          "Replaces"
+        end
+      end
+
+      # Header for the History-Info field.
+      # RFC 7044 Section 4: request history information for call forking.
+      class HistoryInfoHeader < GenericHeader
+        # @param v [String, nil] raw header value (comma-separated history entries)
+        # @return [ParsedValue] wrapping an Array of raw entry strings, or nil
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(Header.split_header_values(v)) if v
+        end
+
+        # @return [String] "History-Info"
+        def default_name
+          "History-Info"
+        end
+      end
+
+      # Header for the Diversion field.
+      # RFC 5806 Section 2: indicates call diversion. Widely deployed on PBX trunks.
+      class DiversionHeader < GenericHeader
+        # @param v [String, nil] raw header value (comma-separated diversion entries)
+        # @return [ParsedValue] wrapping an Array of raw entry strings, or nil
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(Header.split_header_values(v)) if v
+        end
+
+        # @return [String] "Diversion"
+        def default_name
+          "Diversion"
+        end
+      end
+
+      # Header for the Refer-Sub field.
+      # RFC 4488 Section 2: suppresses the implicit NOTIFY subscription on REFER when false.
+      class ReferSubHeader < GenericHeader
+        # @param v [String, nil] raw header value ("true" or "false", optionally with params)
+        # @return [ParsedValue] wrapping a Boolean value, or nil
+        def self.parse_value(v, _options = {})
+          return unless v
+
+          token = v.to_s.split(";", 2).first.to_s.strip.downcase
+          ParsedValue.new(token == "true")
+        end
+
+        # @return [String] "Refer-Sub"
+        def default_name
+          "Refer-Sub"
+        end
+      end
+
+      # Header for the Event field.
+      # RFC 6665 Section 8.1.1: identifies the event package for SUBSCRIBE/NOTIFY. Compact form: "o".
+      class EventHeader < GenericHeader
+        # @param v [String, nil] raw header value (e.g., "presence;id=abc")
+        # @return [ParsedValue] wrapping a Hash with "event_type" and "params", or nil
+        def self.parse_value(v, _options = {})
+          return unless v
+
+          segments = v.to_s.split(/\s*;\s*/)
+          params = {}
+
+          segments[1..-1].to_a.each do |segment|
+            key, raw = segment.split("=", 2)
+            next if key.nil? || key.strip.empty?
+
+            value = raw.to_s.strip
+            value = value[1..-2] if value.start_with?("\"") && value.end_with?("\"")
+            params[key.strip.downcase] = value
+          end
+
+          ParsedValue.new({ "event_type" => segments.first.to_s.strip, "params" => params })
+        end
+
+        # @return [String] "Event"
+        def default_name
+          "Event"
+        end
+
+        # @return [String] "o" (RFC 6665 Section 8.1.1, compact form)
+        def compact_name
+          "o"
+        end
+      end
+
+      # Header for the Subscription-State field.
+      # RFC 6665 Section 8.3.1: conveys the state of a subscription in NOTIFY requests.
+      class SubscriptionStateHeader < GenericHeader
+        # @param v [String, nil] raw header value (e.g., "active;expires=300")
+        # @return [ParsedValue] wrapping a Hash with subscription state data, or nil
+        def self.parse_value(v, _options = {})
+          return unless v
+
+          segments = v.to_s.split(/\s*;\s*/)
+          parsed = {
+            "state" => segments.shift.to_s.strip,
+            "reason" => nil,
+            "expires" => nil,
+            "retry_after" => nil,
+            "params" => {}
+          }
+
+          segments.each do |segment|
+            key, raw = segment.split("=", 2)
+            next if key.nil? || key.strip.empty?
+
+            normalized_key = key.strip.downcase
+            value = raw.to_s.strip
+            value = value[1..-2] if value.start_with?("\"") && value.end_with?("\"")
+            parsed["params"][normalized_key] = value
+
+            case normalized_key
+            when "reason"
+              parsed["reason"] = value
+            when "expires"
+              parsed["expires"] = value.to_i unless value.empty?
+            when "retry-after"
+              parsed["retry_after"] = value.to_i unless value.empty?
+            end
+          end
+
+          ParsedValue.new(parsed)
+        end
+
+        # @return [String] "Subscription-State"
+        def default_name
+          "Subscription-State"
+        end
+      end
+
+      # Header for the SIP-ETag field.
+      # RFC 3903 Section 4.6: event state entity-tag for PUBLISH.
+      class SIPETagHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping the stripped entity-tag string, or nil
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(v.to_s.strip) if v
+        end
+
+        # @return [String] "SIP-ETag"
+        def default_name
+          "SIP-ETag"
+        end
+      end
+
+      # Header for the SIP-If-Match field.
+      # RFC 3903 Section 4.6: conditional update guard for PUBLISH. Matches a SIP-ETag.
+      class SIPIfMatchHeader < GenericHeader
+        # @param v [String, nil] raw header value
+        # @return [ParsedValue] wrapping the stripped entity-tag string, or nil
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(v.to_s.strip) if v
+        end
+
+        # @return [String] "SIP-If-Match"
+        def default_name
+          "SIP-If-Match"
+        end
+      end
+
       # Mapping of lowercase standard SIP header names to their header classes.
       # Used by {.parse_line} to select the appropriate class for each header.
       # @return [HashWithIndifferentAccess{String => Class}]
@@ -1132,7 +1421,17 @@ module RSIP
         'session-expires' => SessionExpiresHeader,
         'rseq' => RSeqHeader,
         'rack' => RAckHeader,
-        'min-se' => MinSEHeader
+        'min-se' => MinSEHeader,
+        'reason' => ReasonHeader,
+        'privacy' => PrivacyHeader,
+        'replaces' => ReplacesHeader,
+        'history-info' => HistoryInfoHeader,
+        'diversion' => DiversionHeader,
+        'refer-sub' => ReferSubHeader,
+        'event' => EventHeader,
+        'subscription-state' => SubscriptionStateHeader,
+        'sip-etag' => SIPETagHeader,
+        'sip-if-match' => SIPIfMatchHeader
       }.with_indifferent_access
 
       # Mapping of single-letter compact SIP header names to their header classes.
@@ -1150,7 +1449,8 @@ module RSIP
         't' => ToHeader,
         'u' => AllowEventsHeader,
         'v' => ViaHeader,
-        'x' => SessionExpiresHeader
+        'x' => SessionExpiresHeader,
+        'o' => EventHeader
       }.with_indifferent_access
 
       # Parses a single raw header line into the appropriate header object.
