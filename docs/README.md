@@ -23,8 +23,7 @@ quick start, and a full API overview, then return here for deeper reference mate
 
 | Path | Description |
 |------|-------------|
-| `rfc/rfc3261.txt` | RFC 3261 source text (SIP) |
-| `rfc/rfc3263.txt` | RFC 3263 source text (Locating SIP Servers) |
+| `rfc/` | Source text files for every RFC listed in `rfc_implementation_audit.md` |
 
 ---
 
