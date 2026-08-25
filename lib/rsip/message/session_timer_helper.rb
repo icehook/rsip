@@ -8,7 +8,7 @@ module RSIP
     # session interval and which party is responsible for sending the refresh.
     #
     # This module provides:
-    # - {#session_timer_headers} -- returns Session-Expires and Min-SE headers
+    # - {.session_timer_headers} -- returns Session-Expires and Min-SE headers
     #   for outgoing INVITE/re-INVITE requests
     # - {.session_timer_params}     -- extracts negotiated timer parameters from
     #   a response or request

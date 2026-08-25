@@ -1062,7 +1062,7 @@ module RSIP
       #   # => { "rseq" => 988789, "cseq" => 1, "method" => "INVITE" }
       class RAckHeader < GenericHeader
         # Matches "rseq cseq method" per RFC 3262 Section 7.2.
-        RACK_REGEXP = /\A(\d+)\s+(\d+)\s+(\S+)\z/
+        RACK_REGEXP = /\A([1-9]\d*)\s+(\d+)\s+(\S+)\z/
 
         # @param v [String, nil] raw header value (e.g., "988789 1 INVITE")
         # @return [ParsedValue] wrapping a Hash with "rseq", "cseq", "method" keys,

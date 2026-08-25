@@ -39,7 +39,8 @@ module RSIP
         headers << Header.parse_line("To: #{to}")
         headers << Header.parse_line("Call-ID: #{call_id}")
         headers << Header.parse_line("CSeq: #{cseq} REFER")
-        headers << Header.parse_line("Refer-To: #{refer_to_uri.to_s.strip.start_with?("<") ? refer_to_uri : "<#{refer_to_uri}>"}")
+        normalized_refer_to = refer_to_uri.to_s.strip
+        headers << Header.parse_line("Refer-To: #{normalized_refer_to.start_with?("<") ? normalized_refer_to : "<#{normalized_refer_to}>"}")
         headers << Header.parse_line("Max-Forwards: #{max_forwards}")
         headers << Header.parse_line("Content-Length: 0")
         headers << Header.parse_line("Via: #{via}") if via
