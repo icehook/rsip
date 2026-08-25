@@ -35,7 +35,7 @@ module RSIP
     # @return [SIPURI, nil] remote party URI (AOR without tag)
     attr_reader :call_id, :local_tag, :remote_tag, :state,
                 :local_cseq, :remote_cseq, :route_set, :remote_target,
-                :local_uri, :remote_uri
+                :local_uri, :remote_uri, :session_expires, :refresher
 
     # RFC 3261 Section 12.1.2 - Construct a dialog from the UAC perspective.
     #
@@ -134,7 +134,8 @@ module RSIP
     # @raise [SIPError] if +state+ is not one of {STATES}
     def initialize(call_id:, local_tag:, remote_tag:, state:,
                    local_cseq:, remote_cseq:, route_set:, remote_target:,
-                   local_uri: nil, remote_uri: nil)
+                   local_uri: nil, remote_uri: nil,
+                   session_expires: nil, refresher: nil)
       @call_id       = call_id
       @local_tag     = local_tag
       @remote_tag    = remote_tag
@@ -145,10 +146,21 @@ module RSIP
       @remote_target = remote_target
       @local_uri     = local_uri
       @remote_uri    = remote_uri
+      @session_expires = session_expires
+      @refresher       = refresher
 
       unless STATES.include?(@state)
         raise SIPError, "Invalid dialog state: #{state}"
       end
+    end
+
+    # Returns true when the dialog uses the session timer refresh mechanism
+    # (i.e., a Session-Expires value has been negotiated).
+    # RFC 4028: the session timer is active only after expiration negotiation.
+    #
+    # @return [Boolean]
+    def session_timer_active?
+      !@session_expires.nil?
     end
 
     # RFC 3261 Section 12.1.2 - Dialog ID is Call-ID + local-tag + remote-tag.
@@ -291,6 +303,82 @@ module RSIP
     # @return [Boolean]
     def terminated?
       state == :terminated
+    end
+
+    # RFC 4028 Section 4 — Negotiate the session timer from a SIP message's
+    # Session-Expires and Min-SE headers.
+    #
+    # Extracts the session expiration interval and the refresher role from the
+    # message. Returns the negotiated session_expires value (Integer, seconds)
+    # and sets +@session_expires+ and +@refresher+ on this dialog.
+    #
+    # RFC 4028 Section 4: the Session-Expires header contains the proposed or
+    # agreed session interval. The +refresher+ parameter indicates which party
+    # (uac or uas) is responsible for sending the refresh. The Min-SE header
+    # (if present) sets the floor for the session interval.
+    #
+    # @param message [SIPRequest, SIPResponse] message containing Session-Expires
+    #   and optionally Min-SE headers
+    # @return [Integer, nil] negotiated session_expires in seconds, or nil when
+    #   no Session-Expires header is present
+    def negotiate_session_timer(message)
+      se_headers = message.headers_by_key("session-expires")
+      return nil if se_headers.empty?
+
+      pv = se_headers.first.parsed_value
+      return nil unless pv && pv.object.is_a?(Hash)
+
+      obj = pv.object
+      expires = obj["expires"]
+      return nil unless expires.is_a?(Integer) && expires.positive?
+
+      # Check Min-SE floor (RFC 4028 Section 4).
+      min_se_headers = message.headers_by_key("min-se")
+      unless min_se_headers.empty?
+        min_pv = min_se_headers.first.parsed_value
+        if min_pv && min_pv.object.is_a?(Hash)
+          min_se = min_pv.object["expires"]
+          expires = min_se if min_se.is_a?(Integer) && min_se > expires
+        end
+      end
+
+      # RFC 4028 Section 4: minimum 90 seconds.
+      expires = 90 if expires < 90
+
+      @session_expires = expires
+
+      params = obj["params"] || {}
+      refresher_val = params["refresher"]
+      @refresher = case refresher_val.to_s.downcase
+                   when "uac" then :uac
+                   when "uas" then :uas
+                   else nil
+                   end
+
+      expires
+    end
+
+    # Returns the recommended refresh interval as a fraction of the session
+    # expiration (RFC 4028 Section 4 recommends half the session interval).
+    # Returns nil when no session timer is active.
+    #
+    # @return [Integer, nil] refresh interval in seconds
+    def session_timer_refresh_interval
+      return nil unless @session_expires
+
+      [(@session_expires / 2.0).ceil, 1].max
+    end
+
+    # Returns true when the session is due for a refresh operation.
+    #
+    # @param now [Integer] current time in epoch seconds
+    # @param session_started_at [Integer] session start time in epoch seconds
+    # @return [Boolean] true when the session has passed the refresh deadline
+    def refresh_due?(now, session_started_at)
+      return false unless @session_expires
+
+      elapsed = now - session_started_at
+      elapsed >= (@session_expires - session_timer_refresh_interval)
     end
 
     # -- Class-level extraction helpers (public for testability) --

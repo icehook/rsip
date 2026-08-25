@@ -76,4 +76,92 @@ describe RSIP::Transport::WebSocket do
     first.written.should == ["ping"]
     second.written.should == ["pong"]
   end
+
+  # ---------------------------------------------------------------------------
+  # Connection state machine (RFC 7118)
+  # ---------------------------------------------------------------------------
+
+  describe "connection state lifecycle" do
+    let(:fake_client_class) do
+      Class.new do
+        attr_reader :written, :closed_called
+
+        def initialize
+          @written = []
+          @closed_called = false
+        end
+
+        def write(payload)
+          @written << payload
+        end
+
+        def read
+          "MESSAGE sip:alice@example.com SIP/2.0"
+        end
+
+        def close
+          @closed_called = true
+        end
+
+        def closed?
+          false
+        end
+      end
+    end
+
+    let(:factory) { ->(_url) { fake_client_class.new } }
+
+    it "starts in :disconnected state" do
+      ws = described_class.new("wss://sip.example.com:8443", client_factory: factory)
+      expect(ws.connection_state).to eq(:disconnected)
+      expect(ws).to be_disconnected
+      expect(ws).not_to be_connected
+    end
+
+    it "transitions to :connecting then :open on connect" do
+      ws = described_class.new("wss://sip.example.com:8443", client_factory: factory)
+      ws.connect
+      expect(ws.connection_state).to eq(:open)
+      expect(ws).to be_connected
+    end
+
+    it "transitions to :closed on close" do
+      ws = described_class.new("wss://sip.example.com:8443", client_factory: factory)
+      ws.connect
+      ws.close
+      expect(ws.connection_state).to eq(:closed)
+      expect(ws).not_to be_connected
+    end
+
+    it "transitions to :failed on connect error" do
+      failing_factory = ->(_url) { raise Errno::ECONNREFUSED, "Connection refused" }
+      ws = described_class.new("wss://sip.example.com:8443", client_factory: failing_factory)
+
+      expect { ws.connect }.to raise_error(Errno::ECONNREFUSED)
+      expect(ws.connection_state).to eq(:failed)
+      expect(ws).to be_failed
+    end
+
+    it "mark_failed transitions to :failed state" do
+      ws = described_class.new("wss://sip.example.com:8443", client_factory: factory)
+      ws.connect
+      ws.mark_failed
+      expect(ws.connection_state).to eq(:failed)
+      expect(ws).to be_failed
+    end
+
+    it "reconnects from :closed state" do
+      ws = described_class.new("wss://sip.example.com:8443", client_factory: factory)
+      ws.connect
+      ws.close
+      expect(ws.connection_state).to eq(:closed)
+
+      ws.connect
+      expect(ws.connection_state).to eq(:open)
+    end
+
+    it "STATES lists all valid states" do
+      expect(described_class::STATES).to match_array(%i[disconnected connecting open closed failed])
+    end
+  end
 end

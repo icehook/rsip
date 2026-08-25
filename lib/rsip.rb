@@ -14,6 +14,7 @@ require 'rsip/message/headers/parsed_value'
 require 'rsip/message/headers/generic_header'
 require 'rsip/message/headers/header'
 require 'rsip/message/sip_uri'
+require 'rsip/message/tel_uri'
 require 'rsip/message/parser'
 require 'rsip/grammar'
 require 'rsip/message/resolver/backend'
@@ -45,6 +46,9 @@ require 'rsip/transaction'
 require 'rsip/auth'
 require 'rsip/proxy'
 require 'rsip/registrar'
+require 'rsip/refer_subscription'
+require 'rsip/subscription'
+require 'rsip/registration_set'
 
 # Top-level namespace for the RSIP SIP parsing and building library.
 #

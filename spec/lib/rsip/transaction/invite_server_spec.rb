@@ -350,7 +350,292 @@ describe RSIP::Transaction::InviteServer do
   end
 
   # ---------------------------------------------------------------------------
-  # 14. TCP transport — no Timer G
+  # 14. Reliable provisional (RFC 3262) — send_response with reliable: true
+  # ---------------------------------------------------------------------------
+
+  describe "#send_response with 1xx and reliable: true (RFC 3262)" do
+    let(:txn_udp) { described_class.new(invite, transport: :udp) }
+    let(:txn_tcp) { described_class.new(invite, transport: :tcp) }
+    let(:resp)    { make_response(183) }
+
+    context "UDP transport" do
+      it "stays in :proceeding" do
+        result = txn_udp.send_response(resp, reliable: true)
+        expect(result.state).to eq(:proceeding)
+      end
+
+      it "returns a :send_response action carrying the response" do
+        result = txn_udp.send_response(resp, reliable: true)
+        expect(result.actions).to include(type: :send_response, response: resp)
+      end
+
+      it "starts Timer G (RFC 3262 s.4 retransmission interval)" do
+        result = txn_udp.send_response(resp, reliable: true)
+        g_action = result.actions.find { |a| a[:type] == :start_timer && a[:timer]&.name == :timer_g }
+        expect(g_action).not_to be_nil
+        expect(g_action[:timer].interval_ms).to eq(T::TIMER_G)
+      end
+
+      it "starts Timer H (RFC 3262 s.4 PRACK timeout)" do
+        result = txn_udp.send_response(resp, reliable: true)
+        h_action = result.actions.find { |a| a[:type] == :start_timer && a[:timer]&.name == :timer_h }
+        expect(h_action).not_to be_nil
+        expect(h_action[:timer].interval_ms).to eq(T::TIMER_H)
+      end
+
+      it "does NOT start timers for a non-reliable 1xx" do
+        result = txn_udp.send_response(resp)
+        start_actions = result.actions.select { |a| a[:type] == :start_timer }
+        expect(start_actions).to be_empty
+      end
+    end
+
+    context "TCP transport" do
+      it "starts Timer G on TCP too (RFC 3262 s.4: retransmission for PRACK #ack, not transport reliability)" do
+        result = txn_tcp.send_response(resp, reliable: true)
+        g_action = result.actions.find { |a| a[:type] == :start_timer && a[:timer]&.name == :timer_g }
+        expect(g_action).not_to be_nil
+        expect(g_action[:timer].interval_ms).to eq(T::TIMER_G)
+      end
+
+      it "starts Timer H for reliable 1xx on TCP" do
+        result = txn_tcp.send_response(resp, reliable: true)
+        h_action = result.actions.find { |a| a[:type] == :start_timer && a[:timer]&.name == :timer_h }
+        expect(h_action).not_to be_nil
+      end
+    end
+
+    context "non-1xx with reliable: true" do
+      it "ignores the reliable flag on 2xx" do
+        result = txn_udp.send_response(make_response(200), reliable: true)
+        expect(result.state).to eq(:terminated)
+      end
+
+      it "ignores the reliable flag on 3xx-6xx" do
+        result = txn_udp.send_response(make_response(486), reliable: true)
+        expect(result.state).to eq(:completed)
+      end
+    end
+
+    context "100 Trying with reliable: true" do
+      it "does NOT start timers (RFC 3262: 100 is never reliable)" do
+        result = txn_udp.send_response(make_response(100), reliable: true)
+        start_actions = result.actions.select { |a| a[:type] == :start_timer }
+        expect(start_actions).to be_empty
+      end
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # 15. Timer G fires in :proceeding with reliable outstanding (RFC 3262)
+  # ---------------------------------------------------------------------------
+
+  describe "#timer_fired(:timer_g) in :proceeding with reliable outstanding" do
+    let(:txn) { described_class.new(invite, transport: :udp) }
+    let(:resp) { make_response(183) }
+
+    before { txn.send_response(resp, reliable: true) }
+
+    it "stays in :proceeding" do
+      result = txn.timer_fired(:timer_g)
+      expect(result.state).to eq(:proceeding)
+    end
+
+    it "returns :resend_last_reliable_provisional action" do
+      result = txn.timer_fired(:timer_g)
+      expect(result.actions).to include(type: :resend_last_reliable_provisional)
+    end
+
+    it "restarts Timer G with doubled interval" do
+      result = txn.timer_fired(:timer_g)
+      g_action = result.actions.find { |a| a[:type] == :start_timer && a[:timer]&.name == :timer_g }
+      expect(g_action).not_to be_nil
+      expect(g_action[:timer].interval_ms).to eq(T::TIMER_G * 2)
+    end
+
+    it "doubles through the sequence T1->2T1->4T1->...->T2" do
+      intervals = Array.new(4) do
+        result = txn.timer_fired(:timer_g)
+        g_action = result.actions.find { |a| a[:type] == :start_timer && a[:timer]&.name == :timer_g }
+        g_action[:timer].interval_ms
+      end
+
+      # T1=500: 1000, 2000, 4000 (T2), 4000 (capped)
+      expect(intervals[0]).to eq([T::TIMER_G * 2,       T::T2].min)
+      expect(intervals[1]).to eq([T::TIMER_G * 4,       T::T2].min)
+      expect(intervals[2]).to eq([T::TIMER_G * 8,       T::T2].min)
+      expect(intervals[3]).to eq(T::T2)
+    end
+
+    it "caps at T2 after many fires" do
+      last_interval = nil
+      12.times do
+        result = txn.timer_fired(:timer_g)
+        g_action = result.actions.find { |a| a[:type] == :start_timer && a[:timer]&.name == :timer_g }
+        last_interval = g_action[:timer].interval_ms
+      end
+      expect(last_interval).to eq(T::T2)
+    end
+
+    it "does NOT fire in :proceeding without reliable outstanding" do
+      plain_txn = described_class.new(invite)
+      plain_txn.send_response(make_response(180))
+      result = plain_txn.timer_fired(:timer_g)
+      expect(result.actions).to be_empty
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # 17. prack_received stops reliable retransmission (RFC 3262)
+  # ---------------------------------------------------------------------------
+
+  describe "#prack_received" do
+    let(:txn_udp) { described_class.new(invite, transport: :udp) }
+    let(:resp)    { make_response(183) }
+    let(:prack)   { make_request("PRACK") }
+
+    context "with reliable outstanding" do
+      before { txn_udp.send_response(resp, reliable: true) }
+
+      it "stays in :proceeding" do
+        result = txn_udp.prack_received(prack)
+        expect(result.state).to eq(:proceeding)
+      end
+
+      it "cancels Timer G" do
+        result = txn_udp.prack_received(prack)
+        expect(result.actions).to include(type: :cancel_timer, name: :timer_g)
+      end
+
+      it "cancels Timer H" do
+        result = txn_udp.prack_received(prack)
+        expect(result.actions).to include(type: :cancel_timer, name: :timer_h)
+      end
+
+      it "subsequent Timer G fire is ignored" do
+        txn_udp.prack_received(prack)
+        result = txn_udp.timer_fired(:timer_g)
+        expect(result.actions).to be_empty
+      end
+
+      it "subsequent Timer H fire is ignored" do
+        txn_udp.prack_received(prack)
+        result = txn_udp.timer_fired(:timer_h)
+        expect(result.actions).to be_empty
+      end
+
+      it "still accepts a final response" do
+        txn_udp.prack_received(prack)
+        result = txn_udp.send_response(make_response(200))
+        expect(result.state).to eq(:terminated)
+      end
+    end
+
+    context "without reliable outstanding" do
+      it "returns empty actions in :proceeding" do
+        result = txn_udp.prack_received(prack)
+        expect(result.actions).to be_empty
+      end
+
+      it "returns empty actions in :completed" do
+        txn_udp.send_response(make_response(486))
+        result = txn_udp.prack_received(prack)
+        expect(result.actions).to be_empty
+      end
+
+      it "returns empty actions in :terminated" do
+        txn_udp.transport_error
+        result = txn_udp.prack_received(prack)
+        expect(result.actions).to be_empty
+      end
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # 18. Timer H fires in :proceeding with reliable outstanding (RFC 3262)
+  # ---------------------------------------------------------------------------
+
+  describe "#timer_fired(:timer_h) in :proceeding with reliable outstanding" do
+    let(:txn) { described_class.new(invite) }
+    let(:resp) { make_response(183) }
+
+    before { txn.send_response(resp, reliable: true) }
+
+    it "moves to :terminated and reports PRACK timeout (RFC 3262 s.4)" do
+      result = txn.timer_fired(:timer_h)
+      expect(result.state).to eq(:terminated)
+      expect(result.actions).to include(type: :report_prack_timeout)
+    end
+
+    it "does NOT fire in :proceeding without reliable outstanding" do
+      plain_txn = described_class.new(invite)
+      plain_txn.send_response(make_response(180))
+      result = plain_txn.timer_fired(:timer_h)
+      expect(result.actions).to be_empty
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # 19. Final response cancels reliable retransmission (RFC 3262)
+  # ---------------------------------------------------------------------------
+
+  describe "final response cancels reliable retransmission" do
+    let(:txn) { described_class.new(invite, transport: :udp) }
+    let(:resp) { make_response(183) }
+
+    before { txn.send_response(resp, reliable: true) }
+
+    context "when sending 3xx-6xx" do
+      it "cancels old Timer G and Timer H before entering :completed" do
+        result = txn.send_response(make_response(486))
+        expect(result.actions).to include(type: :cancel_timer, name: :timer_g)
+        expect(result.actions).to include(type: :cancel_timer, name: :timer_h)
+      end
+
+      it "moves to :completed" do
+        result = txn.send_response(make_response(486))
+        expect(result.state).to eq(:completed)
+      end
+
+      it "starts a new Timer G for UDP in :completed" do
+        result = txn.send_response(make_response(486))
+        g_action = result.actions.find { |a| a[:type] == :start_timer && a[:timer]&.name == :timer_g }
+        expect(g_action).not_to be_nil
+      end
+
+      it "subsequent Timer G fire resends the final response, not the reliable 1xx" do
+        txn.send_response(make_response(486))
+        result = txn.timer_fired(:timer_g)
+        expect(result.actions).to include(type: :resend_last_final)
+        expect(result.actions).not_to include(type: :resend_last_reliable_provisional)
+      end
+    end
+
+    context "when sending 2xx" do
+      it "moves to :terminated" do
+        result = txn.send_response(make_response(200))
+        expect(result.state).to eq(:terminated)
+      end
+    end
+
+    context "when sending a non-reliable 1xx after reliable" do
+      it "stays in :proceeding with no new timers" do
+        result = txn.send_response(make_response(180))
+        expect(result.state).to eq(:proceeding)
+        start_actions = result.actions.select { |a| a[:type] == :start_timer }
+        expect(start_actions).to be_empty
+      end
+
+      it "reliable flag is still set (PRACK still expected for first reliable 1xx)" do
+        txn.send_response(make_response(180))
+        result = txn.timer_fired(:timer_g)
+        expect(result.actions).to include(type: :resend_last_reliable_provisional)
+      end
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # 20. TCP transport — no Timer G
   # ---------------------------------------------------------------------------
 
   describe "TCP transport" do

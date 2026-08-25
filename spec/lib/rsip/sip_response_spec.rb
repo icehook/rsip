@@ -19,4 +19,29 @@ describe RSIP::Message::SIPResponse do
     to_header = sr.headers_by_key('to')[0]
     to_header.serialize[0].should == 't'
   end
+
+  it 'detects MESSAGE response via cseq_method' do
+    raw = "SIP/2.0 200 OK\r\n" \
+          "CSeq: 1 MESSAGE\r\n" \
+          "Content-Length: 0\r\n\r\n"
+    resp = Message.parse(raw)
+    expect(resp.cseq_method).to eq("MESSAGE")
+    expect(resp.message?).to be(true)
+  end
+
+  it 'returns nil for cseq_method when CSeq is absent' do
+    raw = "SIP/2.0 200 OK\r\n\r\n"
+    resp = Message.parse(raw)
+    expect(resp.cseq_method).to be_nil
+    expect(resp.message?).to be(false)
+  end
+
+  it 'detects INVITE response via cseq_method' do
+    raw = "SIP/2.0 200 OK\r\n" \
+          "CSeq: 1 INVITE\r\n" \
+          "Content-Length: 0\r\n\r\n"
+    resp = Message.parse(raw)
+    expect(resp.cseq_method).to eq("INVITE")
+    expect(resp.message?).to be(false)
+  end
 end

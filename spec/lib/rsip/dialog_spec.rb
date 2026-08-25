@@ -564,4 +564,158 @@ describe RSIP::Dialog do
       end.should raise_error(RSIP::SIPError, /Invalid dialog state/)
     end
   end
+
+  # ---------------------------------------------------------------------------
+  # RFC 4028 Session Timer
+  # ---------------------------------------------------------------------------
+
+  describe "session timer (RFC 4028)" do
+    let(:response_with_session_expires) do
+      raw = "SIP/2.0 200 OK\r\n" \
+            "From: <sip:alice@example.com>;tag=abc\r\n" \
+            "To: <sip:bob@example.com>;tag=def\r\n" \
+            "Call-ID: session-timer-test@example.com\r\n" \
+            "CSeq: 1 INVITE\r\n" \
+            "Contact: <sip:bob@pc.example.com>\r\n" \
+            "Session-Expires: 1800;refresher=uac\r\n" \
+            "Content-Length: 0\r\n\r\n"
+      RSIP::Message.parse(raw)
+    end
+
+    let(:invite) do
+      raw = "INVITE sip:bob@example.com SIP/2.0\r\n" \
+            "From: <sip:alice@example.com>;tag=abc\r\n" \
+            "To: <sip:bob@example.com>\r\n" \
+            "Call-ID: session-timer-test@example.com\r\n" \
+            "CSeq: 1 INVITE\r\n" \
+            "Max-Forwards: 70\r\n" \
+            "Content-Length: 0\r\n\r\n"
+      RSIP::Message.parse(raw)
+    end
+
+    describe "#negotiate_session_timer" do
+      it "extracts expires and refresher from Session-Expires header" do
+        dialog = RSIP::Dialog.from_uac(invite, response_with_session_expires)
+        result = dialog.negotiate_session_timer(response_with_session_expires)
+        expect(result).to eq(1800)
+        expect(dialog.session_expires).to eq(1800)
+        expect(dialog.refresher).to eq(:uac)
+      end
+
+      it "returns nil when message has no Session-Expires header" do
+        dialog = RSIP::Dialog.from_uac(invite, response_with_session_expires)
+        result = dialog.negotiate_session_timer(invite)
+        expect(result).to be_nil
+        expect(dialog.session_timer_active?).to be(false)
+      end
+
+      it "applies Min-SE floor when present and higher than Session-Expires" do
+        raw = "SIP/2.0 200 OK\r\n" \
+              "From: <sip:alice@example.com>;tag=abc\r\n" \
+              "To: <sip:bob@example.com>;tag=def\r\n" \
+              "Call-ID: min-se-test@example.com\r\n" \
+              "CSeq: 1 INVITE\r\n" \
+              "Contact: <sip:bob@pc.example.com>\r\n" \
+              "Session-Expires: 600\r\n" \
+              "Min-SE: 1200\r\n" \
+              "Content-Length: 0\r\n\r\n"
+        resp = RSIP::Message.parse(raw)
+        dialog = RSIP::Dialog.from_uac(invite, resp)
+        result = dialog.negotiate_session_timer(resp)
+        expect(result).to eq(1200)
+      end
+
+      it "enforces minimum 90 seconds" do
+        raw = "SIP/2.0 200 OK\r\n" \
+              "From: <sip:alice@example.com>;tag=abc\r\n" \
+              "To: <sip:bob@example.com>;tag=def\r\n" \
+              "Call-ID: min-90-test@example.com\r\n" \
+              "CSeq: 1 INVITE\r\n" \
+              "Contact: <sip:bob@pc.example.com>\r\n" \
+              "Session-Expires: 30\r\n" \
+              "Content-Length: 0\r\n\r\n"
+        resp = RSIP::Message.parse(raw)
+        dialog = RSIP::Dialog.from_uac(invite, resp)
+        result = dialog.negotiate_session_timer(resp)
+        expect(result).to eq(90)
+      end
+
+      it "parses refresher=uas" do
+        raw = "SIP/2.0 200 OK\r\n" \
+              "From: <sip:alice@example.com>;tag=abc\r\n" \
+              "To: <sip:bob@example.com>;tag=def\r\n" \
+              "Call-ID: refresher-test@example.com\r\n" \
+              "CSeq: 1 INVITE\r\n" \
+              "Contact: <sip:bob@pc.example.com>\r\n" \
+              "Session-Expires: 1800;refresher=uas\r\n" \
+              "Content-Length: 0\r\n\r\n"
+        resp = RSIP::Message.parse(raw)
+        dialog = RSIP::Dialog.from_uac(invite, resp)
+        dialog.negotiate_session_timer(resp)
+        expect(dialog.refresher).to eq(:uas)
+      end
+    end
+
+    describe "#session_timer_refresh_interval" do
+      it "returns half the session expires (rounded up)" do
+        dialog = RSIP::Dialog.from_uac(invite, response_with_session_expires)
+        dialog.negotiate_session_timer(response_with_session_expires)
+        expect(dialog.session_timer_refresh_interval).to eq(900)
+      end
+
+      it "returns nil when no session timer is active" do
+        dialog = RSIP::Dialog.from_uac(invite, response_with_session_expires)
+        expect(dialog.session_timer_refresh_interval).to be_nil
+      end
+
+      it "returns at least 1 second (Session-Expires below 90 is clamped to 90)" do
+        raw = "SIP/2.0 200 OK\r\n" \
+              "From: <sip:alice@example.com>;tag=abc\r\n" \
+              "To: <sip:bob@example.com>;tag=def\r\n" \
+              "Call-ID: min-1-test@example.com\r\n" \
+              "CSeq: 1 INVITE\r\n" \
+              "Contact: <sip:bob@pc.example.com>\r\n" \
+              "Session-Expires: 1;refresher=uac\r\n" \
+              "Content-Length: 0\r\n\r\n"
+        resp = RSIP::Message.parse(raw)
+        dialog = RSIP::Dialog.from_uac(invite, resp)
+        dialog.negotiate_session_timer(resp)
+        # Session-Expires 1 is clamped to 90 minimum, so refresh interval = 45
+        expect(dialog.session_timer_refresh_interval).to eq(45)
+      end
+    end
+
+    describe "#refresh_due?" do
+      it "returns true when elapsed time exceeds refresh deadline" do
+        dialog = RSIP::Dialog.from_uac(invite, response_with_session_expires)
+        dialog.negotiate_session_timer(response_with_session_expires)
+        # 1800 session, 900 refresh interval, so refresh due at 1800-900 = 900s
+        expect(dialog.refresh_due?(1000, 0)).to be(true)
+      end
+
+      it "returns false when not yet due" do
+        dialog = RSIP::Dialog.from_uac(invite, response_with_session_expires)
+        dialog.negotiate_session_timer(response_with_session_expires)
+        expect(dialog.refresh_due?(500, 0)).to be(false)
+      end
+
+      it "returns false when no session timer is active" do
+        dialog = RSIP::Dialog.from_uac(invite, response_with_session_expires)
+        expect(dialog.refresh_due?(1000, 0)).to be(false)
+      end
+    end
+
+    describe "#session_timer_active?" do
+      it "returns true after negotiation" do
+        dialog = RSIP::Dialog.from_uac(invite, response_with_session_expires)
+        dialog.negotiate_session_timer(response_with_session_expires)
+        expect(dialog.session_timer_active?).to be(true)
+      end
+
+      it "returns false before negotiation" do
+        dialog = RSIP::Dialog.from_uac(invite, response_with_session_expires)
+        expect(dialog.session_timer_active?).to be(false)
+      end
+    end
+  end
 end

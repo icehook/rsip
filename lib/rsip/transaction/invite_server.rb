@@ -61,6 +61,8 @@ module RSIP
         @last_provisional = nil
         @last_final       = nil
         @timer_g_interval = Timers::TIMER_G
+        @reliable_outstanding = false
+        @last_reliable_provisional = nil
 
         @construction_result = Result.new(
           @state,
@@ -130,6 +132,10 @@ module RSIP
       #
       # RFC 3261 Section 17.2.1 defines the following behaviour:
       # * +:proceeding+, 1xx: stay +:proceeding+; forward to transport.
+      # * +:proceeding+, 1xx + reliable: true: stay +:proceeding+; forward;
+      #   start Timer G (retransmit) and Timer H (PRACK timeout).
+      #   RFC 3262 Section 4: reliable provisional responses are retransmitted
+      #   until a corresponding PRACK is received.
       # * +:proceeding+, 2xx: move to +:terminated+ (TU manages 2xx retransmits,
       #   RFC 3261 s.13.3.1.4); forward to transport.
       # * +:proceeding+, 3xx–6xx: move to +:completed+; start Timer G (UDP) and
@@ -138,23 +144,53 @@ module RSIP
       # * other states: ignore.
       #
       # @param response [RSIP::Message::SIPResponse] the response to send
+      # @param options [Hash] optional modifiers
+      # @option options [Boolean] :reliable (false) when true on a 1xx (101-199),
+      #   the response is marked as a reliable provisional (RFC 3262) and
+      #   triggers retransmission via Timer G/H.
       # @return [Result]
-      def send_response(response)
+      def send_response(response, options = {})
         return Result.new(@state, []) unless @state == :proceeding
 
         code = response.status_code.to_i
 
         if code >= 100 && code <= 199
           @last_provisional = response
-          Result.new(@state, [{ type: :send_response, response: response }])
+
+          # RFC 3262 Section 4: 100 Trying is never sent reliably.
+          if code >= 101 && options.is_a?(Hash) && options[:reliable]
+            @reliable_outstanding = true
+            @last_reliable_provisional = response
+            @timer_g_interval = Timers::TIMER_G
+
+            actions = [{ type: :send_response, response: response }]
+            actions << { type: :start_timer, timer: Timer.new(name: :timer_g, interval_ms: Timers::TIMER_G) }
+            actions << { type: :start_timer, timer: Timer.new(name: :timer_h, interval_ms: Timers::TIMER_H) }
+
+            Result.new(@state, actions)
+          else
+            Result.new(@state, [{ type: :send_response, response: response }])
+          end
 
         elsif code >= 200 && code <= 299
-          # RFC 3261 s.13.3.1.4 — TU retransmits 2xx; IST moves to terminated.
           @state = :terminated
           Result.new(@state, [{ type: :send_response, response: response }])
 
         elsif code >= 300 && code <= 699
-          _enter_completed(response)
+          if @reliable_outstanding
+            # RFC 3262 Section 4: sending a final response ends reliable retransmission.
+            @reliable_outstanding = false
+
+            result = _enter_completed(response)
+            # Prepend cancel actions for the reliable retransmission timers.
+            updated_actions = [
+              { type: :cancel_timer, name: :timer_g },
+              { type: :cancel_timer, name: :timer_h }
+            ] + result.actions
+            Result.new(result.state, updated_actions)
+          else
+            _enter_completed(response)
+          end
 
         else
           Result.new(@state, [])
@@ -164,8 +200,48 @@ module RSIP
       # Processes a timer-fired notification.
       #
       # RFC 3261 Section 17.2.1 defines the following behaviour:
+      # * +:timer_g+ in +:proceeding+ with reliable outstanding: resend last
+      #   reliable provisional; double interval (cap at T2); restart Timer G.
+      #   RFC 3262 Section 4: reliable provisional retransmission.
       # * +:timer_g+ in +:completed+: resend last final; double interval (cap at
       #   T2); restart Timer G.
+      # * +:timer_h+ in +:proceeding+ with reliable outstanding: no PRACK was
+      #   received — move to +:terminated+ and report a timeout.
+      #   RFC 3262 Section 4: PRACK timeout.
+      # * +:timer_h+ in +:completed+: no ACK was received — move to
+      #   +:terminated+ and report a timeout.
+      # * +:timer_i+ in +:confirmed+: absorption period over — move to
+      #   +:terminated+.
+      # * Any timer in the wrong state: ignored.
+      #
+      # @param name [Symbol] the name of the fired timer
+      #   (e.g. +:timer_g+, +:timer_h+, +:timer_i+)
+      # @return [Result]
+      def prack_received(_prack_request)
+        return Result.new(@state, []) unless @state == :proceeding && @reliable_outstanding
+
+        @reliable_outstanding = false
+
+        Result.new(
+          @state,
+          [
+            { type: :cancel_timer, name: :timer_g },
+            { type: :cancel_timer, name: :timer_h }
+          ]
+        )
+      end
+
+      # Processes a timer-fired notification.
+      #
+      # RFC 3261 Section 17.2.1 defines the following behaviour:
+      # * +:timer_g+ in +:proceeding+ with reliable outstanding: resend last
+      #   reliable provisional; double interval (cap at T2); restart Timer G.
+      #   RFC 3262 Section 4: reliable provisional retransmission.
+      # * +:timer_g+ in +:completed+: resend last final; double interval (cap at
+      #   T2); restart Timer G.
+      # * +:timer_h+ in +:proceeding+ with reliable outstanding: no PRACK was
+      #   received — move to +:terminated+ and report a timeout.
+      #   RFC 3262 Section 4: PRACK timeout.
       # * +:timer_h+ in +:completed+: no ACK was received — move to
       #   +:terminated+ and report a timeout.
       # * +:timer_i+ in +:confirmed+: absorption period over — move to
@@ -178,6 +254,10 @@ module RSIP
       def timer_fired(name)
         case name
         when :timer_g
+          if @state == :proceeding && @reliable_outstanding
+            return _resend_reliable_provisional
+          end
+
           return Result.new(@state, []) unless @state == :completed
 
           # Double the retransmit interval, cap at T2 (RFC 3261 s.17.2.1).
@@ -193,6 +273,13 @@ module RSIP
           )
 
         when :timer_h
+          if @state == :proceeding && @reliable_outstanding
+            # RFC 3262 Section 4: PRACK not received within 64*T1.
+            @reliable_outstanding = false
+            @state = :terminated
+            return Result.new(@state, [{ type: :report_prack_timeout }])
+          end
+
           return Result.new(@state, []) unless @state == :completed
 
           # No ACK received within 64*T1 — transaction timed out (RFC 3261 s.17.2.1).
@@ -247,6 +334,23 @@ module RSIP
         actions << { type: :start_timer, timer: Timer.new(name: :timer_h, interval_ms: Timers::TIMER_H) }
 
         Result.new(@state, actions)
+      end
+
+      # Retransmits the last reliable provisional response with a doubled
+      # interval capped at T2 (RFC 3262 Section 4).
+      #
+      # @return [Result]
+      def _resend_reliable_provisional
+        @timer_g_interval = [@timer_g_interval * 2, Timers::T2].min
+        new_g = Timer.new(name: :timer_g, interval_ms: @timer_g_interval)
+
+        Result.new(
+          @state,
+          [
+            { type: :resend_last_reliable_provisional },
+            { type: :start_timer, timer: new_g }
+          ]
+        )
       end
 
       # Transitions into +:confirmed+, starts Timer I, and cancels Timers G & H.

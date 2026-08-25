@@ -206,6 +206,43 @@ module RSIP
 
         current - 1
       end
+
+      # Extracts the response routing target from the top Via header, preferring
+      # received/rport parameters over the original sent-by host/port (RFC 3581
+      # Section 4).
+      #
+      # RFC 3581 Section 4: when forwarding a response upstream, the target host
+      # is the Via's "received" parameter (if present) or the original sent-by
+      # host. The target port is the Via's "rport" parameter value (if present), or
+      # the sent-by port, or the default SIP port (5060).
+      #
+      # @param response [RSIP::Message::SIPResponse] the response to inspect
+      # @return [Hash{Symbol => String, Integer}, nil] hash with +:host+ (String)
+      #   and +:port+ (Integer) keys, or nil when the response has no Via header
+      def response_target(response)
+        via_headers = response.headers_by_key("via")
+        return nil if via_headers.nil? || via_headers.empty?
+
+        parsed = via_headers.first.parsed_value
+        return nil unless parsed && parsed.object.is_a?(Hash)
+
+        obj = parsed.object
+        params = obj["params"] || {}
+
+        # RFC 3581 s.4: use received param for host (overrides sent-by).
+        host = params["received"] || obj["host"]
+
+        # rport value, or sent-by port, or default SIP port.
+        if params["rport"] && !params["rport"].to_s.empty? && params["rport"].to_s != "rport"
+          port = params["rport"].to_i
+        elsif obj["port"] && !obj["port"].to_s.empty?
+          port = obj["port"].to_i
+        else
+          port = 5060
+        end
+
+        { host: host.to_s, port: port }
+      end
     end
   end
 end

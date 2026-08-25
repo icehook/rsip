@@ -221,20 +221,52 @@ module RSIP
                     end]
                   end)
 
+        # For tel: URIs, the regex puts all URI parameters into the user
+        # part (because there is no @host).  Re-parse them as URI params.
+        if m[1] == 'tel' && m[2] && m[2].include?(';')
+          tel_user_part, *tel_raw_params = m[2].split(';')
+          tel_params = {}
+          tel_raw_params.each do |seg|
+            k, v = seg.split('=', 2)
+            tel_params[k] = v
+          end
+
+          merged_params = (params || {}).merge(tel_params)
+
+          uri_attrs = {
+            full: normalized_uri,
+            schema: 'tel',
+            user: parse_user(tel_user_part),
+            password: nil,
+            host: '',
+            port: nil,
+            params: merged_params,
+            headers: nil
+          }
+
+          return TelURI.new(uri_attrs)
+        end
+
         if options[:strict] && params && params['transport']
           return unless STRICT_URI_TRANSPORTS.include?(params['transport'].downcase)
         end
 
-        SIPURI.new({
-                     full: normalized_uri,
-                     schema: m[1],
-                     user: parse_user(m[2]),
-                     password: m[3],
-                     host: m[4],
-                     port: m[5],
-                     params: params,
-                     headers: (Hash[m[7].scan(/[^&=]+=[^&=]+/).map! { |a| a.split('=') }] if m[7] && !m[7].empty?)
-                   })
+        uri_attrs = {
+          full: normalized_uri,
+          schema: m[1],
+          user: parse_user(m[2]),
+          password: m[3],
+          host: m[4],
+          port: m[5],
+          params: params,
+          headers: (Hash[m[7].scan(/[^&=]+=[^&=]+/).map! { |a| a.split('=') }] if m[7] && !m[7].empty?)
+        }
+
+        if m[1] == 'tel'
+          TelURI.new(uri_attrs)
+        else
+          SIPURI.new(uri_attrs)
+        end
       end
 
       # Returns all prefixes of +code+ as an ordered array of strings.

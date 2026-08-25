@@ -19,6 +19,10 @@ module RSIP
     #   result   = selector.select_transport("sip:user@example.com", [:udp, :tcp])
     #   # => { transport: "tcp", port: 5060, servers: [...] }
     class TransportSelector
+      # Default set of supported transports ordered by preference per RFC 3263.
+      # @return [Array<Symbol>]
+      DEFAULT_SUPPORTED_TRANSPORTS = %i[udp tcp tls sctp].freeze
+
       # Initialize with an optional resolver backend (useful for testing).
       #
       # RFC 3263 Section 4: resolver options control DNS backend and transport preferences.
@@ -57,6 +61,41 @@ module RSIP
           :port      => primary[:port].to_i,
           :servers   => servers
         }
+      end
+
+      # Resolves a SIP URI and returns the first available server through a
+      # failover cache.  Combines {#select_transport} with
+      # {RSIP::Resolver::FailoverCache#get_next_server} for the RFC 3263
+      # Section 5 failover sequence.
+      #
+      # If all servers from the primary transport are unavailable, this method
+      # falls back to the next supported transport.  Returns nil when no
+      # candidate is found or all candidates are unavailable.
+      #
+      # @param uri [String, RSIP::Message::SIPURI] the SIP URI to resolve
+      # @param failover_cache [RSIP::Resolver::FailoverCache] cache tracking
+      #   failed servers
+      # @param supported_transports [Array<Symbol>] ordered list of transports
+      #   the caller supports, e.g. [:udp, :tcp, :tls]
+      # @return [Hash{Symbol => String, Integer}, nil] hash with +:transport+
+      #   (String), +:host+ (String), and +:port+ (Integer) keys, or nil when
+      #   no target is available
+      def resolve_failover(uri, failover_cache, supported_transports = nil)
+        support = supported_transports || DEFAULT_SUPPORTED_TRANSPORTS
+
+        support.each do |transport|
+          result = select_transport(uri, [transport])
+          next unless result
+
+          available = failover_cache.get_next_server(result[:servers])
+          return {
+            :transport => result[:transport],
+            :host      => available[:host],
+            :port      => available[:port]
+          } if available
+        end
+
+        nil
       end
     end
   end

@@ -1,0 +1,131 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+RSpec.describe RSIP::RegistrationSet do
+  let(:aor) { "sip:alice@example.com" }
+  let(:instance_id) { "urn:uuid:00000000-0000-0000-0000-000000000000" }
+
+  describe ".new" do
+    it "starts with no registered flows" do
+      set = described_class.new(aor: aor, instance_id: instance_id)
+      expect(set.flow_count).to eq(0)
+      expect(set.active_flows).to be_empty
+    end
+
+    it "stores aor and instance_id" do
+      set = described_class.new(aor: aor, instance_id: instance_id)
+      expect(set.aor).to eq(aor)
+      expect(set.instance_id).to eq(instance_id)
+    end
+
+    it "defaults max_flows to 2" do
+      set = described_class.new(aor: aor, instance_id: instance_id)
+      expect(set.max_flows).to eq(2)
+    end
+
+    it "accepts a custom max_flows" do
+      set = described_class.new(aor: aor, instance_id: instance_id, max_flows: 5)
+      expect(set.max_flows).to eq(5)
+    end
+  end
+
+  describe "#next_reg_id" do
+    it "returns 1 for the first call" do
+      set = described_class.new(aor: aor, instance_id: instance_id)
+      expect(set.next_reg_id).to eq(1)
+    end
+
+    it "increments monotonically" do
+      set = described_class.new(aor: aor, instance_id: instance_id)
+      expect(set.next_reg_id).to eq(1)
+      expect(set.next_reg_id).to eq(2)
+    end
+
+    it "returns nil when at max_flows limit" do
+      set = described_class.new(aor: aor, instance_id: instance_id, max_flows: 2)
+      set.next_reg_id  # 1
+      set.register_flow(1)
+      set.next_reg_id  # 2
+      set.register_flow(2)
+      expect(set.next_reg_id).to be_nil
+    end
+  end
+
+  describe "#register_flow" do
+    it "adds a flow as active" do
+      set = described_class.new(aor: aor, instance_id: instance_id)
+      set.register_flow(1)
+      expect(set.active_flows).to eq([1])
+      expect(set.flow_count).to eq(1)
+    end
+
+    it "raises SIPError for duplicate reg-id" do
+      set = described_class.new(aor: aor, instance_id: instance_id)
+      set.register_flow(1)
+      expect { set.register_flow(1) }.to raise_error(RSIP::SIPError, /already registered/)
+    end
+
+    it "raises SIPError for reg-id above max_flows" do
+      set = described_class.new(aor: aor, instance_id: instance_id, max_flows: 2)
+      expect { set.register_flow(3) }.to raise_error(RSIP::SIPError, /outside the valid range/)
+    end
+  end
+
+  describe "#mark_flow_failed" do
+    it "marks an active flow as failed" do
+      set = described_class.new(aor: aor, instance_id: instance_id)
+      set.register_flow(1)
+      set.mark_flow_failed(1)
+      expect(set.active_flows).to be_empty
+      expect(set.failed_flows).to eq([1])
+    end
+
+    it "raises SIPError for unregistered reg-id" do
+      set = described_class.new(aor: aor, instance_id: instance_id)
+      expect { set.mark_flow_failed(99) }.to raise_error(RSIP::SIPError, /not registered/)
+    end
+  end
+
+  describe "#remove_flow" do
+    it "removes a flow from the set" do
+      set = described_class.new(aor: aor, instance_id: instance_id)
+      set.register_flow(1)
+      set.remove_flow(1)
+      expect(set.flow_count).to eq(0)
+      expect(set.active_flows).to be_empty
+    end
+
+    it "raises SIPError for unregistered reg-id" do
+      set = described_class.new(aor: aor, instance_id: instance_id)
+      expect { set.remove_flow(99) }.to raise_error(RSIP::SIPError, /not registered/)
+    end
+  end
+
+  describe "#reachable?" do
+    it "returns true when at least one flow is active" do
+      set = described_class.new(aor: aor, instance_id: instance_id)
+      expect(set).not_to be_reachable
+      set.register_flow(1)
+      expect(set).to be_reachable
+    end
+
+    it "returns false when all flows are failed" do
+      set = described_class.new(aor: aor, instance_id: instance_id)
+      set.register_flow(1)
+      set.mark_flow_failed(1)
+      expect(set).not_to be_reachable
+    end
+  end
+
+  describe "#flow_count" do
+    it "returns the total number of registered flows (active + failed)" do
+      set = described_class.new(aor: aor, instance_id: instance_id, max_flows: 5)
+      set.register_flow(1)
+      set.register_flow(2)
+      set.mark_flow_failed(2)
+      set.register_flow(3)
+      expect(set.flow_count).to eq(3)
+    end
+  end
+end

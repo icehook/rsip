@@ -171,3 +171,17 @@ Each document must serve exactly one primary purpose:
 When writing or reviewing documentation, check that the type is consistent throughout the
 document. Mix-ups (e.g., tutorial steps buried in a reference document) make documentation
 harder to navigate. Add to `docs/README.md`'s Document Index whenever a new file is created.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Five canonical roles using default label strings. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout at repo root. See `docs/agents/domain.md`.

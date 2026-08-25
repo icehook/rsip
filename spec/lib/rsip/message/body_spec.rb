@@ -298,6 +298,24 @@ describe RSIP::Message::Body do
     end
   end
 
+  describe "CPIM content type" do
+    it "detects message/cpim bodies" do
+      body = RSIP::Message::Body.new("From: bob\r\n\r\nHello", "message/cpim; charset=utf-8")
+      expect(body.cpim?).to be(true)
+      expect(body.text_plain?).to be(false)
+    end
+
+    it "detects text/plain bodies" do
+      body = RSIP::Message::Body.new("Hello", "text/plain")
+      expect(body.text_plain?).to be(true)
+      expect(body.cpim?).to be(false)
+    end
+
+    it "exposes CPIM_CONTENT_TYPE constant" do
+      expect(RSIP::Message::Body::CPIM_CONTENT_TYPE).to eq("message/cpim")
+    end
+  end
+
   describe "integration with SIPResponse#parsed_body" do
     include RSIP::Message
 

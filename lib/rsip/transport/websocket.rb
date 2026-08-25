@@ -31,6 +31,10 @@ module RSIP
       # @return [String] the WebSocket URL (wss://hostname:port)
       attr_reader :url
 
+      # @return [Symbol] current connection state (+:disconnected+, +:connecting+,
+      #   +:open+, +:closed+, +:failed+)
+      attr_reader :connection_state
+
       # Initialize a WebSocket transport.
       #
       # @param url [String] the WebSocket URL (e.g., "wss://sip.example.com:8443")
@@ -42,6 +46,30 @@ module RSIP
         @url = url
         @client_factory = options[:client_factory]
         @client = nil
+        @connection_state = :disconnected
+      end
+
+      # States through which the connection transitions.
+      # RFC 7118: WebSocket connection lifecycle for SIP transport.
+      # @return [Array<Symbol>]
+      STATES = %i[disconnected connecting open closed failed].freeze
+
+      # Returns true when the connection is in the +:open+ state.
+      # @return [Boolean]
+      def connected?
+        @connection_state == :open
+      end
+
+      # Returns true when the connection is in the +:disconnected+ state.
+      # @return [Boolean]
+      def disconnected?
+        @connection_state == :disconnected
+      end
+
+      # Returns true when the connection is in the +:failed+ state.
+      # @return [Boolean]
+      def failed?
+        @connection_state == :failed
       end
 
       # Establish or ensure a WebSocket connection.
@@ -49,19 +77,29 @@ module RSIP
       # If already connected, returns the existing client. Otherwise, calls the
       # client factory and establishes a new connection.
       #
-      # @param url [String] the WebSocket URL (overrides default url if provided)
+      # @param reconnect_url [String] the WebSocket URL (overrides default url if provided)
       # @return [Object] the WebSocket client object
       # @raise [ArgumentError] if no URL is provided (neither via constructor nor here)
       # @raise [LoadError] if async-websocket gem is not available
-      def connect(url = nil)
-        target_url = url || @url
+      def connect(reconnect_url = nil)
+        target_url = reconnect_url || @url
         raise ArgumentError, "WebSocket URL is required" if target_url.nil? || target_url.to_s.empty?
 
         if @client && connected?
           return @client
         end
 
-        @client = client_factory.call(target_url)
+        @connection_state = :connecting
+
+        begin
+          @client = client_factory.call(target_url)
+          @connection_state = :open
+        rescue => e
+          @connection_state = :failed
+          raise e
+        end
+
+        @client
       end
 
       # Send a message over the WebSocket connection.
@@ -82,22 +120,13 @@ module RSIP
       # the frame is nil (which may indicate EOF or connection closure).
       #
       # @return [String, nil] the message frame as a string, or nil if frame is nil
-      # @raise [LoadError] if async-websocket is unavailable
       def receive_message
         connect
         frame = @client.read
         frame.nil? ? nil : frame.to_s
       end
 
-      def connected?
-        return false unless @client
-
-        return !@client.closed? if @client.respond_to?(:closed?)
-
-        true
-      end
-
-      # Close the WebSocket connection.
+      # Close the WebSocket connection and transition to +:closed+.
       #
       # After closing, the next send/receive will re-establish the connection.
       def close
@@ -105,6 +134,16 @@ module RSIP
 
         @client.close if @client.respond_to?(:close)
         @client = nil
+        @connection_state = :closed
+      end
+
+      # Marks the connection as failed externally (e.g. when a read returns nil
+      # indicating EOF).  Transitions to +:failed+ without closing the client.
+      #
+      # @return [self]
+      def mark_failed
+        @connection_state = :failed
+        self
       end
 
       private

@@ -266,4 +266,82 @@ describe RSIP::Resolver::TransportSelector do
     result.should_not be_nil
     result[:servers].first[:host].should == "198.51.100.20"
   end
+
+  # ---------------------------------------------------------------------------
+  # resolve_failover
+  # ---------------------------------------------------------------------------
+
+  describe "#resolve_failover" do
+    let(:cache) { RSIP::Resolver::FailoverCache.new(:ttl => 30) }
+
+    it "returns first available server from primary transport" do
+      backend = FakeBackend.new(:a => { "example.com" => ["203.0.113.1"] })
+      selector = described_class.new(:backend => backend)
+
+      result = selector.resolve_failover("sip:user@example.com", cache)
+      expect(result).not_to be_nil
+      expect(result[:host]).to eq("203.0.113.1")
+      expect(result[:port]).to eq(5060)
+      expect(result[:transport]).to eq("udp")
+    end
+
+    it "skips failed servers and returns the next available" do
+      backend = FakeBackend.new(:a => { "example.com" => ["203.0.113.1", "203.0.113.2"] })
+      selector = described_class.new(:backend => backend)
+
+      cache.mark_failure("203.0.113.1:5060")
+      result = selector.resolve_failover("sip:user@example.com", cache)
+      expect(result[:host]).to eq("203.0.113.2")
+    end
+
+    it "falls back to next transport when all servers on primary transport are failed" do
+      backend = FakeBackend.new(:a => { "sip2.example.com" => ["198.51.100.10"] })
+      selector = described_class.new(:backend => backend)
+
+      # UDP-only resolution fails (no records), fallback to TCP resolves
+      result = selector.resolve_failover("sip:user@sip2.example.com;transport=tcp", cache, [:udp, :tcp])
+      expect(result).not_to be_nil
+      expect(result[:transport]).to eq("tcp")
+      expect(result[:host]).to eq("198.51.100.10")
+    end
+
+    it "returns nil when all servers across all transports are failed" do
+      backend = FakeBackend.new(:a => { "example.com" => ["203.0.113.1"] })
+      selector = described_class.new(:backend => backend)
+
+      # Mark both UDP (5060) and TLS (5061) ports as failed so all transports
+      # are blocked.
+      cache.mark_failure("203.0.113.1:5060")
+      cache.mark_failure("203.0.113.1:5061")
+      result = selector.resolve_failover("sip:user@example.com", cache)
+      expect(result).to be_nil
+    end
+
+    it "returns nil when the URI is unresolvable" do
+      backend = FakeBackend.new
+      selector = described_class.new(:backend => backend)
+
+      result = selector.resolve_failover("sip:user@nonexistent.example.com", cache)
+      expect(result).to be_nil
+    end
+
+    it "returns a previously failed server after its TTL expires" do
+      fake_time = 0
+      cache = RSIP::Resolver::FailoverCache.new(
+        :ttl => 10,
+        :clock => -> { fake_time }
+      )
+      backend = FakeBackend.new(:a => { "example.com" => ["203.0.113.1"] })
+      selector = described_class.new(:backend => backend)
+
+      cache.mark_failure("203.0.113.1:5060")
+      cache.mark_failure("203.0.113.1:5061")
+      result = selector.resolve_failover("sip:user@example.com", cache)
+      expect(result).to be_nil  # all ports still within TTL
+
+      fake_time = 15  # past TTL
+      result = selector.resolve_failover("sip:user@example.com", cache)
+      expect(result[:host]).to eq("203.0.113.1")
+    end
+  end
 end

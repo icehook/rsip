@@ -338,4 +338,94 @@ RSpec.describe RSIP::Proxy::ViaHelper, "RFC 3581 rport" do
       expect(via_value).not_to include("received=1.1.1.1")
     end
   end
+
+  # ---------------------------------------------------------------------------
+  # response_target — RFC 3581 symmetric response routing
+  # ---------------------------------------------------------------------------
+
+  describe ".response_target" do
+    # Response whose top Via has received=203.0.113.5 and rport=61234.
+    let(:response_with_received_rport) do
+      raw = [
+        "SIP/2.0 200 OK",
+        "Via: SIP/2.0/UDP pc33.atlanta.com;branch=z9hG4bKtest;received=203.0.113.5;rport=61234",
+        "From: <sip:alice@example.com>;tag=1234",
+        "To: <sip:bob@example.com>;tag=5678",
+        "Call-ID: resp-target-test@example.com",
+        "CSeq: 1 INVITE",
+        "Content-Length: 0",
+        "",
+        ""
+      ].join("\r\n")
+      Message.parse(raw)
+    end
+
+    # Response whose top Via has only received (no rport value).
+    let(:response_with_received_only) do
+      raw = [
+        "SIP/2.0 200 OK",
+        "Via: SIP/2.0/UDP pc33.atlanta.com;branch=z9hG4bKtest;received=203.0.113.5",
+        "From: <sip:alice@example.com>;tag=1234",
+        "To: <sip:bob@example.com>;tag=5678",
+        "Call-ID: resp-target-test@example.com",
+        "CSeq: 1 INVITE",
+        "Content-Length: 0",
+        "",
+        ""
+      ].join("\r\n")
+      Message.parse(raw)
+    end
+
+    # Response whose top Via has plain host:port (no received, no rport).
+    let(:response_plain_via) do
+      raw = [
+        "SIP/2.0 200 OK",
+        "Via: SIP/2.0/UDP 65.200.189.117:5060;branch=z9hG4bKtest",
+        "From: <sip:alice@example.com>;tag=1234",
+        "To: <sip:bob@example.com>;tag=5678",
+        "Call-ID: resp-plain-test@example.com",
+        "CSeq: 1 INVITE",
+        "Content-Length: 0",
+        "",
+        ""
+      ].join("\r\n")
+      Message.parse(raw)
+    end
+
+    # Response with no Via headers at all.
+    let(:response_no_via) do
+      raw = [
+        "SIP/2.0 200 OK",
+        "From: <sip:alice@example.com>;tag=1234",
+        "To: <sip:bob@example.com>;tag=5678",
+        "Call-ID: no-via-test@example.com",
+        "CSeq: 1 INVITE",
+        "Content-Length: 0",
+        "",
+        ""
+      ].join("\r\n")
+      Message.parse(raw)
+    end
+
+    it "returns host:port from received and rport when both are present (RFC 3581 s.4)" do
+      result = described_class.response_target(response_with_received_rport)
+      expect(result).to eq({ host: "203.0.113.5", port: 61234 })
+    end
+
+    it "uses received for host and falls back to Via port when rport has no value" do
+      result = described_class.response_target(response_with_received_only)
+      expect(result[:host]).to eq("203.0.113.5")
+      expect(result[:port]).to eq(5060)
+    end
+
+    it "falls back to Via host:port when neither received nor rport are present" do
+      result = described_class.response_target(response_plain_via)
+      expect(result).to eq({ host: "65.200.189.117", port: 5060 })
+    end
+
+    it "returns nil when there is no Via header" do
+      result = described_class.response_target(response_no_via)
+      expect(result).to be_nil
+    end
+  end
 end

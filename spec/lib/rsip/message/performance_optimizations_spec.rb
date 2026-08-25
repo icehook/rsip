@@ -203,7 +203,7 @@ describe 'Performance optimizations (v0.6.1)' do
 
     it 'parses a tel URI (ASCII fast path)' do
       uri = Parser.parse_uri('tel:+16462847655;rn=+19179910000;npdi')
-      uri.should be_an_instance_of(SIPURI)
+      uri.should be_a_kind_of(SIPURI)
       uri.schema.should == 'tel'
     end
 

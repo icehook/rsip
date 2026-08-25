@@ -73,6 +73,31 @@ module RSIP
         @heading[:reason]
       end
 
+      # Returns the SIP method from the CSeq header, or nil when absent.
+      # Useful for determining which request method this response corresponds to
+      # (e.g., MESSAGE, INVITE, BYE).
+      #
+      # RFC 3261 Section 20.16: CSeq header contains a sequence number and method.
+      #
+      # @return [String, nil]
+      def cseq_method
+        cseq_headers = headers_by_key("cseq")
+        return nil if cseq_headers.empty?
+
+        pv = cseq_headers.first.parsed_value
+        return nil unless pv && pv.object.is_a?(Hash)
+
+        pv.object["method"]
+      end
+
+      # Returns true when this response corresponds to a MESSAGE request.
+      # RFC 3428: MESSAGE requests are answered by normal SIP 200 OK responses.
+      #
+      # @return [Boolean]
+      def message?
+        cseq_method == "MESSAGE"
+      end
+
       # Returns all headers matching the given name.
       # Accepts both standard header names and compact forms.
       # Lookup is case-insensitive.

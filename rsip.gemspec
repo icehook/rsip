@@ -39,6 +39,7 @@ Gem::Specification.new do |gem|
   gem.add_runtime_dependency 'hashie', '>= 2.1.1'
   gem.add_runtime_dependency 'i18n', '>= 0.6.1'
   gem.add_runtime_dependency 'multi_json', '>= 1.1'
+  gem.add_runtime_dependency 'phonelib', '>= 0.6'
 
   # Tier compatibility metadata:
   # - Core tier (require "rsip"): Ruby >= 2.4

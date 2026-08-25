@@ -73,6 +73,13 @@ module RSIP
       # @return [String]
       DEFAULT_CONTENT_TYPE_STR = "application/sdp".freeze
 
+      # Content-Type string for CPIM (Common Presence and Instant Messaging) bodies.
+      # RFC 3862: CPIM message format for instant messaging sessions.
+      # RFC 3428 Section 4: MESSAGE bodies default to text/plain when no Content-Type
+      # is supplied, but message/cpim is used for structured message sessions.
+      # @return [String]
+      CPIM_CONTENT_TYPE = "message/cpim".freeze
+
       attr_reader :content
 
       # Initializes a Body with raw content and an optional Content-Type string.
@@ -137,6 +144,20 @@ module RSIP
         return [] unless boundary
 
         _split_multipart_parts(boundary)
+      end
+
+      # Returns true if this body is a CPIM message body.
+      # RFC 3862: CPIM is the message format used for instant messaging sessions.
+      # @return [Boolean]
+      def cpim?
+        content_type && content_type.full_type == "message/cpim"
+      end
+
+      # Returns true if this body is a text/plain body.
+      # RFC 3428 Section 4: MESSAGE bodies default to text/plain.
+      # @return [Boolean]
+      def text_plain?
+        content_type && content_type.full_type == "text/plain"
       end
 
       private
