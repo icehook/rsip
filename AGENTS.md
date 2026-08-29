@@ -6,7 +6,7 @@ Project-level instructions for RSIP. Overrides machine-wide defaults on conflict
 
 Ruby gem: parse and build SIP messages. Focus: real-world telecom (NPDI, routing numbers, ANI, dial codes), not full RFC compliance.
 
-v0.6.0 | <klarrimore@icehook.com> | github.com/icehook/rsip
+v0.6.3 | <klarrimore@icehook.com> | github.com/icehook/rsip
 
 ## Commands
 
