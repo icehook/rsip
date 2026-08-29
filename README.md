@@ -21,6 +21,10 @@ RSIP intentionally does not aim for full RFC compliance. It targets common carri
 - [Header Access](#header-access)
 - [URI Handling](#uri-handling)
 - [Request Helpers](#request-helpers)
+- [SIP Extensions](#sip-extensions)
+- [RTP](#rtp)
+- [Registration and Outbound](#registration-and-outbound)
+- [MESSAGE Requests](#message-requests)
 - [Building Responses](#building-responses)
 - [Response Codes](#response-codes)
 - [Dialog State Machine](#dialog-state-machine)
@@ -34,7 +38,6 @@ RSIP intentionally does not aim for full RFC compliance. It targets common carri
 - [Transaction State Machines](#transaction-state-machines)
 - [Agent Tier](#agent-tier)
 - [Transport Layer](#transport-layer)
-- [MESSAGE Requests](#message-requests)
 - [Development](#development)
 - [Interactive Console](#interactive-console)
 - [Contributing](#contributing)
@@ -52,7 +55,7 @@ gem "rsip"
 
 Or install directly:
 
-```
+```shell
 gem install rsip
 ```
 
@@ -60,7 +63,7 @@ gem install rsip
 
 RSIP supports two explicit usage tiers in the same gem:
 
-1. Parse/messaging core (default):
+**1. Parse/messaging core (default):**
 
 ```ruby
 require "rsip"
@@ -70,7 +73,7 @@ require "rsip"
 - Focus: SIP parsing/building and protocol helpers
 - No networking runtime required
 
-1. Optional agent tier (networking/UA):
+**2. Optional agent tier (networking/UA):**
 
 ```ruby
 require "rsip"
@@ -78,131 +81,10 @@ require "rsip/agent"
 ```
 
 - Ruby: `>= 3.3`
-- Additional dependencies: `async`, `async-io`, `async-websocket`, `io-event`
+- Additional dependencies: `async`, `async-websocket`, `io-event`
 - Focus: transport, registration, outbound, and user-agent lifecycle
 
 If you only need parsing or messaging helpers, use `require "rsip"` only.
-
----
-
-## Agent Tier
-
-`require "rsip/agent"` activates the networking transport layer. It requires Ruby >= 3.3 and the async gem family.
-
-```ruby
-require "rsip"
-require "rsip/agent"
-```
-
-This loads `RSIP::Transport::Manager`, `RSIP::Transport::UDP`, `RSIP::Transport::TCP`, and `RSIP::Transport::WebSocket`. If any of the async gems (`async`, `async-io`, `async-websocket`) are absent, a descriptive `LoadError` is raised immediately.
-
-**Required gems for the agent tier:**
-
-```ruby
-gem "async",           "~> 2.0"
-gem "async-io",        "~> 1.0"
-gem "async-websocket", "~> 0.26"
-gem "io-event",        "~> 1.0"
-```
-
----
-
-## Transport Layer
-
-The transport layer provides low-level send/receive primitives for UDP, TCP, and WebSocket. All classes are loaded by `require "rsip/agent"`. They are plain Ruby objects with no threading or event loop dependency -- you supply the I/O runtime (e.g. Async).
-
-### RSIP::Transport::UDP
-
-Wraps a UDP socket. Raises `MessageTooLargeError` when the payload exceeds the configured MTU (default 1300 bytes).
-
-```ruby
-udp = RSIP::Transport::UDP.new("0.0.0.0", 5060)
-
-udp.send_datagram("MESSAGE sip:bob@example.com SIP/2.0\r\n...", "203.0.113.1", 5060)
-
-result = udp.receive_datagram
-result[:data]  # => raw SIP string
-result[:host]  # => sender IP
-result[:port]  # => sender port
-
-udp.local_address  # => { host: "0.0.0.0", port: 5060 }
-udp.close
-```
-
-### RSIP::Transport::TCP
-
-Manages a pool of persistent TCP connections. Buffers incoming bytes and extracts complete SIP messages using `Content-Length` framing (RFC 3261 Section 18.4).
-
-```ruby
-tcp = RSIP::Transport::TCP.new
-
-# Send -- opens a connection if one is not already cached
-socket = tcp.send_message(raw_sip_string, "203.0.113.1", 5060)
-
-# Receive a complete SIP message from an open socket
-raw = tcp.receive_message(socket)
-RSIP::Message.parse(raw)
-
-tcp.close_connection("203.0.113.1", 5060)
-tcp.close_all
-```
-
-You can inject a custom connector for testing or async I/O:
-
-```ruby
-tcp = RSIP::Transport::TCP.new(
-  :connector => ->(host, port) { MyAsyncSocket.connect(host, port) }
-)
-```
-
-### RSIP::Transport::WebSocket
-
-Wraps a WebSocket client connection. By default uses `Async::WebSocket::Client` from the `async-websocket` gem.
-
-```ruby
-ws = RSIP::Transport::WebSocket.new("wss://sip.example.com")
-
-ws.connect
-ws.send_message(raw_sip_string)
-frame = ws.receive_message
-
-ws.connected?   # => true / false
-ws.close
-```
-
-Inject a custom client factory for testing:
-
-```ruby
-ws = RSIP::Transport::WebSocket.new(nil, :client_factory => ->(url) { FakeWSClient.new(url) })
-```
-
-### RSIP::Transport::Manager
-
-Selects the appropriate transport for an outgoing request, stamps a Via header via `RSIP::Proxy::ViaHelper`, dispatches the message, and optionally matches inbound messages to active transactions.
-
-```ruby
-require "rsip/agent"
-
-manager = RSIP::Transport::Manager.new(
-  { :udp => RSIP::Transport::UDP.new("0.0.0.0", 5060),
-    :tcp => RSIP::Transport::TCP.new },
-  :sent_by    => "proxy.example.com:5060",
-  :max_udp_bytes => 1300
-)
-
-# Outbound -- transport is selected automatically (udp for small, tcp for large)
-result = manager.send_request(invite_request, :host => "203.0.113.1", :port => 5060)
-result[:transport]  # => :udp or :tcp
-result[:request]    # => stamped SIPRequest (with Via added)
-
-# Force a specific transport
-manager.send_request(invite_request, :transport => :tcp)
-
-# Inbound -- parse raw bytes, stamp received/rport on Via, match transaction
-inbound = manager.receive_inbound(raw_bytes, :source_host => "203.0.113.1", :source_port => 5060)
-inbound[:message]      # => SIPRequest or SIPResponse
-inbound[:transaction]  # => matched transaction object or nil
-```
 
 ---
 
@@ -469,21 +351,58 @@ vias.first.parsed_value.object["host"]   # => "proxy1.example.com"
 vias.last.parsed_value.object["host"]    # => "proxy2.example.com"
 ```
 
-**Supported header classes** -- in addition to the RFC 3261 Section 20 headers, RSIP provides typed classes for:
+**Supported header classes.** Every RFC 3261 Section 20 header has a typed class, plus the extension headers below. The registry lives in `RSIP::Message::Header::STANDARD_FORMAT` and `COMPACT_FORMAT`; anything not in it parses as a `GenericHeader` with the raw value preserved.
 
-| Header | Class | Compact | Parsed value |
-|---|---|---|---|
-| `Allow-Events` | `AllowEventsHeader` | `u` | Array of event name strings (RFC 3265 Section 7.2.2) |
-| `Session-Expires` | `SessionExpiresHeader` | `x` | Hash with `"expires"` (Integer) and `"params"` (RFC 4028 Section 4) |
+```ruby
+RSIP::Message::Header::STANDARD_FORMAT.keys.sort   # canonical names, lowercase
+RSIP::Message::Header::COMPACT_FORMAT.keys.sort    # compact forms
+```
+
+Extension headers beyond RFC 3261 Section 20:
+
+| Header | Class | RFC |
+|---|---|---|
+| `Allow-Events` | `AllowEventsHeader` | 6665 |
+| `Event` | `EventHeader` | 6665 |
+| `Subscription-State` | `SubscriptionStateHeader` | 6665 |
+| `Session-Expires` | `SessionExpiresHeader` | 4028 |
+| `Min-SE` | `MinSEHeader` | 4028 |
+| `RSeq` | `RSeqHeader` | 3262 |
+| `RAck` | `RAckHeader` | 3262 |
+| `Reason` | `ReasonHeader` | 3326 |
+| `Privacy` | `PrivacyHeader` | 3323 |
+| `Replaces` | `ReplacesHeader` | 3891 |
+| `Refer-To` | `ReferToHeader` | 3515 |
+| `Refer-Sub` | `ReferSubHeader` | 4488 |
+| `History-Info` | `HistoryInfoHeader` | 7044 |
+| `Diversion` | `DiversionHeader` | 5806 |
+| `SIP-ETag`, `SIP-If-Match` | `SIPETagHeader`, `SIPIfMatchHeader` | 3903 |
+| `Path` | `PathHeader` | 3327 |
+| `Service-Route` | `ServiceRouteHeader` | 3608 |
+| `Accept-Contact`, `Reject-Contact`, `Request-Disposition` | `AcceptContactHeader`, `RejectContactHeader`, `RequestDispositionHeader` | 3841 |
+| `Resource-Priority` | `ResourcePriorityHeader` | 4412 |
+| `Security-Client`, `Security-Server`, `Security-Verify` | `SecurityClientHeader`, `SecurityServerHeader`, `SecurityVerifyHeader` | 3329 |
+| `P-Asserted-Identity`, `P-Preferred-Identity` | `PAssertedIdentityHeader`, `PPreferredIdentityHeader` | 3325 |
+| `P-Charge-Info` | `PChargeInfoHeader` | 8496 |
+| `Identity` | `IdentityHeader` | 8224 |
 
 ```ruby
 se = invite.headers_by_key("session-expires").first
-se.parsed_value.object["expires"]            # => 1800
+se.parsed_value.object["expires"]             # => 1800
 se.parsed_value.object["params"]["refresher"] # => "uac"
 
 ae = invite.headers_by_key("allow-events").first
 ae.parsed_value.object  # => ["refer", "hold", "talk"]
 ```
+
+Parameter parsing on any header value is available directly:
+
+```ruby
+RSIP::Message::Header.parse_parameter_string("expires=3600;q=0.8;lr")
+# => { "expires" => "3600", "q" => "0.8", "lr" => "true" }
+```
+
+Valueless parameters normalize to the string `"true"`. An angle-bracketed URI is extracted whole, so semicolons inside it are not mistaken for parameter delimiters.
 
 ---
 
@@ -525,12 +444,81 @@ uri.to_h
 # => {
 #   "schema"   => "sip",
 #   "user"     => { "user" => "alice", "params" => {}, "full" => "alice" },
+#   "password" => nil,
 #   "host"     => "atlanta.com",
 #   "port"     => 5060,
 #   "params"   => { "transport" => "udp" },
 #   "headers"  => {},
 #   "full"     => "sip:alice@atlanta.com:5060;transport=udp"
 # }
+```
+
+### tel: URIs
+
+`Parser.parse_uri` returns an `RSIP::Message::TelURI` for a `tel:` scheme. It subclasses `SIPURI` and adds RFC 3966 accessors.
+
+```ruby
+tel = RSIP::Message::Parser.parse_uri("tel:+12125551212;phone-context=+1;isub=99")
+
+tel.phone_number   # => "+12125551212"
+tel.phone_context  # => "+1"
+tel.isub           # => "99"
+tel.extension      # => nil
+tel.tctx           # => nil      # RFC 4904 trunk context
+tel.global?        # => true     # leading "+"
+tel.local?         # => false
+```
+
+When the optional `phonelib` gem is present, validation and formatting are available too. Check first: without it, these return `nil` or `false`.
+
+```ruby
+RSIP::Message::TelURI.phonelib_available?  # => true
+
+tel.valid?                  # => true
+tel.possible?               # => true
+tel.to_e164                 # => "+12125551212"
+tel.country                 # => "US"
+tel.national_format         # => "(212) 555-1212"
+tel.international_format    # => "+1 212-555-1212"
+```
+
+Equality follows RFC 3966 Section 6, so two `tel:` URIs that denote the same number compare equal regardless of visual separators.
+
+### Feature Tags
+
+`SIPURI` exposes RFC 3841 feature tags. `ContactHeader` merges the `+` tags that trail the angle brackets onto the parsed URI (RFC 3840 Section 9 carries them as Contact parameters, not URI parameters), so they are reachable either way.
+
+```ruby
+# Contact: <sip:alice@192.0.2.1>;+sip.instance="<urn:uuid:f81d4fae>"
+contact = invite.sip_uris_by_key("contact").first
+
+contact.feature_tags              # => [:"+sip.instance"]
+contact.feature_tag?("sip.instance")   # => true   # leading "+" optional
+contact.feature_tag?("+sip.instance")  # => true
+```
+
+Tag names come back as symbols that keep the `+` prefix. Non-feature Contact parameters such as `expires` and `q` are left alone.
+
+### GRUU
+
+RFC 5627 Globally Routable User Agent URIs are read off the same object. All four read Contact or URI parameters; none of them mint a GRUU.
+
+```ruby
+uri.gruu?      # => true when "gr", "pub-gruu", or "temp-gruu" is present
+uri.pub_gruu   # => the "pub-gruu" parameter value, or nil
+uri.temp_gruu  # => the "temp-gruu" parameter value, or nil
+uri.gruu_type  # => :pub, :temp, :gr, or nil (first match wins, in that order)
+
+uri.sip_instance  # => "urn:uuid:f81d4fae"  (+sip.instance, angle brackets stripped)
+uri.reg_id        # => 1                    (RFC 5626 reg-id, as an Integer)
+```
+
+```ruby
+# "sip:alice@example.com;gr=urn:uuid:f81d4fae" carries only the gr parameter:
+uri.gruu?      # => true
+uri.gruu_type  # => :gr
+uri.pub_gruu   # => nil
+```
 
 ---
 
@@ -562,6 +550,118 @@ bye = RSIP::Message::ByeHelper.build_bye(dialog)
 
 bye.method  # => "BYE"
 ```
+
+---
+
+## SIP Extensions
+
+Beyond CANCEL, BYE, MESSAGE, and OPTIONS, RSIP ships builders and readers for the extension
+methods and headers that carrier and PBX traffic depends on. All of them load with
+`require "rsip"`.
+
+| Module | RFC | What it does |
+|---|---|---|
+| `RSIP::Message::PrackHelper` | 3262 | Detect a reliable provisional and build the PRACK for it |
+| `RSIP::Message::ReferHelper` | 3515 | Build a REFER, read `Refer-To` |
+| `RSIP::Message::ReferSubHelper` | 4488 | Emit and detect `Refer-Sub: false` |
+| `RSIP::Message::ReplacesHelper` | 3891 | Build and parse `Replaces` for attended transfer and call pickup |
+| `RSIP::Message::UpdateHelper` | 3311 | Build an UPDATE, with or without an SDP body |
+| `RSIP::Message::SubscribeNotifyHelper` | 6665 | Build SUBSCRIBE and NOTIFY, read `Event` and `Subscription-State` |
+| `RSIP::Message::SessionTimerHelper` | 4028 | `Session-Expires` and `Min-SE` headers, refresher election |
+| `RSIP::Message::ReasonHelper` | 3326 | Q.850 and SIP cause codes on BYE and CANCEL |
+| `RSIP::Message::PrivacyHelper` | 3323 | Read and write `Privacy` tokens |
+| `RSIP::Subscription` | 6665 | Pure event subscription state machine |
+| `RSIP::ReferSubscription` | 3515, 4488 | Pure implicit REFER subscription lifecycle |
+
+```ruby
+# Build a REFER that transfers Bob to Carol, with no implicit subscription.
+extra = []
+RSIP::Message::ReferSubHelper.suppress_subscription(extra)
+
+refer = RSIP::Message::ReferHelper.build_refer(
+  "sip:bob@example.com",
+  :refer_to_uri       => "sip:carol@example.com",
+  :from               => "<sip:alice@example.com>;tag=a1",
+  :to                 => "<sip:bob@example.com>;tag=b1",
+  :call_id            => "c1@example.com",
+  :cseq               => 3,
+  :additional_headers => extra
+)
+
+# Why did the far end hang up?
+RSIP::Message::ReasonHelper.q850_cause(bye)   # => 16
+RSIP::Message::ReasonHelper.reason_text(bye)  # => "Normal Clearing"
+```
+
+See **[docs/extensions.md](docs/extensions.md)** for the full guide with worked examples for each.
+
+---
+
+## RTP
+
+`RSIP::RTP` parses and serializes the RFC 3550 fixed header, exposes the RFC 3551 static payload
+type table, and models RTCP packets. It is a packet codec, not a media stack: there is no jitter
+buffer, no session management, and no scheduling.
+
+```ruby
+packet = RSIP::RTP::Packet.new(
+  :payload_type    => 0,
+  :sequence_number => 1,
+  :timestamp       => 160,
+  :ssrc            => 0xdeadbeef,
+  :payload         => audio_bytes
+)
+
+bytes  = packet.serialize
+parsed = RSIP::RTP::Packet.parse(bytes)
+
+parsed.payload_type     # => 0
+parsed.sequence_number  # => 1
+parsed.ssrc             # => 3735928559
+```
+
+Payload type lookup pairs with `SDP#extract_codecs`:
+
+```ruby
+RSIP::RTP::PayloadType.lookup(0)
+# => { :name => "PCMU", :clock_rate => 8000, :channels => 1, :media => "audio" }
+
+RSIP::RTP::PayloadType.audio?(0)   # => true
+RSIP::RTP::PayloadType.video?(0)   # => false
+
+invite.sdp.extract_codecs.map { |pt| RSIP::RTP::PayloadType.lookup(pt) }
+```
+
+RTCP packets parse through `RSIP::RTP::RTCP::Packet.parse`, with `RSIP::RTP::RTCP::PACKET_TYPES`
+and `SDES_TYPES` as the name tables.
+
+---
+
+## Registration and Outbound
+
+`RSIP::Registration::Client`, `RSIP::RegistrationSet`, and `RSIP::Outbound` implement the REGISTER
+lifecycle (RFC 3261 Section 10) and client-initiated connections (RFC 5626) as pure objects. They
+load with `require "rsip"` and perform no I/O: each method returns a `Result` whose `actions`
+array you execute.
+
+```ruby
+client = RSIP::Registration::Client.new(
+  :aor       => "sip:alice@example.com",
+  :registrar => "sip:example.com",
+  :contact   => "sip:alice@192.0.2.1:5060",
+  :username  => "alice",
+  :password  => "secret"
+)
+
+result = client.register
+result.state    # => :registering
+result.actions  # => [{ :type => :send_register, :expires => 3600, ... }]
+
+client.receive_response(registrar_200_ok)
+client.registered?  # => true
+```
+
+See **[docs/agent.md](docs/agent.md)** for the registration set, flow tokens, and keep-alive.
 
 ---
 
@@ -809,7 +909,9 @@ All registered rules are available in `RSIP::Grammar::RULES`.
 
 ## Digest Authentication
 
-`RSIP::Auth::DigestChallenge` generates server-side Digest challenges and validates nonces per RFC 3261 Section 22.2 / RFC 7616. `RSIP::Auth::DigestResponse` computes client-side credentials.
+`RSIP::Auth::DigestChallenge` generates server-side Digest challenges and validates nonces per RFC 3261 Section 22.2, RFC 7616, and RFC 8760. `RSIP::Auth::DigestResponse` computes client-side credentials.
+
+Supported algorithms: `MD5` and `MD5-sess` (RFC 7616), `SHA-256` / `SHA-256-sess` and `SHA-512-256` / `SHA-512-256-sess` (RFC 8760). `MD5` is the default because it is what most deployed proxies still challenge with; pass `algorithm:` to ask for better.
 
 ### Generating a Challenge (UAS / Proxy)
 
@@ -817,6 +919,9 @@ All registered rules are available in `RSIP::Grammar::RULES`.
 # Generate WWW-Authenticate or Proxy-Authenticate header parameters
 params = RSIP::Auth::DigestChallenge.generate(realm: "sip.example.com")
 # => { "realm" => "sip.example.com", "nonce" => "...", "algorithm" => "MD5", "qop" => "auth" }
+
+# RFC 8760: challenge with SHA-256 instead
+params = RSIP::Auth::DigestChallenge.generate(realm: "sip.example.com", algorithm: "SHA-256")
 
 header_value = RSIP::Auth::DigestChallenge.build_header(params)
 # => 'Digest realm="sip.example.com", nonce="...", algorithm=MD5, qop="auth"'
@@ -1130,6 +1235,130 @@ RSIP::Transaction::Timers::TIMER_H   # => 32000 ms  (wait for ACK)
 
 ---
 
+## Agent Tier
+
+`require "rsip/agent"` activates the networking transport layer. It requires Ruby >= 3.3 and the async gem family.
+
+```ruby
+require "rsip"
+require "rsip/agent"
+```
+
+This loads `RSIP::Transport::Manager`, `RSIP::Transport::UDP`, `RSIP::Transport::TCP`, and `RSIP::Transport::WebSocket`. `RSIP::Transport::TLS` and `RSIP::Transport::SCTP` are not loaded by it; require those files directly. If any of the async gems (`async`, `async-websocket`) are absent, a descriptive `LoadError` is raised immediately.
+
+**Required gems for the agent tier:**
+
+```ruby
+gem "async",           "~> 2.0"
+gem "async-websocket", "~> 0.26"
+gem "io-event",        "~> 1.0"
+```
+
+`async-io` is deliberately not among them. It was folded into `async` 2.x, and `async-io` 1.43 still requires the `async/wrapper` file that `async` 2.x removed, so declaring both made `require "rsip/agent"` raise `LoadError`. Only `RSIP::Transport::WebSocket` touches async at all, through `Async::WebSocket::Client`.
+
+---
+
+## Transport Layer
+
+The transport layer provides low-level send/receive primitives for UDP, TCP, TLS, SCTP, and WebSocket. `require "rsip/agent"` loads UDP, TCP, WebSocket, and Manager; TLS and SCTP need `require "rsip/transport/tls"` and `require "rsip/transport/sctp"`. They are plain Ruby objects with no threading or event loop dependency, so you supply the I/O runtime (Async, for example). Only WebSocket needs the async gems at all.
+
+See [docs/transport.md](docs/transport.md) for TLS contexts, SCTP fallback, connection pooling, and troubleshooting.
+
+### RSIP::Transport::UDP
+
+Wraps a UDP socket. Raises `MessageTooLargeError` when the payload exceeds the configured MTU (default 1300 bytes).
+
+```ruby
+udp = RSIP::Transport::UDP.new("0.0.0.0", 5060)
+
+udp.send_datagram("MESSAGE sip:bob@example.com SIP/2.0\r\n...", "203.0.113.1", 5060)
+
+result = udp.receive_datagram
+result[:data]  # => raw SIP string
+result[:host]  # => sender IP
+result[:port]  # => sender port
+
+udp.local_address  # => { host: "0.0.0.0", port: 5060 }
+udp.close
+```
+
+### RSIP::Transport::TCP
+
+Manages a pool of persistent TCP connections. Buffers incoming bytes and extracts complete SIP messages using `Content-Length` framing (RFC 3261 Section 18.4).
+
+```ruby
+tcp = RSIP::Transport::TCP.new
+
+# Send -- opens a connection if one is not already cached
+socket = tcp.send_message(raw_sip_string, "203.0.113.1", 5060)
+
+# Receive a complete SIP message from an open socket
+raw = tcp.receive_message(socket)
+RSIP::Message.parse(raw)
+
+tcp.close_connection("203.0.113.1", 5060)
+tcp.close_all
+```
+
+You can inject a custom connector for testing or async I/O:
+
+```ruby
+tcp = RSIP::Transport::TCP.new(
+  :connector => ->(host, port) { MyAsyncSocket.connect(host, port) }
+)
+```
+
+### RSIP::Transport::WebSocket
+
+Wraps a WebSocket client connection. By default uses `Async::WebSocket::Client` from the `async-websocket` gem.
+
+```ruby
+ws = RSIP::Transport::WebSocket.new("wss://sip.example.com")
+
+ws.connect
+ws.send_message(raw_sip_string)
+frame = ws.receive_message
+
+ws.connected?   # => true / false
+ws.close
+```
+
+Inject a custom client factory for testing:
+
+```ruby
+ws = RSIP::Transport::WebSocket.new(nil, :client_factory => ->(url) { FakeWSClient.new(url) })
+```
+
+### RSIP::Transport::Manager
+
+Selects the appropriate transport for an outgoing request, stamps a Via header via `RSIP::Proxy::ViaHelper`, dispatches the message, and optionally matches inbound messages to active transactions.
+
+```ruby
+require "rsip/agent"
+
+manager = RSIP::Transport::Manager.new(
+  { :udp => RSIP::Transport::UDP.new("0.0.0.0", 5060),
+    :tcp => RSIP::Transport::TCP.new },
+  :sent_by    => "proxy.example.com:5060",
+  :max_udp_bytes => 1300
+)
+
+# Outbound -- transport is selected automatically (udp for small, tcp for large)
+result = manager.send_request(invite_request, :host => "203.0.113.1", :port => 5060)
+result[:transport]  # => :udp or :tcp
+result[:request]    # => stamped SIPRequest (with Via added)
+
+# Force a specific transport
+manager.send_request(invite_request, :transport => :tcp)
+
+# Inbound -- parse raw bytes, stamp received/rport on Via, match transaction
+inbound = manager.receive_inbound(raw_bytes, :source_host => "203.0.113.1", :source_port => 5060)
+inbound[:message]      # => SIPRequest or SIPResponse
+inbound[:transaction]  # => matched transaction object or nil
+```
+
+---
+
 ## Development
 
 ```bash
@@ -1214,11 +1443,26 @@ See [AGENTS.md](AGENTS.md) for project conventions and architecture.
 
 ## Documentation
 
-| Document | Description |
+Deeper guides live in [docs/](docs/README.md), which also carries the documentation conventions
+for this repo.
+
+| Document | Type | Description |
+|---|---|---|
+| [docs/README.md](docs/README.md) | Index | Document index, naming rules, and Diataxis conventions |
+| [docs/architecture_blueprint.md](docs/architecture_blueprint.md) | Reference | Module hierarchy, parse pipeline, layer dependencies, ADRs, extension patterns |
+| [docs/extensions.md](docs/extensions.md) | How-to | PRACK, REFER, Replaces, UPDATE, SUBSCRIBE/NOTIFY, session timers, Reason, Privacy |
+| [docs/agent.md](docs/agent.md) | How-to | Agent tier lifecycle, callbacks, YAML config, registration and outbound |
+| [docs/transport.md](docs/transport.md) | How-to | UDP, TCP, TLS, SCTP, WebSocket setup and transport selection |
+| [docs/security.md](docs/security.md) | Explanation | Agent tier threat model, credential handling, known limitations |
+| [docs/rfc_index.md](docs/rfc_index.md) | Reference | Every RFC's implementation status, source files, and known deviations |
+| [docs/benchmarking.md](docs/benchmarking.md) | Reference | Throughput across CRuby, YJIT, and JRuby; how to run `perf/bm.rb` |
+| [docs/rfc/](docs/rfc/) | Reference | 32 RFC text files for offline cross-checking. Never edit these. |
+
+Project-level files:
+
+| File | Description |
 |---|---|
-| [CLAUDE.md](CLAUDE.md) | Architecture overview, key classes, design patterns, and common commands |
+| [AGENTS.md](AGENTS.md) | Source of truth for conventions, parse contract, Ruby style, and testing rules |
+| [CLAUDE.md](CLAUDE.md) | Pointer at `AGENTS.md`, so the two cannot disagree |
 | [CHANGELOG.md](CHANGELOG.md) | Version history and release notes |
-| [AGENTS.md](AGENTS.md) | Project conventions, architecture, Ruby style, and testing rules |
-| [docs/rfc/rfc3261.txt](docs/rfc/rfc3261.txt) | RFC 3261 -- SIP core specification (reference) |
-| [docs/rfc/rfc3263.txt](docs/rfc/rfc3263.txt) | RFC 3263 -- SIP server location (reference) |
 | [spec/support/blueprints.rb](spec/support/blueprints.rb) | Realistic SIP message fixtures used throughout the test suite |

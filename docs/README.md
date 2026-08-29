@@ -12,21 +12,21 @@ quick start, and a full API overview, then return here for deeper reference mate
 ## Document Index
 
 | File | Type | Description |
-|------|------|-------------|
-| [architecture_blueprint.md](architecture_blueprint.md) | Reference | Complete architectural reference: module hierarchy, parsing pipeline, data structures, layer dependencies, and extension patterns |
-| [agent.md](agent.md) | How-to + Reference | Agent tier guide: lifecycle (`run`/`start`/`stop`), event callbacks, YAML configuration, and MESSAGE sending |
-| [rfc_implementation_audit.md](rfc_implementation_audit.md) | Reference | Catalog of every RFC claimed or cited by the repo, with an audit of actual implementation scope |
-| [transport.md](transport.md) | How-to + Reference | Transport layer: UDP, TCP, and WebSocket setup, automatic transport selection, inbound message handling |
+| --- | --- | --- |
+| [architecture_blueprint.md](architecture_blueprint.md) | Reference | Complete architectural reference: module hierarchy, parsing pipeline, data structures, layer dependencies, ADRs, and extension patterns |
+| [extensions.md](extensions.md) | How-to + Reference | SIP extension helpers: PRACK, REFER, Replaces, UPDATE, SUBSCRIBE/NOTIFY, session timers, Reason, Privacy, and the subscription state machines |
+| [agent.md](agent.md) | How-to + Reference | Agent tier guide: lifecycle (`run`/`start`/`stop`), event callbacks, YAML configuration, MESSAGE sending, registration, and outbound flows |
+| [transport.md](transport.md) | How-to + Reference | Transport layer: UDP, TCP, TLS, SCTP, and WebSocket setup, automatic transport selection, inbound message handling |
 | [security.md](security.md) | Explanation | Agent tier security model: credential handling, URI validation, threat model, and known limitations |
-| [rfc_index.md](rfc_index.md) | Reference | Index of all relevant RFCs with implementation status, priority tier, and source file mapping |
+| [rfc_index.md](rfc_index.md) | Reference | Every RFC's implementation status, priority tier, source files, and known deviations |
 | [benchmarking.md](benchmarking.md) | How-to + Reference | Throughput measurements across CRuby, YJIT, and JRuby; how to run `perf/bm.rb` |
 
 ### Supporting Material
 
 | Path | Description |
-|------|-------------|
-| `rfc/` | Source text files for every RFC listed in `rfc_implementation_audit.md` |
-| `rfc_index.md` | Full RFC index with implementation status and source file mapping |
+| --- | --- |
+| `rfc/` | 32 RFC text files for offline cross-checking, listed in `rfc_index.md`. Excluded from linting; never edit them. |
+| `agents/` | Repo conventions for AI coding assistants (issue tracker, triage labels, domain docs). Not end-user documentation. |
 
 ---
 
@@ -86,9 +86,9 @@ command-line instructions.
 **Links**
 
 - Use relative paths for links within the repository:
-  `[Architecture](Project_Architecture_Blueprint.md)` not a full GitHub URL.
+  `[Architecture](architecture_blueprint.md)` not a full GitHub URL.
 - Link to specific sections with anchor fragments when pointing a reader to a sub-topic:
-  `[Parsing pipeline](Project_Architecture_Blueprint.md#22-parse-time-data-flow)`
+  `[Parsing pipeline](architecture_blueprint.md#24-parse-time-data-flow)`
 
 **Tables**
 
@@ -125,7 +125,11 @@ Wrap prose at 100 characters per line. Code examples and tables are exempt.
    `See also:` link in those documents pointing to yours.
 
 6. **Check before committing:**
-   - All code examples run without error against the current gem version.
+   - All code examples run without error against the current gem version. Run them; do not
+     assume. A snippet that no longer matches a method signature is worse than no snippet.
    - RFC section citations are accurate (cross-reference against `rfc/rfc3261.txt`).
+   - Implementation-status claims match `rfc_index.md`, and `rfc_index.md` matches the code.
    - No heading levels are skipped.
-   - All fenced code blocks have a language tag.
+   - All fenced code blocks have a language tag, and every fence is closed. An unclosed fence
+     silently swallows the rest of the document on GitHub.
+   - Table separator rows use the padded form (`| --- | --- |`).

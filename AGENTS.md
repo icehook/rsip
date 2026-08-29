@@ -116,7 +116,10 @@ Naming, Diataxis type, and the index entry every new doc needs: `docs/README.md`
 
 - Module hierarchy, per-class methods and constants, parse pipeline, layer dependencies,
   extension patterns: `docs/architecture_blueprint.md`.
-- RFC coverage and implementation status: `docs/rfc_index.md`, `docs/rfc_implementation_audit.md`.
+- RFC coverage, implementation status, and known deviations: `docs/rfc_index.md`. It is the only
+  RFC status record; do not start a second one.
+- SIP extension helpers (PRACK, REFER, Replaces, UPDATE, SUBSCRIBE/NOTIFY, session timers,
+  Reason, Privacy) and the subscription state machines: `docs/extensions.md`.
 - Transport setup and agent lifecycle: `docs/transport.md`, `docs/agent.md`.
 - Agent tier threat model: `docs/security.md`.
 

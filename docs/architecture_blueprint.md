@@ -64,8 +64,9 @@ dial codes), tolerant parsing of malformed or non-UTF-8 input, and compact-heade
 | **Core** | `>= 3.0` | `require "rsip"` | Parsing, building, transactions, dialogs, proxy, auth, registrar, grammar, resolver, SDP, tree, request helpers, subscriptions |
 | **Agent** | `>= 3.3` | `require "rsip/agent"` | Agent lifecycle, event loop, messaging, transport (UDP/TCP/WebSocket) |
 
-The agent tier requires the `async` gem family (`async`, `async-io`, `async-websocket`, `io-event`)
-and is isolated from the core require path by an explicit version gate in `lib/rsip/agent.rb`.
+The agent tier requires the `async` gem family (`async`, `async-websocket`, `io-event`) and is
+isolated from the core require path by an explicit version gate in `lib/rsip/agent.rb`. Only
+`Transport::WebSocket` uses async at runtime; `async-io` is not a dependency (see 3.29).
 
 ### Technology Stack
 
@@ -77,7 +78,7 @@ and is isolated from the core require path by an explicit version gate in `lib/r
 | JSON serialization | `multi_json` |
 | DNS resolution | Ruby stdlib `resolv` + optional `dnsresolver` gem |
 | JWT / signing (SHAKEN/STIR) | Ruby stdlib `openssl` |
-| Async I/O (agent tier) | `async`, `async-io`, `async-websocket`, `io-event` |
+| Async I/O (agent tier) | `async`, `async-websocket`, `io-event` |
 | Testing | RSpec 3 |
 | Documentation | YARD |
 
@@ -808,6 +809,9 @@ its inputs, following the same contract as the proxy helpers in 3.11.
 | `SubscribeNotifyHelper` | 6665 | SUBSCRIBE and NOTIFY construction, Event parsing |
 | `PrivacyHelper` | 3323 | Privacy header token list |
 | `ReasonHelper` | 3326 | Reason header; lazily loaded on first reference (see 8.1) |
+| `UpdateHelper` | 3311 | Build UPDATE, with or without an SDP body |
+
+Worked examples for every extension module above: [extensions.md](extensions.md).
 
 ### 3.25 `RSIP::Subscription` / `RSIP::ReferSubscription`  --  Event Subscription State
 
@@ -852,12 +856,12 @@ Stores active transaction FSMs keyed by a transaction ID derived from the Via br
 the CSeq method. `Transport::Manager` (3.22) matches inbound messages against it. The layer holds
 the registry; the FSMs in 3.10 hold the state.
 
-### 3.29 Modules Present but Not Loaded
+### 3.29 Load-Path Gaps
 
 `RSIP::RTP`, `RSIP::Message::UpdateHelper`, `RSIP::Outbound`, and `RSIP::Registration` were
 previously unreachable; all four are now required from `lib/rsip.rb` and load with the core tier.
 
-These two remain reached only by their own specs, which require them directly:
+Two transports remain reached only by their own specs, which require them directly:
 
 | File | Constant | Reached by |
 |---|---|---|
@@ -867,6 +871,18 @@ These two remain reached only by their own specs, which require them directly:
 Both are agent-tier transports. Wiring them means adding a `require` to `lib/rsip/agent.rb` inside
 the existing `begin`/`rescue LoadError` block, alongside the UDP, TCP, and WebSocket requires.
 `lib/rsip/transport.rb`'s own module docstring still lists only UDP, TCP, and WebSocket.
+Note that neither needs the async gems: both are stdlib sockets, so requiring them from
+`lib/rsip/agent.rb` would couple them to a gate they do not need.
+
+**Entry-point coverage.** `require "rsip/agent"` was broken for a period without the suite
+noticing: the gemspec declared both `async >= 2.0` and `async-io >= 1.0`, and those no longer
+co-resolve (`async-io` 1.43 requires the `async/wrapper` file `async` 2.x removed), so the
+`begin`/`rescue LoadError` block re-raised on every load. It went unseen because every file in
+`spec/agent/` requires the four `lib/rsip/agent/*.rb` files directly and never touches
+`lib/rsip/agent.rb`. The `async-io` dependency is now dropped, and
+`spec/agent/entry_point_spec.rb` loads the entry point in a subprocess so a regression fails the
+suite instead of only the users. Direct-require specs are convenient but they do not cover the
+file users actually require; keep at least one example that does.
 
 ---
 
@@ -932,7 +948,7 @@ Layer 5 -  Agent tier (require "rsip/agent", Ruby >= 3.3)
   agent to core, never core to agent.
 - All external library calls (`activesupport`, `hashie`, `resolv`, `openssl`, `multi_json`) are
   constrained to layers 0-2 and the resolver infrastructure.
-- The agent tier's async dependencies (`async`, `async-io`, etc.) are never loaded at
+- The agent tier's async dependencies (`async`, `async-websocket`, etc.) are never loaded at
   `require "rsip"`  --  enforced by the version gate in `lib/rsip/agent.rb`.
 
 ### 4.3 Circular Dependencies
@@ -1302,8 +1318,10 @@ The gem uses Ruby's duck typing and module inclusion over formal interfaces. Key
 ```ruby
 module Header
   extend self
-  STANDARD_FORMAT = { 'via' => ViaHeader, 'from' => FromHeader, ... }
-  
+
+  # One entry per canonical header name; 73 of them in the real registry.
+  STANDARD_FORMAT = { "via" => ViaHeader, "from" => FromHeader }
+
   def parse_line(line, options = {})
     # factory dispatch based on key lookup
   end
@@ -1324,7 +1342,7 @@ end
 
 All proxy methods return new objects instead of mutating inputs:
 ```ruby
-def self.add_via(request, sent_by:, transport: "UDP", ...)
+def self.add_via(request, sent_by:, transport: "UDP")
   # ...build new headers array...
   SIPRequest.build(request.method, request.heading[:uri], "2.0", new_headers, request.body)
 end
@@ -1379,102 +1397,118 @@ signature_b64 = Base64.urlsafe_encode64(signature, padding: false)
 
 ### 10.1 Test Suite Organization
 
-```
+Generated from the tree; regenerate rather than hand-editing when specs are added.
+
+```text
 spec/
-  spec_helper.rb                 RSpec config
-  lib/
-    rsip/
-      rsip_spec.rb               Root module tests
-      edge_cases_spec.rb         Non-RFC edge cases
-      message/
-        message_spec.rb           Full message parse
-        parser_spec.rb            Low-level parser unit tests
-        parser_expanded_spec.rb   Expanded parser coverage
-        parsing_modes_spec.rb     Lazy vs deep vs strict
-        sip_request_spec.rb       SIPRequest domain tests
-        sip_response_spec.rb      SIPResponse domain tests
-        sip_uri_spec.rb           URI parse + accessors
-        sip_uri_comparison_spec.rb RFC 19.1.4 equality
-        sip_uri_gruu_spec.rb      GRUU handling
-        body_spec.rb              Body wrapper tests
-        framing_spec.rb           Framing constants
-        headers_spec.rb           Header factory dispatch
-        new_headers_spec.rb       Newer header types
-        missing_headers_spec.rb   Missing header edge cases
-        builder_spec.rb           Build-from-parts tests
-        message_helper_spec.rb    MESSAGE request builder
-        bye_helper_spec.rb        BYE helper
-        cancel_helper_spec.rb     CANCEL helper
-        prack_helper_spec.rb      PRACK helper
-        refer_helper_spec.rb      REFER helper
-        session_timer_helper_spec.rb Session timer
-        reason_helper_spec.rb     Reason header helper
-        privacy_helper_spec.rb    Privacy/Replaces/ReferSub
-        subscribe_notify_helper_spec.rb SUBSCRIBE/NOTIFY
-        options_handler_spec.rb   OPTIONS handler
-        performance_optimizations_spec.rb  Fast path tests
-        line_ending_normalization_spec.rb  CRLF tests
-        resolver_spec.rb          RFC 3263 resolver
-        resolver_backends_spec.rb DNS backend tests
-      transaction/
-        invite_client_spec.rb
-        invite_server_spec.rb
-        non_invite_client_spec.rb
-        non_invite_server_spec.rb
-        layer_spec.rb
-        timer_spec.rb
-      proxy/
-        via_helper_spec.rb
-        stateless_forwarder_spec.rb
-        response_context_spec.rb
-        target_resolver_spec.rb
-        cancel_generator_spec.rb
-      auth/
-        digest_challenge_spec.rb
-        digest_response_spec.rb
-        shaken_stir_spec.rb
-      grammar/
-        grammar_spec.rb
-        rule_spec.rb
-        token_spec.rb
-        choice_spec.rb
-        sequence_spec.rb
-      dialog_spec.rb
-      registrar_spec.rb
-      sdp_spec.rb
-      response_code_spec.rb
-      torture_test_spec.rb        RFC 4475 SIP Torture Tests
-      resolver/
-        failover_cache_spec.rb
-        srv_resolver_spec.rb
-        transport_selector_spec.rb
-      transport/
-        udp_spec.rb
-        tcp_spec.rb
-        websocket_spec.rb
-        manager_spec.rb
-        integration_spec.rb
   agent/
+    outbound/
+      flow_spec.rb
+      integration_spec.rb
+      keep_alive_spec.rb
+      outbound_spec.rb
+    registration/
+      client_spec.rb
+      integration_spec.rb
     agent_spec.rb
     configuration_spec.rb
     e2e_spec.rb
     from_config_spec.rb
     security_spec.rb
-    outbound/
-      flow_spec.rb
-      keep_alive_spec.rb
-      outbound_spec.rb
-      integration_spec.rb
-    registration/
-      client_spec.rb
-      integration_spec.rb
+  lib/
+    rsip/
+      auth/
+        digest_challenge_spec.rb
+        digest_response_spec.rb
+        shaken_stir_spec.rb
+      grammar/
+        choice_spec.rb
+        rule_spec.rb
+        sequence_spec.rb
+        token_spec.rb
+      message/
+        headers/
+          missing_headers_spec.rb
+          new_rfc_headers_spec.rb
+          parsed_value_spec.rb
+        body_spec.rb
+        builder_spec.rb
+        bye_helper_spec.rb
+        cancel_helper_spec.rb
+        framing_spec.rb
+        headers_spec.rb
+        line_ending_normalization_spec.rb
+        message_helper_spec.rb
+        message_spec.rb
+        new_headers_spec.rb
+        options_handler_spec.rb
+        parser_expanded_spec.rb
+        parser_spec.rb
+        parsing_modes_spec.rb
+        performance_optimizations_spec.rb
+        prack_helper_spec.rb
+        privacy_replaces_refersub_spec.rb
+        reason_helper_spec.rb
+        refer_helper_spec.rb
+        resolver_backends_spec.rb
+        resolver_spec.rb
+        rfc4475_torture_spec.rb
+        session_timer_helper_spec.rb
+        sip_request_spec.rb
+        sip_uri_comparison_spec.rb
+        sip_uri_gruu_spec.rb
+        sip_uri_spec.rb
+        subscribe_notify_helper_spec.rb
+        tel_uri_spec.rb
+        torture_test_spec.rb
+        update_helper_spec.rb
+      proxy/
+        cancel_generator_spec.rb
+        response_context_spec.rb
+        stateless_forwarder_spec.rb
+        target_resolver_spec.rb
+        via_helper_spec.rb
+      resolver/
+        failover_cache_spec.rb
+        srv_resolver_spec.rb
+        transport_selector_spec.rb
+      transaction/
+        invite_client_spec.rb
+        invite_server_spec.rb
+        layer_spec.rb
+        non_invite_client_spec.rb
+        non_invite_server_spec.rb
+        timer_spec.rb
+      transport/
+        integration_spec.rb
+        manager_spec.rb
+        sctp_spec.rb
+        tcp_spec.rb
+        tls_spec.rb
+        udp_spec.rb
+        websocket_spec.rb
+      concurrency_audit_spec.rb
+      dialog_spec.rb
+      edge_cases_spec.rb
+      grammar_spec.rb
+      refer_subscription_spec.rb
+      registrar_spec.rb
+      registration_set_spec.rb
+      response_code_spec.rb
+      rtp_spec.rb
+      sdp_spec.rb
+      sip_request_spec.rb
+      sip_response_spec.rb
+      subscription_spec.rb
+    rsip_spec.rb
   support/
-    blueprints.rb                Realistic SIP fixtures
-    mock_proxy.rb                Test double for proxy
-    mock_sip_server.rb           Test double for SIP server
     sipit/
-      fixture_manifest.yml       Data-driven fixture selection
-      test1.txt..test42.txt      RFC 4475 torture test files
+      fixture_manifest.yml
+      test1.txt .. test42.txt   (42 RFC 4475 torture fixtures)
+    blueprints.rb
+    mock_proxy.rb
+    mock_sip_server.rb
+  spec_helper.rb
 ```
 
 ### 10.2 Testing Conventions
@@ -1671,7 +1705,7 @@ as a class method for callers who need to compare non-SIPURI objects.
 - **YARD docstrings** on every public method, class, and module. RFC references in every method
   docstring (`# RFC 3261 Section 17.2.3: transaction ID = branch + method.`).
 - **User-facing docs** separate from API docs: `README.md` (quick start + API overview),
-  `docs/` (deep guides). Diátaxis document type system (tutorial / how-to / reference / explanation).
+  `docs/` (deep guides). Diataxis document type system (tutorial / how-to / reference / explanation).
 - **File naming:** lowercase snake_case for all `.md` files under `docs/`.
 - **Architecture blueprint** regenerated after significant changes.
 
@@ -1860,9 +1894,8 @@ Run `bundle exec rspec` and `bundle exec yard doc` after any change to `lib/` be
 - [agent.md](agent.md)  --  agent tier guide: lifecycle, callbacks, and YAML configuration
 - [transport.md](transport.md)  --  transport layer: UDP, TCP, WebSocket, and transport selection
 - [security.md](security.md)  --  agent tier security model and production recommendations
-- [rfc_index.md](rfc_index.md)  --  every relevant RFC with implementation status and source file
-- [rfc_implementation_audit.md](rfc_implementation_audit.md)  --  audit of claimed vs actual RFC scope
+- [extensions.md](extensions.md)  --  SIP extension helpers and the subscription state machines
+- [rfc_index.md](rfc_index.md)  --  every relevant RFC with implementation status, source files, and known deviations
 - [issue-tracker.md](agents/issue-tracker.md)  --  GitHub issue tracker conventions for engineering skills
 - [triage-labels.md](agents/triage-labels.md)  --  triage label vocabulary
 - [domain.md](agents/domain.md)  --  domain doc layout and consumer rules
-- [domain.md](agents/domain.md)  --  domain documentation consumer rules

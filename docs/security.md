@@ -65,7 +65,7 @@ This document describes the security posture of the RSIP Agent tier (Ruby >= 3.3
 
 **Protection**:
 
-- Registration max auth retries: **3 attempts** (in Registration::Client, task-017).
+- Registration max auth retries: **3 attempts** (`Registration::Client::DEFAULT_MAX_AUTH_RETRIES`).
 - Keep-alive interval: **configurable, minimum 1 second, default 25 seconds**.
 - Command and event queues are bounded by available memory; no artificial global limit, but queue processing happens every 50ms in the run loop.
 - DNS cache TTL is configurable and defaults to 60 seconds.
@@ -164,9 +164,18 @@ This document describes the security posture of the RSIP Agent tier (Ruby >= 3.3
 
 ## Out-of-Scope: What the Agent Does NOT Protect
 
-1. **Confidentiality of SIP messages in transit**: The Agent does not mandate TLS/WSS. Using UDP or plain TCP means messages are unencrypted. Applications must configure `transport.protocols = %i[wss]` to require encryption.
+1. **Confidentiality of SIP messages in transit**: The Agent does not mandate an encrypted
+   transport. Using UDP or plain TCP means messages are unencrypted on the wire. Configure
+   `transport.protocols = %i[wss]` to require WebSocket Secure, or use `RSIP::Transport::TLS` for SIP
+   over TLS.
 
-2. **Authentication of the SIP proxy**: The Agent does not validate SIP proxy certificates or perform hostname verification beyond what Async::WebSocket provides. A man-in-the-middle proxy can impersonate the SIP server.
+2. **Authentication of the SIP proxy**: Over WSS, hostname and certificate verification are whatever
+   Async::WebSocket provides; the Agent adds nothing. `RSIP::Transport::TLS` is stricter: its default
+   `OpenSSL::SSL::SSLContext` uses `VERIFY_PEER` and runs `post_connection_check` against the target
+   host after the handshake. That default is only as good as the context you pass, so a supplied
+   `:ssl_context` with `VERIFY_NONE`, or a `:connector` lambda (which bypasses SSL wrapping entirely),
+   removes the protection. On any transport where verification is skipped, a man-in-the-middle proxy
+   can impersonate the SIP server.
 
 3. **Replay attack prevention**: The Agent does not implement nonce-based replay prevention. The core RSIP auth layer supports RFC 7616 digest auth (used in REGISTER), which provides nonce-based protection, but the Agent itself does not add application-level replay defense.
 
@@ -180,7 +189,11 @@ This document describes the security posture of the RSIP Agent tier (Ruby >= 3.3
 
 6. **Denial of service via REFER/redirection**: If the SIP network sends a REFER with a malicious URI, the Agent will follow it only if the application implements REFER handling (which is not built-in). The core registrar handles REFER, but Agent does not.
 
-7. **Cryptographic strength**: Digest auth (RFC 7616) uses MD5 by default, which is no longer cryptographically strong. For compliance with FIPS or modern security standards, the proxy must support a stronger algorithm; the Agent defers to the proxy's challenge.
+7. **Cryptographic strength**: `RSIP::Auth` supports the RFC 8760 SHA-256 and SHA-512-256 algorithms
+   alongside RFC 7616 MD5, and negotiates across multiple challenges. Which one is used is still the
+   proxy's choice: it picks the algorithm in the challenge and the Agent answers in kind. An MD5-only
+   proxy gets an MD5 response, and MD5 is not cryptographically strong. For FIPS or comparable
+   requirements, verify that the proxy actually offers SHA-256.
 
 ## Verification and Testing
 
@@ -196,8 +209,10 @@ All security properties are verified by `/spec/agent/security_spec.rb`, which in
 
 ## Recommendations for Production Deployment
 
-1. **Use WSS transport**: Set `transport.protocols = %i[wss]` to enforce encryption.
-2. **Validate SIP proxy certificates**: Pass a custom Async::IO verification callback if needed.
+1. **Use an encrypted transport**: set `transport.protocols = %i[wss]`, or use
+   `RSIP::Transport::TLS` (`require "rsip/transport/tls"`) for SIP over TLS on port 5061.
+2. **Keep certificate verification on**: leave the TLS transport's default `VERIFY_PEER` context in
+   place. Never ship `VERIFY_NONE` or a bare `:connector` lambda outside tests.
 3. **Restrict file permissions**: `chmod 600` on YAML config files.
 4. **Monitor resource usage**: Track queue sizes, open sockets, memory usage.
 5. **Implement signal handling**: Register SIGTERM and SIGINT handlers to gracefully shut down.
@@ -208,16 +223,16 @@ All security properties are verified by `/spec/agent/security_spec.rb`, which in
 
 ## RFC References
 
-- **RFC 7616**: HTTP Digest Authentication (digest auth used in REGISTER, replacing RFC 2617)
+- **RFC 8760**: SIP Digest Access Authentication (SHA-256 and SHA-512-256 algorithms)
+- **RFC 7616**: HTTP Digest Authentication (MD5 digest auth used in REGISTER, obsoleting RFC 2617)
 - **RFC 3261**: SIP: Session Initiation Protocol (core state machines, auth, transaction handling)
 - **RFC 5626**: SIP Outbound (keep-alive, flow handling)
 - **RFC 7118**: SIP WebSocket specification (WSS transport)
 
 ---
 
-**Last Updated**: 2026-03-20
-**Security Review Status**: Complete
-**Test Coverage**: 21 security-specific specs (all passing)
+Verify the claims above rather than trusting this section: `bundle exec rspec
+spec/agent/security_spec.rb`.
 
 ## See Also
 
