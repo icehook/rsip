@@ -38,8 +38,7 @@ All documentation for RSIP lives in one of two places:
 - **`/docs/`** (this directory) -- deeper guides, architectural explanations, security models,
   and reference material that would make the root README unwieldy.
 
-`CLAUDE.md` and `.github/instructions/` are guidance for AI coding assistants and are not
-end-user documentation.
+`AGENTS.md` and `.agents/` are guidance for AI coding assistants and are not end-user documentation.
 
 ### File Naming
 

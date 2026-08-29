@@ -1208,7 +1208,7 @@ response_codes                                        # print the full status co
 4. Keep changes minimal and behavior-focused. Avoid style-only rewrites.
 5. Open a pull request with a clear description of what changed and why.
 
-See [CLAUDE.md](CLAUDE.md) for architecture guidance and [.github/instructions/rsip-ruby-conventions.instructions.md](.github/instructions/rsip-ruby-conventions.instructions.md) for the coding conventions used in this project.
+See [AGENTS.md](AGENTS.md) for project conventions and architecture.
 
 ---
 
@@ -1218,7 +1218,7 @@ See [CLAUDE.md](CLAUDE.md) for architecture guidance and [.github/instructions/r
 |---|---|
 | [CLAUDE.md](CLAUDE.md) | Architecture overview, key classes, design patterns, and common commands |
 | [CHANGELOG.md](CHANGELOG.md) | Version history and release notes |
-| [.github/instructions/rsip-ruby-conventions.instructions.md](.github/instructions/rsip-ruby-conventions.instructions.md) | Ruby style and SIP parsing conventions for contributors |
+| [AGENTS.md](AGENTS.md) | Project conventions, architecture, Ruby style, and testing rules |
 | [docs/rfc/rfc3261.txt](docs/rfc/rfc3261.txt) | RFC 3261 -- SIP core specification (reference) |
 | [docs/rfc/rfc3263.txt](docs/rfc/rfc3263.txt) | RFC 3263 -- SIP server location (reference) |
 | [spec/support/blueprints.rb](spec/support/blueprints.rb) | Realistic SIP message fixtures used throughout the test suite |
