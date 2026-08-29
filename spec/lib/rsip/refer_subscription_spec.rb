@@ -201,4 +201,77 @@ RSpec.describe RSIP::ReferSubscription do
       end.to raise_error(RSIP::SIPError, /Invalid ReferSubscription state/)
     end
   end
+
+  # ---------------------------------------------------------------------------
+  # to_h
+  # ---------------------------------------------------------------------------
+
+  describe "#to_h" do
+    subject(:hash) do
+      sub = RSIP::ReferSubscription.create(
+        refer_call_id: "Y1T2nL3",
+        refer_to: "sip:carol@chipmantown.com",
+        referrer_call_id: "A2T1h3",
+        expires: 300
+      )
+      sub.to_h
+    end
+
+    it "returns a Hash" do
+      expect(hash).to be_a(Hash)
+    end
+
+    it "includes version" do
+      expect(hash["version"]).to eq(1)
+    end
+
+    it "includes state as string" do
+      expect(hash["state"]).to eq("active")
+    end
+
+    it "includes refer_to" do
+      expect(hash["refer_to"]).to eq("sip:carol@chipmantown.com")
+    end
+
+    it "includes refer_call_id" do
+      expect(hash["refer_call_id"]).to eq("Y1T2nL3")
+    end
+
+    it "includes referrer_call_id" do
+      expect(hash["referrer_call_id"]).to eq("A2T1h3")
+    end
+
+    it "includes expires" do
+      expect(hash["expires"]).to eq(300)
+    end
+
+    it "round-trips through the keyword constructor" do
+      h = RSIP::ReferSubscription.create(
+        refer_call_id: "X",
+        refer_to: "sip:b@x.com",
+        referrer_call_id: "Y",
+        expires: 600
+      ).to_h
+      restored = RSIP::ReferSubscription.new(
+        refer_call_id: h["refer_call_id"],
+        refer_to: h["refer_to"],
+        referrer_call_id: h["referrer_call_id"],
+        expires: h["expires"],
+        state: h["state"].to_sym
+      )
+      expect(restored.refer_call_id).to eq(h["refer_call_id"])
+      expect(restored.refer_to).to eq(h["refer_to"])
+      expect(restored.expires).to eq(h["expires"])
+    end
+
+    it "handles nil referrer_call_id and expires" do
+      sub = RSIP::ReferSubscription.new(
+        refer_call_id: "X",
+        refer_to: "sip:b@x.com"
+      )
+      h = sub.to_h
+      expect(h["referrer_call_id"]).to be_nil
+      expect(h["expires"]).to be_nil
+    end
+  end
 end

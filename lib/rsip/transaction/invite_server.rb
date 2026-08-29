@@ -309,6 +309,21 @@ module RSIP
         Result.new(@state, [{ type: :report_transport_error }])
       end
 
+      # Returns a Hash of the transaction's full state with String keys,
+      # suitable for JSON serialization and Redis storage.
+      #
+      # @return [Hash<String, Object>]
+      def to_h
+        {
+          "version"              => 1,
+          "state"                => @state.to_s,
+          "transport"            => @transport.to_s,
+          "request_method"       => @request.method,
+          "timer_g_interval"     => @timer_g_interval,
+          "reliable_outstanding" => @reliable_outstanding
+        }
+      end
+
       private
 
       # Transitions into +:completed+, stores the final response, and schedules

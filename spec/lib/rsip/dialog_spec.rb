@@ -718,4 +718,91 @@ describe RSIP::Dialog do
       end
     end
   end
+
+  # -----------------------------------------------------------------------
+  # to_h / from_h round-trip
+  # -----------------------------------------------------------------------
+
+  describe "#to_h" do
+    it "returns a Hash with String keys" do
+      dialog = described_class.from_uac(invite_request, ok_response)
+      expect(dialog.to_h.keys).to all(be_a(String))
+    end
+
+    it "includes version 1" do
+      dialog = described_class.from_uac(invite_request, ok_response)
+      expect(dialog.to_h["version"]).to eq(1)
+    end
+
+    it "serializes route_set as an Array of Hashes" do
+      dialog = described_class.from_uac(invite_request, ok_response)
+      expect(dialog.to_h["route_set"]).to all(be_a(Hash))
+    end
+
+    it "serializes URIs as Hashes via to_h" do
+      dialog = described_class.from_uac(invite_request, ok_response)
+      expect(dialog.to_h["remote_target"]).to be_a(Hash)
+      expect(dialog.to_h["local_uri"]).to be_a(Hash)
+      expect(dialog.to_h["remote_uri"]).to be_a(Hash)
+    end
+
+    it "round-trips through from_h" do
+      invite = RSIP::Message.parse(
+        "INVITE sip:b@example.com SIP/2.0\r\n" \
+        "Call-ID: roundtrip@uac.test\r\n" \
+        "From: <sip:a@uac.test>;tag=from-tag\r\n" \
+        "To: <sip:b@example.com>\r\n" \
+        "CSeq: 1 INVITE\r\n" \
+        "Contact: <sip:a@192.168.1.1>\r\n" \
+        "Record-Route: <sip:p1.example.com;lr>\r\n" \
+        "Via: SIP/2.0/UDP 192.168.1.1;branch=z9hG4bKxx\r\n" \
+        "Content-Length: 0\r\n" \
+        "\r\n"
+      )
+      resp = RSIP::Message.parse(
+        "SIP/2.0 200 OK\r\n" \
+        "Call-ID: roundtrip@uac.test\r\n" \
+        "From: <sip:a@uac.test>;tag=from-tag\r\n" \
+        "To: <sip:b@example.com>;tag=to-tag\r\n" \
+        "CSeq: 1 INVITE\r\n" \
+        "Contact: <sip:b@192.168.1.2>\r\n" \
+        "Record-Route: <sip:p1.example.com;lr>\r\n" \
+        "Via: SIP/2.0/UDP 192.168.1.1;branch=z9hG4bKxx\r\n" \
+        "Content-Length: 0\r\n" \
+        "\r\n"
+      )
+
+      original = described_class.from_uac(invite, resp)
+      restored = described_class.from_h(original.to_h)
+      expect(restored.call_id).to eq(original.call_id)
+      expect(restored.local_tag).to eq(original.local_tag)
+      expect(restored.remote_tag).to eq(original.remote_tag)
+      expect(restored.state).to eq(original.state)
+      expect(restored.local_cseq).to eq(original.local_cseq)
+      expect(restored.remote_cseq).to eq(original.remote_cseq)
+      expect(restored.route_set.map(&:host)).to eq(original.route_set.map(&:host))
+      expect(restored.remote_target.host).to eq(original.remote_target.host)
+      expect(restored.local_uri.host).to eq(original.local_uri.host)
+      expect(restored.remote_uri.host).to eq(original.remote_uri.host)
+    end
+
+    it "round-trips with session_expires" do
+      raw = "SIP/2.0 200 OK\r\n" \
+            "Call-ID: se-trace@uac.test\r\n" \
+            "From: <sip:a@uac.test>;tag=from-tag\r\n" \
+            "To: <sip:b@example.com>;tag=to-tag\r\n" \
+            "CSeq: 1 INVITE\r\n" \
+            "Contact: <sip:b@192.168.1.2>\r\n" \
+            "Session-Expires: 1800;refresher=uac\r\n" \
+            "Via: SIP/2.0/UDP 192.168.1.1;branch=z9hG4bKxx\r\n" \
+            "Content-Length: 0\r\n" \
+            "\r\n"
+      resp = RSIP::Message.parse(raw)
+      original = described_class.from_uac(invite_request, resp)
+      original.negotiate_session_timer(resp)
+      restored = described_class.from_h(original.to_h)
+      expect(restored.session_expires).to eq(original.session_expires)
+      expect(restored.refresher).to eq(original.refresher)
+    end
+  end
 end

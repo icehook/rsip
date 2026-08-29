@@ -380,6 +380,60 @@ module RSIP
       elapsed >= (@session_expires - session_timer_refresh_interval)
     end
 
+    # Returns a Hash of the dialog's full state with String keys,
+    # suitable for JSON serialization and Redis storage.
+    #
+    # @return [Hash<String, Object>]
+    def to_h
+      {
+        "version"       => 1,
+        "call_id"       => @call_id,
+        "local_tag"     => @local_tag,
+        "remote_tag"    => @remote_tag,
+        "state"         => @state.to_s,
+        "local_cseq"    => @local_cseq,
+        "remote_cseq"   => @remote_cseq,
+        "route_set"     => @route_set.map(&:to_h),
+        "remote_target" => @remote_target&.to_h,
+        "local_uri"     => @local_uri&.to_h,
+        "remote_uri"    => @remote_uri&.to_h,
+        "session_expires" => @session_expires,
+        "refresher"      => @refresher&.to_s,
+      }
+    end
+
+    # Reconstruct a Dialog from the Hash produced by {#to_h}.
+    # RFC 3261 Section 12.1.2: dialog state is reconstructed for persistence.
+    #
+    # @param h [Hash] the Hash returned by {#to_h}
+    # @return [Dialog]
+    def self.from_h(h)
+      sip_uri = RSIP::Message::SIPURI
+      route_set = Array(h["route_set"]).map { |u| sip_uri.new(u) }
+      remote_target = h["remote_target"] ? sip_uri.new(h["remote_target"]) : nil
+      local_uri     = h["local_uri"]     ? sip_uri.new(h["local_uri"])     : nil
+      remote_uri    = h["remote_uri"]    ? sip_uri.new(h["remote_uri"])    : nil
+      refresher_val = h["refresher"].to_s.empty? ? nil : h["refresher"].to_sym
+
+      new(
+        :call_id       => h["call_id"],
+        :local_tag     => h["local_tag"],
+        :remote_tag    => h["remote_tag"],
+        :state         => h["state"].to_sym,
+        :local_cseq    => h["local_cseq"],
+        :remote_cseq   => h["remote_cseq"],
+        :route_set     => route_set,
+        :remote_target => remote_target,
+        :local_uri     => local_uri,
+        :remote_uri    => remote_uri,
+        :session_expires => h["session_expires"],
+        :refresher       => refresher_val
+      )
+    end
+
+    # Extract the tag parameter from the first To or From header in a message.
+    # RFC 3261 Section 20.10 / 20.20: tag-param = "tag" EQUAL token.
+
     # -- Class-level extraction helpers (public for testability) --
 
     # Extract the tag parameter from the first To or From header in a message.

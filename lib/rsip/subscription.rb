@@ -211,5 +211,20 @@ module RSIP
     def event_header
       event_id ? "#{event};id=#{event_id}" : event
     end
+
+    # Returns a Hash of the subscription's full state with String keys,
+    # suitable for JSON serialization and Redis storage.
+    #
+    # @return [Hash<String, Object>]
+    def to_h
+      {
+        "version"  => 1,
+        "state"    => @state.to_s,
+        "event"    => @event,
+        "event_id" => @event_id,
+        "expires"  => @expires,
+        "id"       => @id
+      }
+    end
   end
 end

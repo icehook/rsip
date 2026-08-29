@@ -699,4 +699,41 @@ describe RSIP::Transaction::InviteServer do
       expect(result.actions).to be_empty
     end
   end
+
+  # ---------------------------------------------------------------------------
+  # to_h
+  # ---------------------------------------------------------------------------
+
+  describe "#to_h" do
+    subject(:txn) { described_class.new(invite) }
+
+    it "returns a Hash" do
+      expect(txn.to_h).to be_a(Hash)
+    end
+
+    it "includes version" do
+      expect(txn.to_h["version"]).to eq(1)
+    end
+
+    it "includes state as string" do
+      expect(txn.to_h["state"]).to eq("proceeding")
+    end
+
+    it "includes transport as string" do
+      expect(txn.to_h["transport"]).to eq("udp")
+    end
+
+    it "includes timer_g_interval" do
+      expect(txn.to_h["timer_g_interval"]).to eq(T::TIMER_G)
+    end
+
+    it "includes reliable_outstanding" do
+      expect(txn.to_h["reliable_outstanding"]).to eq(false)
+    end
+
+    it "reflects terminal state after transport_error" do
+      txn.transport_error
+      expect(txn.to_h["state"]).to eq("terminated")
+    end
+  end
 end

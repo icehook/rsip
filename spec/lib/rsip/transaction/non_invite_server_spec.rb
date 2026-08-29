@@ -335,4 +335,28 @@ describe RSIP::Transaction::NonInviteServer do
       expect(start_timer[:timer].interval_ms).to eq(0)
     end
   end
+
+  # ---------------------------------------------------------------------------
+  # to_h
+  # ---------------------------------------------------------------------------
+
+  describe "#to_h" do
+    subject(:txn) { described_class.new(build_request) }
+
+    it "returns a Hash" do
+      expect(txn.to_h).to be_a(Hash)
+    end
+
+    it "includes version" do
+      expect(txn.to_h["version"]).to eq(1)
+    end
+
+    it "includes state as string" do
+      expect(txn.to_h["state"]).to eq("trying")
+    end
+
+    it "includes transport as string" do
+      expect(txn.to_h["transport"]).to eq("udp")
+    end
+  end
 end

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+
+* Documentation overhaul: `README.md` fence-balance and `ruby -c` sweep over every fenced block, sections reordered, dead links removed, and Table of Contents aligned with section order. `docs/extensions.md` now covers the extended SIP helper family (PRACK, REFER, Refer-Sub, Replaces, UPDATE, SUBSCRIBE/NOTIFY, session timers, Reason, Privacy) plus `Subscription` and `ReferSubscription`. `rfc_implementation_audit.md` merged into `rfc_index.md` as the single RFC status record. `docs/plan/` (completed-phase scaffolding) deleted. `transport.md` corrected for TLS, SCTP, and `status_code`. `security.md` refreshed for RFC 8760 SHA-256 support and `Transport::TLS`. Non-ASCII punctuation removed per AGENTS.md. All 159 ruby blocks parse; link and anchor checks pass across every markdown file.
+* Stale `.claude/skills/` agent configurations removed. The packaged agent scripts lived in `.agents/skills/` and the `.claude/skills/` tree was an orphan from an earlier plugin layout.
+
 ### Fixed
 
 * `require "rsip/agent"` raised `LoadError: cannot load such file -- async/wrapper` and the whole agent tier was unreachable. The gemspec declared both `async >= 2.0` and `async-io >= 1.0`, which no longer co-resolve: `async-io` was folded into `async` 2.x and its 1.43 release still requires the `async/wrapper` file that `async` 2.x removed. The `async-io` dependency and its `require` are gone; nothing under `lib/` referenced `Async::IO`, and only `Transport::WebSocket` uses async at all. Every file in `spec/agent/` requires the `lib/rsip/agent/*.rb` files directly, so the suite never loaded the entry point and stayed green throughout; `spec/agent/entry_point_spec.rb` now loads it in a subprocess.
@@ -10,6 +15,7 @@
 ### Added
 
 * `Header.tokenize_privacy_values` and the `PRIVACY_VALUE_SEPARATOR` / `PRIVACY_VALUE_SEPARATOR_REGEXP` constants, so the typed header and the helper share one RFC 3323 splitting rule.
+* `to_h` / `from_h` serialization for all stateful objects: `Dialog`, `Registration::Client`, `RegistrationSet`, `Outbound::Flow`, `Outbound::KeepAlive`, `ReferSubscription`, `Subscription`, and the four transaction FSMs (`InviteClient`, `InviteServer`, `NonInviteClient`, `NonInviteServer`). Every object now exports a JSON-safe Hash with String keys and a version field, and can be reconstructed from that Hash. Adds the 11 objects that were missing from the Redis-ready serialization contract (see `AGENTS.md` -- Redis-ready serialization). `SIPRequest`, `SIPResponse`, and `Result` structs remain pre-existing gaps.
 
 ## 0.7.0
 

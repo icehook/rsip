@@ -102,6 +102,58 @@ module RSIP
         Result.new(@state, [])
       end
 
+      # Returns a Hash of the client's full state with String keys,
+      # suitable for JSON serialization and Redis storage.
+      #
+      # @return [Hash<String, Object>]
+      def to_h
+        {
+          "version"          => 1,
+          "state"            => @state.to_s,
+          "default_expires"  => @default_expires,
+          "max_auth_retries" => @max_auth_retries,
+          "username"         => @username,
+          "password"         => @password,
+          "register_uri"     => @register_uri,
+          "sip_instance"     => @sip_instance,
+          "reg_id"           => @reg_id,
+          "auth_retries"     => @auth_retries,
+          "last_expires"     => @last_expires,
+          "refresh_queued"   => @refresh_queued,
+          "cseq"             => @cseq,
+          "authorization"    => @authorization,
+          "call_id"          => @call_id,
+          "last_clamped"     => @last_clamped,
+          "outbound_supported" => @outbound_supported
+        }
+      end
+
+      # Reconstruct a Client from the Hash produced by {#to_h}.
+      # @param h [Hash] the Hash returned by {#to_h}
+      # @return [Client]
+      def self.from_h(h)
+        obj = new(
+          :default_expires  => h["default_expires"],
+          :max_auth_retries => h["max_auth_retries"],
+          :username         => h["username"],
+          :password         => h["password"],
+          :register_uri     => h["register_uri"],
+          :sip_instance     => h["sip_instance"],
+          :reg_id           => h["reg_id"]
+        )
+        # Restore state the constructor hardcodes or auto-generates.
+        obj.instance_variable_set(:@state,            h["state"].to_sym)
+        obj.instance_variable_set(:@auth_retries,     h["auth_retries"] || 0)
+        obj.instance_variable_set(:@last_expires,     h["last_expires"] || h["default_expires"])
+        obj.instance_variable_set(:@refresh_queued,   h["refresh_queued"] || false)
+        obj.instance_variable_set(:@cseq,             h["cseq"] || 1)
+        obj.instance_variable_set(:@authorization,    h["authorization"])
+        obj.instance_variable_set(:@call_id,          h["call_id"])
+        obj.instance_variable_set(:@last_clamped,     h["last_clamped"] || false)
+        obj.instance_variable_set(:@outbound_supported, h["outbound_supported"] || false)
+        obj
+      end
+
       private
 
       def handle_auth_challenge(response)

@@ -132,10 +132,41 @@ module RSIP
       @registered_flows.size
     end
 
-    # Returns true when the registration set has at least one active flow.
-    # @return [Boolean]
     def reachable?
       active_flows.any?
+    end
+
+    # Returns a Hash of the registration set's state with String keys,
+    # suitable for JSON serialization and Redis storage.
+    #
+    # @return [Hash<String, Object>]
+    def to_h
+      {
+        "version"          => 1,
+        "aor"              => @aor,
+        "instance_id"      => @instance_id,
+        "max_flows"        => @max_flows,
+        "registered_flows" => @registered_flows.transform_keys(&:to_s).transform_values(&:to_s),
+        "next_reg_id"      => @next_reg_id
+      }
+    end
+
+    # Reconstruct a RegistrationSet from the Hash produced by {#to_h}.
+    # RFC 5626 Section 3: registration set reconstruction for persistence.
+    #
+    # @param h [Hash] the Hash returned by {#to_h}
+    # @return [RegistrationSet]
+    def self.from_h(h)
+      obj = new(
+        :aor         => h["aor"],
+        :instance_id => h["instance_id"],
+        :max_flows   => h["max_flows"]
+      )
+      # Restore private state that the constructor initializes to empty/defaults.
+      obj.instance_variable_set(:@registered_flows,
+        h["registered_flows"].transform_keys(&:to_i).transform_values(&:to_sym))
+      obj.instance_variable_set(:@next_reg_id, h["next_reg_id"] || 1)
+      obj
     end
   end
 end

@@ -3,7 +3,7 @@ module RSIP
     class KeepAlive
       DEFAULT_INTERVAL_S = 25
 
-      attr_reader :transport, :interval_s, :idle_threshold_s
+      attr_reader :transport, :interval_s, :idle_threshold_s, :pending_transactions
 
       def initialize(options = {})
         options = (options || {}).with_indifferent_access
@@ -11,8 +11,9 @@ module RSIP
         @interval_s = options[:interval_s] || DEFAULT_INTERVAL_S
         @idle_threshold_s = options[:idle_threshold_s] || 60
         @enabled = options.key?(:enabled) ? options[:enabled] : true
-        @pending_transactions = 0
+        @pending_transactions = options[:pending_transactions] || 0
         @last_sent_at = options[:last_sent_at]
+        @last_sent_at = Time.at(@last_sent_at) if @last_sent_at.is_a?(Numeric)
       end
 
       def enabled?
@@ -53,6 +54,22 @@ module RSIP
 
       def safe_for_idle_timeout?
         @interval_s < @idle_threshold_s
+      end
+
+      # Returns a Hash of the keep-alive state with String keys,
+      # suitable for JSON serialization and Redis storage.
+      #
+      # @return [Hash<String, Object>]
+      def to_h
+        {
+          "version"              => 1,
+          "transport"            => @transport.to_s,
+          "interval_s"           => @interval_s,
+          "idle_threshold_s"     => @idle_threshold_s,
+          "enabled"              => @enabled,
+          "pending_transactions" => @pending_transactions,
+          "last_sent_at"         => @last_sent_at&.to_i
+        }
       end
     end
   end

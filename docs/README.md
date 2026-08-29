@@ -15,6 +15,7 @@ quick start, and a full API overview, then return here for deeper reference mate
 | --- | --- | --- |
 | [architecture_blueprint.md](architecture_blueprint.md) | Reference | Complete architectural reference: module hierarchy, parsing pipeline, data structures, layer dependencies, ADRs, and extension patterns |
 | [extensions.md](extensions.md) | How-to + Reference | SIP extension helpers: PRACK, REFER, Replaces, UPDATE, SUBSCRIBE/NOTIFY, session timers, Reason, Privacy, and the subscription state machines |
+| [infrastructure_companions.md](infrastructure_companions.md) | Explanation + Reference | Infrastructure recommendations for production SIP deployments: distributed state, storage, work queues, and message queues |
 | [agent.md](agent.md) | How-to + Reference | Agent tier guide: lifecycle (`run`/`start`/`stop`), event callbacks, YAML configuration, MESSAGE sending, registration, and outbound flows |
 | [transport.md](transport.md) | How-to + Reference | Transport layer: UDP, TCP, TLS, SCTP, and WebSocket setup, automatic transport selection, inbound message handling |
 | [security.md](security.md) | Explanation | Agent tier security model: credential handling, URI validation, threat model, and known limitations |

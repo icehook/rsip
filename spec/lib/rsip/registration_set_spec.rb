@@ -128,4 +128,45 @@ RSpec.describe RSIP::RegistrationSet do
       expect(set.flow_count).to eq(3)
     end
   end
+
+  # -----------------------------------------------------------------------
+  # to_h / from_h round-trip
+  # -----------------------------------------------------------------------
+
+  describe "#to_h" do
+    it "returns a Hash with String keys" do
+      set = described_class.new(aor: aor, instance_id: instance_id)
+      expect(set.to_h.keys).to all(be_a(String))
+    end
+
+    it "includes version 1" do
+      set = described_class.new(aor: aor, instance_id: instance_id)
+      expect(set.to_h["version"]).to eq(1)
+    end
+
+    it "serializes registered_flows with string keys and values" do
+      set = described_class.new(aor: aor, instance_id: instance_id)
+      set.register_flow(1)
+      set.mark_flow_failed(1)
+      set.register_flow(2)
+      h = set.to_h
+      expect(h["registered_flows"]).to eq("1" => "failed", "2" => "active")
+    end
+
+    it "round-trips through from_h" do
+      set = described_class.new(aor: aor, instance_id: instance_id, max_flows: 3)
+      set.register_flow(1)
+      set.register_flow(2)
+      set.mark_flow_failed(2)
+      h = set.to_h
+      restored = described_class.from_h(h)
+      expect(restored.aor).to eq(set.aor)
+      expect(restored.instance_id).to eq(set.instance_id)
+      expect(restored.max_flows).to eq(set.max_flows)
+      expect(restored.active_flows).to eq(set.active_flows)
+      expect(restored.failed_flows).to eq(set.failed_flows)
+      expect(restored.flow_count).to eq(set.flow_count)
+      expect(restored.reachable?).to eq(set.reachable?)
+    end
+  end
 end

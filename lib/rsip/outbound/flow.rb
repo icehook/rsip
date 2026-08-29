@@ -37,6 +37,24 @@ module RSIP
         !failed?
       end
 
+      # Returns a Hash of the flow's full state with String keys,
+      # suitable for JSON serialization and Redis storage.
+      #
+      # @return [Hash<String, Object>]
+      def to_h
+        {
+          "version"          => 1,
+          "token"            => @token,
+          "transport"        => @transport.to_s,
+          "remote_host"      => @remote_host,
+          "remote_port"      => @remote_port,
+          "created_at"       => @created_at.to_i,
+          "last_activity_at" => @last_activity_at.to_i,
+          "failed"           => @failed,
+          "failure_reason"   => @failure_reason
+        }
+      end
+
       private
 
       def generate_token

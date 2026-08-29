@@ -86,6 +86,68 @@ Raw string -> Message.parse() -> SIPRequest | SIPResponse
                            request_uri()    -> SIPURI  -> SIPUser (with params)
 ```
 
+## Redis-ready serialization
+
+RSIP has no Redis dependency and never will — the core tier stays dependency-free. But
+stateful objects MUST be designed for easy serialization to and reconstruction from a
+pure-Ruby Hash, because production deployments will persist or distribute state. The
+serialization contract makes Redis-backed deployments straightforward (see
+`docs/infrastructure_companions.md` for the full analysis).
+
+Every stateful object MUST have two methods:
+
+| Method | Purpose | Example output |
+|---|---|---|
+| `to_h` | Export full state as a Hash with String keys | `{ "state" => "confirmed", "call_id" => "...", ... }` |
+| `from_h` or keyword constructor | Rebuild from the same Hash shape | `Dialog.new(call_id: h["call_id"], ...)` |
+
+Rules:
+
+1. **`to_h` always uses String keys.** `JSON.dump(obj.to_h)` must work without custom
+   serialization. Every value must be JSON-native (String, Integer, nil, Array, Hash,
+   true, false) or implement its own `to_h` recursively. No Proc, Mutex, or IO.
+
+2. **Round-trip must preserve content.** The constructor or `from_h` must accept the
+   exact Hash shape `to_h` returns.
+
+3. **`Result` structs are hashable** (`Result.new(:a, []).to_h` → `{ state: :a,
+   actions: [] }`) but produce Symbol keys. For Redis storage, wrap with a helper:
+   ```ruby
+   def result_to_json(result)
+     JSON.dump({ "state" => result.state.to_s, "actions" => result.actions })
+   end
+   ```
+
+4. **Exclude transient runtime state.** Mutex, ConditionVariable, sockets, and handler
+   procs do not belong in `to_h`. Capture only domain state. Re-create runtime objects
+   after construction.
+
+5. **Raw SIP message data is not sufficient.** `SIPRequest#serialize` returns wire
+   format, discarding parsed state. `to_h` is the structured export; `serialize` is the
+   wire export. Use `to_h` for Redis.
+
+6. **Every `to_h` carries a version key** (`"version" => 1`) so serialized state can be
+   migrated forward if the object's shape changes.
+
+Existing coverage:
+
+| Object | `to_h` | `from_h` / hash constructor | Gap |
+|---|---:|---:|---|
+| `SIPURI` | ✅ | `SIPURI.new(attributes)` ✅ | — |
+| `SIPURI::SIPUser` | ✅ | `SIPUser.new(attributes)` ✅ | — |
+| `TelURI` | ✅ | `TelURI.new(attributes)` | — |
+| `SIPRequest` | ✅ | `SIPRequest.new(data, heading, headers)` partial | Round-trip needs testing |
+| `SIPResponse` | ✅ | `SIPResponse.new(data, heading, headers)` partial | Round-trip needs testing |
+| `Dialog` | ✅ | `Dialog.from_h(h)` ✅ | — |
+| `Registration::Client` | ✅ | `Registration::Client.from_h(h)` ✅ | — |
+| `RegistrationSet` | ✅ | `RegistrationSet.from_h(h)` ✅ | — |
+| `Outbound::Flow` | ✅ | keyword constructor ✅ | — |
+| `Outbound::KeepAlive` | ✅ | keyword constructor ✅ | — |
+| `ReferSubscription` | ✅ | keyword constructor ✅ | — |
+| `Subscription` | ✅ | keyword constructor ✅ | — |
+| Transaction FSMs (×4) | ✅ | keyword constructor ✅ | — |
+| `Result` structs | Partial (Struct#to_h) | Struct.new(keyword_args) ✅ | Symbol keys, not string keys |
+
 ## Testing
 
 - Draw fixtures from `spec/support/blueprints.rb` by name.
@@ -122,6 +184,7 @@ Naming, Diataxis type, and the index entry every new doc needs: `docs/README.md`
   Reason, Privacy) and the subscription state machines: `docs/extensions.md`.
 - Transport setup and agent lifecycle: `docs/transport.md`, `docs/agent.md`.
 - Agent tier threat model: `docs/security.md`.
+- Infrastructure companions for production deployments: `docs/infrastructure_companions.md`.
 
 ## Agent skills
 
@@ -129,4 +192,4 @@ Naming, Diataxis type, and the index entry every new doc needs: `docs/README.md`
 - Triage labels: five canonical roles. See `docs/agents/triage-labels.md`.
 - Domain docs: single-context layout at the repo root. See `docs/agents/domain.md`.
 - No adding Co-Authored-By lines in commits; all contributions are tracked via the issue tracker and PRs.
-- If Co-Authored-By lines are present in commits, they will be removed.
+- If Co-Authored-By lines are present in comments, they will be removed.

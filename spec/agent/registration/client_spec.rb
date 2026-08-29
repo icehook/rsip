@@ -186,4 +186,34 @@ describe RSIP::Registration::Client do
 
     client.unregistering?.should == true
   end
+
+  describe "#to_h" do
+    subject(:hash) { client.to_h }
+
+    it "returns a Hash with String keys" do
+      hash.keys.should all(be_a(String))
+    end
+
+    it "includes version 1" do
+      hash["version"].should == 1
+    end
+
+    it "serializes state as a string" do
+      hash["state"].should be_a(String)
+    end
+
+    it "includes username and password" do
+      hash["username"].should == "alice"
+      hash["password"].should == "secret"
+    end
+
+    it "round-trips through from_h" do
+      h = client.to_h
+      restored = described_class.from_h(h)
+      restored.state.should == client.state
+      restored.register
+      restored.receive_response(response(200, "expires" => "120"))
+      restored.registered?.should == true
+    end
+  end
 end

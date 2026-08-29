@@ -14,7 +14,7 @@ describe RSIP::Transaction::InviteClient do
 
   # Build a minimal SIPRequest stub (stands in for the INVITE).
   def stub_request
-    instance_double(RSIP::Message::SIPRequest)
+    instance_double(RSIP::Message::SIPRequest, method: "INVITE")
   end
 
   let(:request)  { stub_request }
@@ -432,6 +432,36 @@ describe RSIP::Transaction::InviteClient do
     it "resends ACK" do
       result = udp_tc.receive_response(response_404)
       expect(result.actions.map { |a| a[:type] }).to include(:send_ack)
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # to_h
+  # ---------------------------------------------------------------------------
+
+  describe "#to_h" do
+    subject(:txn) { described_class.new(stub_request) }
+
+    it "returns a Hash" do
+      expect(txn.to_h).to be_a(Hash)
+    end
+
+    it "includes version" do
+      expect(txn.to_h["version"]).to eq(1)
+    end
+
+    it "includes state as string" do
+      expect(txn.to_h["state"]).to eq("calling")
+    end
+
+    it "includes transport as string" do
+      expect(txn.to_h["transport"]).to eq("udp")
+    end
+
+    it "reflects state changes" do
+      resp = stub_response(200)
+      txn.receive_response(resp)
+      expect(txn.to_h["state"]).to eq("accepted")
     end
   end
 end

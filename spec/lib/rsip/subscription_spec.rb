@@ -283,4 +283,66 @@ RSpec.describe RSIP::Subscription do
       end.to raise_error(RSIP::SIPError, /Invalid Subscription state/)
     end
   end
+
+  # ---------------------------------------------------------------------------
+  # to_h
+  # ---------------------------------------------------------------------------
+
+  describe "#to_h" do
+    subject(:hash) do
+      sub = RSIP::Subscription.new(state: :active, event: "presence",
+                                    event_id: "abc", expires: 3600)
+      sub.to_h
+    end
+
+    it "returns a Hash" do
+      expect(hash).to be_a(Hash)
+    end
+
+    it "includes version" do
+      expect(hash["version"]).to eq(1)
+    end
+
+    it "includes state as string" do
+      expect(hash["state"]).to eq("active")
+    end
+
+    it "includes event" do
+      expect(hash["event"]).to eq("presence")
+    end
+
+    it "includes event_id" do
+      expect(hash["event_id"]).to eq("abc")
+    end
+
+    it "includes expires" do
+      expect(hash["expires"]).to eq(3600)
+    end
+
+    it "includes id" do
+      expect(hash["id"]).to eq("presence:abc")
+    end
+
+    it "round-trips through the keyword constructor" do
+      sub = RSIP::Subscription.new(state: :active, event: "message",
+                                    expires: 1800)
+      h = sub.to_h
+      restored = RSIP::Subscription.new(
+        state: h["state"].to_sym,
+        event: h["event"],
+        event_id: h["event_id"],
+        expires: h["expires"]
+      )
+      expect(restored.state).to eq(sub.state)
+      expect(restored.event).to eq(sub.event)
+      expect(restored.expires).to eq(sub.expires)
+    end
+
+    it "handles nil expires and event_id" do
+      sub = RSIP::Subscription.new(state: :pending, event: "dialog")
+      h = sub.to_h
+      expect(h["expires"]).to be_nil
+      expect(h["event_id"]).to be_nil
+    end
+  end
 end

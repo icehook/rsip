@@ -174,5 +174,20 @@ module RSIP
       obj = pv.object
       obj.is_a?(FalseClass) || obj == false || obj.to_s.downcase == "false"
     end
+
+    # Returns a Hash of the subscription's full state with String keys,
+    # suitable for JSON serialization and Redis storage.
+    #
+    # @return [Hash<String, Object>]
+    def to_h
+      {
+        "version"          => 1,
+        "state"            => @state.to_s,
+        "refer_to"         => @refer_to,
+        "refer_call_id"    => @refer_call_id,
+        "referrer_call_id" => @referrer_call_id,
+        "expires"          => @expires
+      }
+    end
   end
 end
