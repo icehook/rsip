@@ -77,7 +77,7 @@ module RSIP
       # @param types [Array<String, Symbol>] one or more privacy-type tokens
       # @return [RSIP::Message::Header::GenericHeader] the appended header object
       def add_privacy(headers_array, *types)
-        header = Header.parse_line("#{PRIVACY_HEADER_NAME}: #{normalize_types(types).join(", ")}")
+        header = Header.parse_line("#{PRIVACY_HEADER_NAME}: #{normalize_types(types).join(', ')}")
         headers_array << header
         header
       end

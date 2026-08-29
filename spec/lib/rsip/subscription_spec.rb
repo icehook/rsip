@@ -278,9 +278,9 @@ RSpec.describe RSIP::Subscription do
 
   describe "initialization with invalid state" do
     it "raises SIPError" do
-      expect {
+      expect do
         described_class.new(state: :invalid, event: "presence")
-      }.to raise_error(RSIP::SIPError, /Invalid Subscription state/)
+      end.to raise_error(RSIP::SIPError, /Invalid Subscription state/)
     end
   end
 end

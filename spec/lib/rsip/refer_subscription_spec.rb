@@ -192,13 +192,13 @@ RSpec.describe RSIP::ReferSubscription do
 
   describe "state validation" do
     it "raises SIPError for invalid state on initialize" do
-      expect {
+      expect do
         described_class.new(
           refer_call_id: "bad",
           refer_to: "sip:bad@example.com",
           state: :invalid
         )
-      }.to raise_error(RSIP::SIPError, /Invalid ReferSubscription state/)
+      end.to raise_error(RSIP::SIPError, /Invalid ReferSubscription state/)
     end
   end
 end

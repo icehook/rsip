@@ -31,7 +31,7 @@ module RSIP
       # @param value [String] raw comma-separated header value (e.g., "text/plain, application/sdp")
       # @return [Array<String>] individual token strings
       def tokenize_comma_separated(value)
-        value.to_s.split(/\s*,\s*/).collect { |token| token.to_s.strip }.reject { |token| token.empty? }
+        value.to_s.split(/\s*,\s*/).collect { |token| token.to_s.strip }.reject(&:empty?)
       end
 
       # Splits a comma-separated header value while preserving quoted strings

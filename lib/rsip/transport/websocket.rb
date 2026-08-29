@@ -94,7 +94,7 @@ module RSIP
         begin
           @client = client_factory.call(target_url)
           @connection_state = :open
-        rescue => e
+        rescue StandardError => e
           @connection_state = :failed
           raise e
         end

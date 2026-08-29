@@ -352,7 +352,6 @@ module RSIP
       @refresher = case refresher_val.to_s.downcase
                    when "uac" then :uac
                    when "uas" then :uas
-                   else nil
                    end
 
       expires

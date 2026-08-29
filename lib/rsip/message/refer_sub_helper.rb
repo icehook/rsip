@@ -13,7 +13,7 @@ module RSIP
     #
     # @see https://tools.ietf.org/html/rfc4488 RFC 4488
     module ReferSubHelper
-      extend self
+      module_function
 
       REFER_SUB_HEADER_NAME = "Refer-Sub".freeze
       FALSE_VALUE = "false".freeze

@@ -172,7 +172,7 @@ module RSIP
     def rejected_media?(index)
       section = media_sections[index]
       return false unless section
-      section[:port] == 0
+      section[:port].zero?
     end
 
     # Returns all a= rtpmap lines for a media section, parsed into Hashes.
@@ -185,13 +185,13 @@ module RSIP
       section = media_sections[index]
       return [] unless section
       section[:attributes].each_with_object([]) do |attr, maps|
-        m = attr.match(/\Artpmap:(\d+)\s+([^\/]+)\/(\d+)(?:\/(\d+))?\z/)
+        m = attr.match(%r{\Artpmap:(\d+)\s+([^/]+)/(\d+)(?:/(\d+))?\z})
         next unless m
         maps << {
           :payload_type => m[1].to_i,
-          :encoding     => m[2],
-          :clock_rate   => m[3].to_i,
-          :channels     => m[4] ? m[4].to_i : nil
+          :encoding => m[2],
+          :clock_rate => m[3].to_i,
+          :channels => m[4]&.to_i
         }
       end
     end
@@ -255,7 +255,7 @@ module RSIP
             else 9
             end
 
-          lines << "m=#{section[:type]} #{local_port} #{section[:proto]} #{common_codecs.join(" ")}"
+          lines << "m=#{section[:type]} #{local_port} #{section[:proto]} #{common_codecs.join(' ')}"
 
           # Add rtpmap attributes for accepted codecs where the offer supplied them.
           offer_rtpmaps = build_rtpmap_from_section(section)
@@ -269,7 +269,7 @@ module RSIP
           lines << "a=#{answer_direction}" unless answer_direction == "sendrecv"
         end
 
-        lines.join("\r\n") + "\r\n"
+        "#{lines.join("\r\n")}\r\n"
       end
 
       private
@@ -293,14 +293,14 @@ module RSIP
       # @return [Hash{Integer => Hash}]
       def build_rtpmap_from_section(section)
         section[:attributes].each_with_object({}) do |attr, maps|
-          m = attr.match(/\Artpmap:(\d+)\s+([^\/]+)\/(\d+)(?:\/(\d+))?\z/)
+          m = attr.match(%r{\Artpmap:(\d+)\s+([^/]+)/(\d+)(?:/(\d+))?\z})
           next unless m
           pt = m[1].to_i
           maps[pt] = {
             :payload_type => pt,
-            :encoding     => m[2],
-            :clock_rate   => m[3].to_i,
-            :channels     => m[4] ? m[4].to_i : nil
+            :encoding => m[2],
+            :clock_rate => m[3].to_i,
+            :channels => m[4]&.to_i
           }
         end
       end
@@ -316,10 +316,10 @@ module RSIP
     def parse_media_line(line)
       parts = line[2..-1].split(" ")
       {
-        :type       => parts[0].to_s,
-        :port       => parts[1].to_i,
-        :proto      => parts[2].to_s,
-        :formats    => parts[3..-1].to_a.map(&:to_i),
+        :type => parts[0].to_s,
+        :port => parts[1].to_i,
+        :proto => parts[2].to_s,
+        :formats => parts[3..-1].to_a.map(&:to_i),
         :attributes => [],
         :connection => nil
       }

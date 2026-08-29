@@ -19,7 +19,7 @@ module RSIP
     #
     # @see https://tools.ietf.org/html/rfc4028 RFC 4028
     module SessionTimerHelper
-      extend self
+      module_function
 
       # Default session interval in seconds (RFC 4028 Section 4 recommended minimum: 1800s).
       DEFAULT_SESSION_EXPIRES = 1800
@@ -45,7 +45,7 @@ module RSIP
       #   Omit to let the remote decide.
       # @return [Array<RSIP::Message::Header::GenericHeader>] header objects to append
       def session_timer_headers(session_expires: DEFAULT_SESSION_EXPIRES, min_se: MIN_SESSION_EXPIRES, refresher: nil)
-        se_value = "#{session_expires}"
+        se_value = session_expires.to_s
         se_value += ";refresher=#{refresher}" if refresher
 
         headers = []
@@ -90,11 +90,11 @@ module RSIP
           if pv
             obj = pv.object
             result["min_se"] = if obj.is_a?(Hash)
-            obj["expires"]
-          else
-            raw = obj.to_s.strip
-            raw.match?(/\A\d+\z/) ? raw.to_i : nil
-          end
+                                 obj["expires"]
+                               else
+                                 raw = obj.to_s.strip
+                                 raw.match?(/\A\d+\z/) ? raw.to_i : nil
+                               end
           end
         end
 
@@ -112,7 +112,7 @@ module RSIP
       # @param refresh_fraction [Float] fraction of the interval at which to refresh (default 0.5)
       # @return [Boolean]
       def refresh_required?(last_refresh_at, session_expires, refresh_fraction: 0.5)
-        return false unless last_refresh_at && session_expires && session_expires > 0
+        return false unless last_refresh_at && session_expires&.positive?
 
         elapsed = Time.now - last_refresh_at
         elapsed >= (session_expires * refresh_fraction)

@@ -85,14 +85,14 @@ describe RSIP::Message::PrackHelper do
 
   describe '.build_prack' do
     let(:provisional) { reliable_180 }
-    let(:orig_invite)  { invite_request }
+    let(:orig_invite) { invite_request }
 
     let(:prack) do
       PrackHelper.build_prack(
         provisional,
         orig_invite,
         :cseq => 2,
-        :via  => 'SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK-prk1'
+        :via => 'SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK-prk1'
       )
     end
 
@@ -158,9 +158,9 @@ describe RSIP::Message::PrackHelper do
                     "Require: 100rel\r\n" \
                     "Content-Length: 0\r\n\r\n"
       no_rseq = RSIP::Message.parse(no_rseq_raw)
-      expect {
+      expect do
         PrackHelper.build_prack(no_rseq, orig_invite, :cseq => 2)
-      }.to raise_error(ArgumentError, /RSeq/)
+      end.to raise_error(ArgumentError, /RSeq/)
     end
 
     it 'round-trips through serialization and parse' do

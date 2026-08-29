@@ -337,9 +337,9 @@ describe RSIP::Resolver::TransportSelector do
       cache.mark_failure("203.0.113.1:5060")
       cache.mark_failure("203.0.113.1:5061")
       result = selector.resolve_failover("sip:user@example.com", cache)
-      expect(result).to be_nil  # all ports still within TTL
+      expect(result).to be_nil # all ports still within TTL
 
-      fake_time = 15  # past TTL
+      fake_time = 15 # past TTL
       result = selector.resolve_failover("sip:user@example.com", cache)
       expect(result[:host]).to eq("203.0.113.1")
     end

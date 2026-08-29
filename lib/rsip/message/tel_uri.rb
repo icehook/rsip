@@ -131,7 +131,7 @@ module RSIP
           else
             phone_number
           end
-        elsif phone_context && phone_context.start_with?("+")
+        elsif phone_context&.start_with?("+")
           # Construct E.164 from phone-context + local number.
           "#{phone_context}#{phone_number}"
         else
@@ -193,18 +193,18 @@ module RSIP
       #   "country", "params", "full"
       def to_h
         {
-          "schema"         => "tel",
-          "phone_number"   => phone_number,
-          "global"         => global?,
-          "phone_context"  => phone_context,
-          "isub"           => isub,
-          "extension"      => extension,
-          "tctx"           => tctx,
-          "valid"          => valid?,
-          "e164"           => to_e164,
-          "country"        => country,
-          "params"         => params.to_h,
-          "full"           => full
+          "schema" => "tel",
+          "phone_number" => phone_number,
+          "global" => global?,
+          "phone_context" => phone_context,
+          "isub" => isub,
+          "extension" => extension,
+          "tctx" => tctx,
+          "valid" => valid?,
+          "e164" => to_e164,
+          "country" => country,
+          "params" => params.to_h,
+          "full" => full
         }
       end
 

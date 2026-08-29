@@ -233,13 +233,13 @@ module RSIP
         host = params["received"] || obj["host"]
 
         # rport value, or sent-by port, or default SIP port.
-        if params["rport"] && !params["rport"].to_s.empty? && params["rport"].to_s != "rport"
-          port = params["rport"].to_i
-        elsif obj["port"] && !obj["port"].to_s.empty?
-          port = obj["port"].to_i
-        else
-          port = 5060
-        end
+        port = if params["rport"] && !params["rport"].to_s.empty? && params["rport"].to_s != "rport"
+                 params["rport"].to_i
+               elsif obj["port"] && !obj["port"].to_s.empty?
+                 obj["port"].to_i
+               else
+                 5060
+               end
 
         { host: host.to_s, port: port }
       end

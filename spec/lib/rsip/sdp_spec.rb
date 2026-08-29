@@ -360,9 +360,9 @@ describe RSIP::SDP::OfferAnswer, "RFC 3264 offer/answer" do
     RSIP::SDP::OfferAnswer.answer(
       RSIP::SDP.new(offer_body),
       supported_codecs: [0, 8, 101],
-      local_host:       "203.0.113.5",
+      local_host: "203.0.113.5",
       local_audio_port: 30000,
-      session_id:       "12345"
+      session_id: "12345"
     )
   end
 
@@ -402,8 +402,8 @@ describe RSIP::SDP::OfferAnswer, "RFC 3264 offer/answer" do
       RSIP::SDP::OfferAnswer.answer(
         RSIP::SDP.new(offer_sendonly),
         supported_codecs: [0, 8],
-        local_host:       "203.0.113.5",
-        session_id:       "99"
+        local_host: "203.0.113.5",
+        session_id: "99"
       )
     end
 
@@ -416,9 +416,9 @@ describe RSIP::SDP::OfferAnswer, "RFC 3264 offer/answer" do
     subject(:answer_str) do
       RSIP::SDP::OfferAnswer.answer(
         RSIP::SDP.new(offer_with_video),
-        supported_codecs: [0, 8],  # no video codec 96
-        local_host:       "203.0.113.5",
-        session_id:       "77"
+        supported_codecs: [0, 8], # no video codec 96
+        local_host: "203.0.113.5",
+        session_id: "77"
       )
     end
 
@@ -441,9 +441,9 @@ describe RSIP::SDP::OfferAnswer, "RFC 3264 offer/answer" do
       RSIP::SDP::OfferAnswer.answer(
         RSIP::SDP.new(offer_body),
         supported_codecs: [0, 8],
-        local_host:       "203.0.113.5",
-        session_id:       "55",
-        direction:        "inactive"
+        local_host: "203.0.113.5",
+        session_id: "55",
+        direction: "inactive"
       )
     end
 
@@ -468,8 +468,8 @@ describe RSIP::SDP::OfferAnswer, "RFC 3264 offer/answer" do
       answer = RSIP::SDP::OfferAnswer.answer(
         RSIP::SDP.new(offer_no_overlap),
         supported_codecs: [0, 8],
-        local_host:       "1.2.3.5",
-        session_id:       "11"
+        local_host: "1.2.3.5",
+        session_id: "11"
       )
       m_line = answer.lines.find { |l| l.start_with?("m=audio") }
       expect(m_line.split(" ")[1].to_i).to eq(0)

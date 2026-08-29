@@ -99,7 +99,7 @@ module RSIP
         end
 
         if header["ppt"] && header["ppt"] != DEFAULT_PPT
-          errors << "Unsupported PASSporT profile: #{header["ppt"]}"
+          errors << "Unsupported PASSporT profile: #{header['ppt']}"
         end
 
         if expected_x5u && header["x5u"] != expected_x5u
@@ -119,7 +119,7 @@ module RSIP
                        OpenSSL::PKey.read(public_key_pem.to_s)
                      end
 
-        unless public_key && public_key.is_a?(OpenSSL::PKey::EC)
+        unless public_key.is_a?(OpenSSL::PKey::EC)
           errors << "An EC public key or certificate is required for verification"
           return { "valid" => false, "header" => header, "payload" => payload, "errors" => errors }
         end
@@ -135,7 +135,7 @@ module RSIP
           errors << "PASSporT payload contains invalid attestation"
         end
 
-        signing_input = "#{result["encoded_header"]}.#{result["encoded_payload"]}"
+        signing_input = "#{result['encoded_header']}.#{result['encoded_payload']}"
         jose_signature = base64url_decode(result["encoded_signature"])
         der_signature = es256_jose_to_der(jose_signature)
 
@@ -250,7 +250,7 @@ module RSIP
       def self.normalize_dest_claim(dest)
         return stringify_keys(dest) if dest.is_a?(Hash)
 
-        { "tn" => Array(dest).compact.map { |d| d.to_s } }
+        { "tn" => Array(dest).compact.map(&:to_s) }
       end
       private_class_method :normalize_dest_claim
 
@@ -264,7 +264,7 @@ module RSIP
       def self.base64url_decode(raw)
         padded = raw.to_s.tr("-_", "+/")
         padding = (4 - (padded.length % 4)) % 4
-        padded = padded + ("=" * padding)
+        padded += ("=" * padding)
         padded.unpack1("m0")
       rescue ArgumentError
         raise ArgumentError, "PASSporT contains invalid base64url content"

@@ -147,11 +147,10 @@ module RSIP
 
       if @state == :pending
         # Subscription still pending (not yet authorized).
-        Result.new(@state, [{ type: :accept, expires: @expires }])
       else
         @state = :active
-        Result.new(@state, [{ type: :accept, expires: @expires }])
       end
+      Result.new(@state, [{ type: :accept, expires: @expires }])
     end
 
     # Processes an incoming NOTIFY from the notifier side.

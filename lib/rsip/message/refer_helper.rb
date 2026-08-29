@@ -14,7 +14,7 @@ module RSIP
     #
     # @see https://tools.ietf.org/html/rfc3515 RFC 3515
     module ReferHelper
-      extend self
+      module_function
 
       # Builds a REFER request directed at +target_uri+ instructing the recipient
       # to contact +refer_to_uri+.
@@ -40,7 +40,7 @@ module RSIP
         headers << Header.parse_line("Call-ID: #{call_id}")
         headers << Header.parse_line("CSeq: #{cseq} REFER")
         normalized_refer_to = refer_to_uri.to_s.strip
-        headers << Header.parse_line("Refer-To: #{normalized_refer_to.start_with?("<") ? normalized_refer_to : "<#{normalized_refer_to}>"}")
+        headers << Header.parse_line("Refer-To: #{normalized_refer_to.start_with?('<') ? normalized_refer_to : "<#{normalized_refer_to}>"}")
         headers << Header.parse_line("Max-Forwards: #{max_forwards}")
         headers << Header.parse_line("Content-Length: 0")
         headers << Header.parse_line("Via: #{via}") if via

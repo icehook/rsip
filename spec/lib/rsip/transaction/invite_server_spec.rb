@@ -284,9 +284,9 @@ describe RSIP::Transaction::InviteServer do
       end
 
       # T1=500: doubled 1→1000, 1000→2000, 2000→4000 (T2), 4000→4000 (capped)
-      expect(intervals[0]).to eq([T::TIMER_G * 2,       T::T2].min)
-      expect(intervals[1]).to eq([T::TIMER_G * 4,       T::T2].min)
-      expect(intervals[2]).to eq([T::TIMER_G * 8,       T::T2].min)
+      expect(intervals[0]).to eq([T::TIMER_G * 2, T::T2].min)
+      expect(intervals[1]).to eq([T::TIMER_G * 4, T::T2].min)
+      expect(intervals[2]).to eq([T::TIMER_G * 8, T::T2].min)
       expect(intervals[3]).to eq(T::T2)
     end
   end
@@ -461,9 +461,9 @@ describe RSIP::Transaction::InviteServer do
       end
 
       # T1=500: 1000, 2000, 4000 (T2), 4000 (capped)
-      expect(intervals[0]).to eq([T::TIMER_G * 2,       T::T2].min)
-      expect(intervals[1]).to eq([T::TIMER_G * 4,       T::T2].min)
-      expect(intervals[2]).to eq([T::TIMER_G * 8,       T::T2].min)
+      expect(intervals[0]).to eq([T::TIMER_G * 2, T::T2].min)
+      expect(intervals[1]).to eq([T::TIMER_G * 4, T::T2].min)
+      expect(intervals[2]).to eq([T::TIMER_G * 8, T::T2].min)
       expect(intervals[3]).to eq(T::T2)
     end
 

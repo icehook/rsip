@@ -88,11 +88,13 @@ module RSIP
           next unless result
 
           available = failover_cache.get_next_server(result[:servers])
-          return {
-            :transport => result[:transport],
-            :host      => available[:host],
-            :port      => available[:port]
-          } if available
+          if available
+            return {
+              :transport => result[:transport],
+              :host      => available[:host],
+              :port      => available[:port]
+            }
+          end
         end
 
         nil

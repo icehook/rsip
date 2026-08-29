@@ -68,9 +68,9 @@ module RSIP
       @expires          = expires
       @state            = state.to_sym
 
-      unless %i[active terminated].include?(@state)
-        raise SIPError, "Invalid ReferSubscription state: #{state}"
-      end
+      return if %i[active terminated].include?(@state)
+
+      raise SIPError, "Invalid ReferSubscription state: #{state}"
     end
 
     # Returns true when this subscription is active.
@@ -92,6 +92,7 @@ module RSIP
     # @raise [SIPError] if the subscription is already terminated
     def accepted!
       raise SIPError, "Cannot accept terminated ReferSubscription" if terminated?
+
       self
     end
 
@@ -128,11 +129,11 @@ module RSIP
     def notify_data(refer_status = nil, refer_reason = nil)
       lines = []
       lines << "sipfrag: SIP/2.0 " if refer_status
-      if refer_status
-        lines << "#{refer_status} #{refer_reason || RSIP::RESPONSE_CODES[refer_status].to_s}"
-      else
-        lines << "active"
-      end
+      lines << if refer_status
+                 "#{refer_status} #{refer_reason || RSIP::RESPONSE_CODES[refer_status].to_s}"
+               else
+                 "active"
+               end
       lines.join
     end
 

@@ -51,7 +51,7 @@ describe RSIP::Message::SessionTimerHelper do
 
   describe '.session_timer_params' do
     def message_with_headers(se:, min_se: nil, refresher: nil)
-      se_val = "#{se}"
+      se_val = se.to_s
       se_val += ";refresher=#{refresher}" if refresher
 
       raw = "INVITE sip:bob@example.com SIP/2.0\r\n" \
