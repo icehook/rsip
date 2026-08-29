@@ -229,6 +229,27 @@ module RSIP
         end
       end
 
+      # Returns the RFC 3841 feature tags carried in the URI parameters.
+      # A feature tag is any parameter whose name begins with "+", such as
+      # "+audio" or "+sip.instance". Names are returned with the "+" retained.
+      #
+      # @return [Array<Symbol>] feature tag names, empty when none are present
+      def feature_tags
+        params.keys.collect(&:to_s).select { |name| name.start_with?("+") }.collect(&:to_sym)
+      end
+
+      # Returns true when the URI carries the named RFC 3841 feature tag.
+      # The name may be given with or without its leading "+".
+      #
+      # @param name [String, Symbol] feature tag name (e.g., :audio or "+audio")
+      # @return [Boolean]
+      def feature_tag?(name)
+        wanted = name.to_s
+        wanted = "+#{wanted}" unless wanted.start_with?("+")
+
+        feature_tags.include?(wanted.to_sym)
+      end
+
       # Returns true when NPDI is set and not explicitly "no" or "false".
       # Uses the {NPDI_TRUTHY_VALUES} frozen constant to avoid object allocation.
       # @return [Boolean]

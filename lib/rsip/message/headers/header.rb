@@ -34,6 +34,48 @@ module RSIP
         value.to_s.split(/\s*,\s*/).collect { |token| token.to_s.strip }.reject(&:empty?)
       end
 
+      # Parses a ";"-delimited parameter string into a Hash.
+      # Valueless parameters -- feature tag flags such as "+audio" or "require" --
+      # are normalized to the string "true" per RFC 3841 Section 9.2.
+      # Quoted values have their surrounding quotes removed.
+      #
+      # @param value [String, nil] raw parameter string (e.g., ";+audio;alg=hmac-sha-1")
+      # @return [Hash] parameter name to value
+      def parse_parameter_string(value)
+        params = {}
+
+        value.to_s.split(";").each do |part|
+          segment = part.strip
+          next if segment.empty?
+
+          key, raw = segment.split("=", 2)
+          params[key.to_s.strip] = if raw.nil?
+                                     "true"
+                                   else
+                                     raw.strip.delete_prefix("\"").delete_suffix("\"")
+                                   end
+        end
+
+        params
+      end
+
+      # Splits one header entry into its leading token and parameter Hash.
+      # An angle-bracketed URI is extracted whole, so semicolons inside the
+      # URI are not mistaken for parameter delimiters.
+      #
+      # @param entry [String] one entry (e.g., "<sip:alice@example.com;lr>;+audio")
+      # @return [Array(String, Hash)] leading token and its parameters
+      def split_entry_params(entry)
+        text = entry.to_s.strip
+        bracketed = text.match(/\A<([^>]*)>\s*(.*)\z/m)
+
+        return [bracketed[1].strip, parse_parameter_string(bracketed[2])] if bracketed
+
+        head, _, rest = text.partition(";")
+
+        [head.strip, parse_parameter_string(rest)]
+      end
+
       # Splits a comma-separated header value while preserving quoted strings
       # and angle-bracket URI segments that may themselves contain commas.
       #
@@ -139,10 +181,26 @@ module RSIP
       # Accepts a comma-separated list of URIs.
       # Compact form: "m"
       class ContactHeader < GenericHeader
+        # RFC 3840 Section 9 places feature tags on the Contact header rather than
+        # inside the URI, so any "+" parameter trailing the angle brackets is merged
+        # onto the parsed URI where {SIPURI#feature_tags} can reach it. Non-feature
+        # parameters such as "expires" and "q" stay header parameters.
+        #
         # @param v [String, nil] raw header value (may be comma-separated)
         # @return [ParsedValue] wrapping an Array of parsed {SIPURI} objects, or nil
         def self.parse_value(v, _options = {})
-          ParsedValue.new(v.split(/\s*,\s*/).collect { |d| Parser.parse_address_of_record(d) }) if v
+          return unless v
+
+          ParsedValue.new(Header.split_header_values(v).collect do |entry|
+            uri = Parser.parse_address_of_record(entry)
+            next uri unless uri
+
+            Header.split_entry_params(entry).last.each do |name, value|
+              uri.params[name] = value if name.start_with?("+")
+            end
+
+            uri
+          end)
         end
 
         # @return [String] "Contact"
@@ -1367,10 +1425,178 @@ module RSIP
       # Mapping of lowercase standard SIP header names to their header classes.
       # Used by {.parse_line} to select the appropriate class for each header.
       # @return [HashWithIndifferentAccess{String => Class}]
+      # Header for the Path field.
+      # RFC 3327 Section 4: records proxies that must be traversed by requests
+      # sent toward the registering user agent. Comma-separated URI list.
+      class PathHeader < GenericHeader
+        # @param v [String, nil] raw header value (may be comma-separated)
+        # @return [ParsedValue] wrapping an Array of URI strings, or nil
+        def self.parse_value(v, _options = {})
+          return unless v
+
+          ParsedValue.new(Header.split_header_values(v).collect { |entry| Header.split_entry_params(entry).first })
+        end
+
+        # @return [String] "Path"
+        def default_name
+          "Path"
+        end
+      end
+
+      # Header for the Service-Route field.
+      # RFC 3608 Section 5: route set returned by a registrar for the UA to use
+      # on subsequent requests. Comma-separated URI list.
+      class ServiceRouteHeader < GenericHeader
+        # @param v [String, nil] raw header value (may be comma-separated)
+        # @return [ParsedValue] wrapping an Array of URI strings, or nil
+        def self.parse_value(v, _options = {})
+          return unless v
+
+          ParsedValue.new(Header.split_header_values(v).collect { |entry| Header.split_entry_params(entry).first })
+        end
+
+        # @return [String] "Service-Route"
+        def default_name
+          "Service-Route"
+        end
+      end
+
+      # Header for the Accept-Contact field.
+      # RFC 3841 Section 9.2: caller preferences expressing which contacts the
+      # request should be routed to, as a URI plus feature tag parameters.
+      class AcceptContactHeader < GenericHeader
+        # @param v [String, nil] raw header value (may be comma-separated)
+        # @return [ParsedValue] wrapping an Array of Hashes with "uri" and "params", or nil
+        def self.parse_value(v, _options = {})
+          return unless v
+
+          ParsedValue.new(Header.split_header_values(v).collect do |entry|
+            uri, params = Header.split_entry_params(entry)
+
+            { "uri" => uri, "params" => params }
+          end)
+        end
+
+        # @return [String] "Accept-Contact"
+        def default_name
+          "Accept-Contact"
+        end
+      end
+
+      # Header for the Reject-Contact field.
+      # RFC 3841 Section 9.2: caller preferences naming contacts the request
+      # must not be routed to, as a URI plus feature tag parameters.
+      class RejectContactHeader < GenericHeader
+        # @param v [String, nil] raw header value (may be comma-separated)
+        # @return [ParsedValue] wrapping an Array of Hashes with "uri" and "params", or nil
+        def self.parse_value(v, _options = {})
+          return unless v
+
+          ParsedValue.new(Header.split_header_values(v).collect do |entry|
+            uri, params = Header.split_entry_params(entry)
+
+            { "uri" => uri, "params" => params }
+          end)
+        end
+
+        # @return [String] "Reject-Contact"
+        def default_name
+          "Reject-Contact"
+        end
+      end
+
+      # Header for the Request-Disposition field.
+      # RFC 3841 Section 9.1: space-separated directives telling a proxy how to
+      # handle the request (proxy, redirect, fork, parallel, queue).
+      class RequestDispositionHeader < GenericHeader
+        # @param v [String, nil] raw header value (e.g., "proxy fork sequential")
+        # @return [ParsedValue] wrapping an Array of directive strings, or nil
+        def self.parse_value(v, _options = {})
+          return unless v
+
+          ParsedValue.new(v.to_s.split(/[\s,]+/).collect(&:strip).reject(&:empty?))
+        end
+
+        # @return [String] "Request-Disposition"
+        def default_name
+          "Request-Disposition"
+        end
+      end
+
+      # Header for the Resource-Priority field.
+      # RFC 4412 Section 3.1: comma-separated "namespace.priority" tokens
+      # requesting prioritized treatment for the request.
+      class ResourcePriorityHeader < GenericHeader
+        # @param v [String, nil] raw header value (e.g., "emergency.1, routine.4")
+        # @return [ParsedValue] wrapping an Array of token strings, or nil
+        def self.parse_value(v, _options = {})
+          ParsedValue.new(Header.tokenize_comma_separated(v)) if v
+        end
+
+        # @return [String] "Resource-Priority"
+        def default_name
+          "Resource-Priority"
+        end
+      end
+
+      # Base class for the RFC 3329 security agreement headers.
+      # RFC 3329 Section 2.2: each entry is a security mechanism name followed
+      # by optional parameters such as "q", "alg", or "digest-algorithm".
+      class SecurityMechanismHeader < GenericHeader
+        # @param v [String, nil] raw header value (may be comma-separated)
+        # @return [ParsedValue] wrapping an Array of Hashes with "mechanism" and "params", or nil
+        def self.parse_value(v, _options = {})
+          return unless v
+
+          ParsedValue.new(Header.split_header_values(v).collect do |entry|
+            mechanism, params = Header.split_entry_params(entry)
+
+            { "mechanism" => mechanism, "params" => params }
+          end)
+        end
+      end
+
+      # Header for the Security-Client field.
+      # RFC 3329 Section 2.3.1: mechanisms the client supports.
+      class SecurityClientHeader < SecurityMechanismHeader
+        # @return [String] "Security-Client"
+        def default_name
+          "Security-Client"
+        end
+      end
+
+      # Header for the Security-Server field.
+      # RFC 3329 Section 2.3.1: mechanisms the server supports, sent in a 494 or 421.
+      class SecurityServerHeader < SecurityMechanismHeader
+        # @return [String] "Security-Server"
+        def default_name
+          "Security-Server"
+        end
+      end
+
+      # Header for the Security-Verify field.
+      # RFC 3329 Section 2.3.1: client echo of the server list, used to detect
+      # a bid-down attack on the negotiated mechanism.
+      class SecurityVerifyHeader < SecurityMechanismHeader
+        # @return [String] "Security-Verify"
+        def default_name
+          "Security-Verify"
+        end
+      end
+
       STANDARD_FORMAT = {
         "to" => ToHeader,
         "from" => FromHeader,
         "contact" => ContactHeader,
+        "path" => PathHeader,
+        "service-route" => ServiceRouteHeader,
+        "accept-contact" => AcceptContactHeader,
+        "reject-contact" => RejectContactHeader,
+        "request-disposition" => RequestDispositionHeader,
+        "resource-priority" => ResourcePriorityHeader,
+        "security-client" => SecurityClientHeader,
+        "security-server" => SecurityServerHeader,
+        "security-verify" => SecurityVerifyHeader,
         "route" => RouteHeader,
         "record-route" => RecordRouteHeader,
         "cseq" => CSeqHeader,

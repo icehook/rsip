@@ -19,6 +19,7 @@ quick start, and a full API overview, then return here for deeper reference mate
 | [transport.md](transport.md) | How-to + Reference | Transport layer: UDP, TCP, and WebSocket setup, automatic transport selection, inbound message handling |
 | [security.md](security.md) | Explanation | Agent tier security model: credential handling, URI validation, threat model, and known limitations |
 | [rfc_index.md](rfc_index.md) | Reference | Index of all relevant RFCs with implementation status, priority tier, and source file mapping |
+| [benchmarking.md](benchmarking.md) | How-to + Reference | Throughput measurements across CRuby, YJIT, and JRuby; how to run `perf/bm.rb` |
 
 ### Supporting Material
 

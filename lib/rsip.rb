@@ -39,6 +39,7 @@ require "rsip/message/replaces_helper"
 require "rsip/message/refer_sub_helper"
 require "rsip/message/subscribe_notify_helper"
 require "rsip/message/options_handler"
+require "rsip/message/update_helper"
 require "rsip/dialog"
 require "rsip/sdp"
 require "rsip/response_code"
@@ -49,6 +50,9 @@ require "rsip/registrar"
 require "rsip/refer_subscription"
 require "rsip/subscription"
 require "rsip/registration_set"
+require "rsip/registration"
+require "rsip/outbound"
+require "rsip/rtp"
 
 # Top-level namespace for the RSIP SIP parsing and building library.
 #

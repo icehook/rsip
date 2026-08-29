@@ -1,5 +1,31 @@
 # Overview
 
+## 0.7.0
+
+### Added
+
+* Typed SIP header classes that RFC extensions require but the registry lacked: `PathHeader` (RFC 3327), `ServiceRouteHeader` (RFC 3608), `AcceptContactHeader` / `RejectContactHeader` / `RequestDispositionHeader` (RFC 3841), `ResourcePriorityHeader` (RFC 4412), and `SecurityClientHeader` / `SecurityServerHeader` / `SecurityVerifyHeader` (RFC 3329), all registered in `STANDARD_FORMAT`.
+* `SIPURI#feature_tags` and `SIPURI#feature_tag?` for RFC 3841 feature tags. Tag names are returned as symbols retaining the `+` prefix; the predicate accepts a name with or without it.
+* `Header.parse_parameter_string` and `Header.split_entry_params` helpers. Valueless parameters normalize to `"true"`; an angle-bracketed URI is extracted whole so semicolons inside it are not read as parameter delimiters.
+* `RSIP::RTP` (RFC 3550/3551), `RSIP::Message::UpdateHelper` (RFC 3311), `RSIP::Outbound` (RFC 5626), and `RSIP::Registration::Client` are now loaded by `require "rsip"`. All four existed under `lib/` but were reached by no `require`, so their constants were undefined at runtime.
+
+### Changed
+
+* `ContactHeader` merges `+` feature tag parameters trailing the angle brackets onto the parsed `SIPURI`, so `SIPURI#feature_tags` reaches them. RFC 3840 Section 9 carries feature tags as Contact header parameters rather than URI parameters. Non-feature parameters such as `expires` and `q` are unaffected.
+* `ContactHeader` splits entries with `Header.split_header_values` instead of a bare comma split, so a comma inside a quoted display name no longer splits one contact into two.
+* `test/output.txt` (8.7 MB of benchmark output) is no longer tracked; it is now gitignored.
+* Dev dependency constraints loosened from `~>` to `>=` (`rspec`, `async`, `async-io`, `async-websocket`, `io-event`) so the agent tier tracks current async releases.
+
+### Fixed
+
+* `bundle exec rspec` ran zero examples and exited 1. `spec/lib/rsip/rtp_spec.rb` and `spec/lib/rsip/message/update_helper_spec.rb` referenced constants no `require` defined, and the resulting load errors aborted RSpec before any example ran, failing every CI job.
+
+### Documentation
+
+* `AGENTS.md` rewritten: stale class inventory and dependency list replaced by pointers to `docs/architecture_blueprint.md` and the gemspec, change-hygiene rules consolidated, and a completion checklist added.
+* `CLAUDE.md` reduced to a pointer at `AGENTS.md`, so the two files can no longer disagree.
+* `docs/architecture_blueprint.md` refreshed against the current tree: added `TelURI`, the request helper family, `Subscription`, `ReferSubscription`, `RegistrationSet`, the `RSIP::Resolver` selection modules, and `Transaction::Layer`.
+
 ## 0.6.3
 
 ### Added

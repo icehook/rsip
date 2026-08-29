@@ -12,7 +12,7 @@ non-goal. Where the RFC and real-world traffic disagree, real-world traffic wins
 bundle exec rspec                          # all tests
 bundle exec rspec path/to/spec.rb:42       # one file, or one example by line
 bundle exec rubocop                        # lint (see Ruby style for how to read it)
-bundle exec yard doc                       # docs -> doc/yard/ (gitignored)
+yard doc                                   # docs -> doc/yard/ (gitignored; yard is not bundled)
 yard stats --list-undoc                    # doc coverage
 ruby perf/bm.rb                            # benchmarks
 gem build rsip.gemspec                     # build
@@ -125,3 +125,5 @@ Naming, Diataxis type, and the index entry every new doc needs: `docs/README.md`
 - Issue tracker: GitHub Issues via `gh`. See `docs/agents/issue-tracker.md`.
 - Triage labels: five canonical roles. See `docs/agents/triage-labels.md`.
 - Domain docs: single-context layout at the repo root. See `docs/agents/domain.md`.
+- No adding Co-Authored-By lines in commits; all contributions are tracked via the issue tracker and PRs.
+- If Co-Authored-By lines are present in commits, they will be removed.
