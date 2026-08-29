@@ -1,26 +1,7 @@
 # CLAUDE.md
 
-RSIP Ruby gem  --  SIP message parsing and building for real-world telecom.
+Read `AGENTS.md` at the repo root before acting. It is the single source of truth for RSIP:
+commands, surgical-change rules, Ruby style, error handling, the parse contract, tier
+architecture, testing, docs, and pointers to the deeper reference material.
 
-See `AGENTS.md` (repo root) for architecture, conventions, style, testing, and all project rules. This file holds only Claude Code session preferences.
-
-## Common commands
-
-```bash
-bundle exec rspec                    # all tests
-bundle exec rspec path/to:42         # single example
-bundle exec yard stats --list-undoc  # doc coverage
-ruby perf/bm.rb                      # benchmarks
-```
-
-## Architecture quick reference
-
-Two tiers: Core (no networking, Ruby >= 3.0) and Agent (transport, Ruby >= 3.3, async gems).
-
-Parsing: `Message.parse()` → `SIPRequest`/`SIPResponse`. Headers lazy-parsed via `parsed_value`. SIPURI immutable via `regenerate`. CRLF framing throughout.
-
-## Agent skills
-
-- Issues: `docs/agents/issue-tracker.md`
-- Triage: `docs/agents/triage-labels.md`
-- Domain: `docs/agents/domain.md`
+Nothing is duplicated here, so this file never disagrees with it.
