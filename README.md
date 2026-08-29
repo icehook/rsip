@@ -4,7 +4,7 @@ A Ruby gem for parsing and building SIP (Session Initiation Protocol) messages, 
 
 RSIP intentionally does not aim for full RFC compliance. It targets common carrier-grade needs: number portability (NPDI/RN), ANI extraction, dial code parsing, and routing-number lookups.
 
-**Version:** 0.6.3 | **Author:** <klarrimore@icehook.com> | **Repo:** [github.com/icehook/rsip](https://github.com/icehook/rsip)
+**Version:** 0.7.0 | **Author:** <klarrimore@icehook.com> | **Repo:** [github.com/icehook/rsip](https://github.com/icehook/rsip)
 
 ---
 

@@ -223,4 +223,227 @@ describe "New typed SIP header classes" do
       expect(parsed_object("SIP-If-Match:   etag-99   ")).to eq("etag-99")
     end
   end
+
+  describe "PathHeader" do
+    it "parses Path headers as typed headers" do
+      header = Header.parse_line("Path: <sip:proxy1.example.com;lr>")
+
+      expect(header).to be_an_instance_of(Header::PathHeader)
+      expect(header.default_name).to eq("Path")
+    end
+
+    it "parses comma-separated path URIs" do
+      expect(parsed_object("Path: <sip:proxy1.example.com;lr>, <sip:proxy2.example.com;lr>")).to eq(
+        ["sip:proxy1.example.com;lr", "sip:proxy2.example.com;lr"]
+      )
+    end
+
+    it "returns empty array for empty value" do
+      expect(parsed_object("Path: ")).to eq([])
+    end
+  end
+
+  describe "ServiceRouteHeader" do
+    it "parses Service-Route headers as typed headers" do
+      header = Header.parse_line("Service-Route: <sip:registrar.example.com;lr>")
+
+      expect(header).to be_an_instance_of(Header::ServiceRouteHeader)
+      expect(header.default_name).to eq("Service-Route")
+    end
+
+    it "parses comma-separated service route URIs" do
+      expect(parsed_object("Service-Route: <sip:proxy.example.com;lr>, <sip:registrar.example.com;lr>")).to eq(
+        ["sip:proxy.example.com;lr", "sip:registrar.example.com;lr"]
+      )
+    end
+
+    it "returns empty array for empty value" do
+      expect(parsed_object("Service-Route: ")).to eq([])
+    end
+  end
+
+  describe "AcceptContactHeader" do
+    it "parses Accept-Contact headers as typed headers" do
+      header = Header.parse_line("Accept-Contact: <sip:alice@example.com>;+audio;require")
+
+      expect(header).to be_an_instance_of(Header::AcceptContactHeader)
+      expect(header.default_name).to eq("Accept-Contact")
+    end
+
+    it "parses URI and feature tag parameters" do
+      expect(parsed_object("Accept-Contact: <sip:alice@example.com>;+audio;require;explicit")).to eq([
+        { "uri" => "sip:alice@example.com", "params" => { "+audio" => "true", "require" => "true", "explicit" => "true" } }
+      ])
+    end
+
+    it "parses multiple accept-contact entries" do
+      expect(parsed_object("Accept-Contact: <sip:alice@example.com>;+audio;require, <sip:bob@example.com>;+video")).to eq([
+        { "uri" => "sip:alice@example.com", "params" => { "+audio" => "true", "require" => "true" } },
+        { "uri" => "sip:bob@example.com", "params" => { "+video" => "true" } }
+      ])
+    end
+
+    it "returns empty array for empty value" do
+      expect(parsed_object("Accept-Contact: ")).to eq([])
+    end
+  end
+
+  describe "RejectContactHeader" do
+    it "parses Reject-Contact headers as typed headers" do
+      header = Header.parse_line("Reject-Contact: <sip:spam@example.com>;+automata")
+
+      expect(header).to be_an_instance_of(Header::RejectContactHeader)
+      expect(header.default_name).to eq("Reject-Contact")
+    end
+
+    it "parses URI and feature tag parameters" do
+      expect(parsed_object("Reject-Contact: <sip:spam@example.com>;+automata;explicit")).to eq([
+        { "uri" => "sip:spam@example.com", "params" => { "+automata" => "true", "explicit" => "true" } }
+      ])
+    end
+
+    it "returns empty array for empty value" do
+      expect(parsed_object("Reject-Contact: ")).to eq([])
+    end
+  end
+
+  describe "RequestDispositionHeader" do
+    it "parses Request-Disposition headers as typed headers" do
+      header = Header.parse_line("Request-Disposition: proxy")
+
+      expect(header).to be_an_instance_of(Header::RequestDispositionHeader)
+      expect(header.default_name).to eq("Request-Disposition")
+    end
+
+    it "splits space-separated disposition tokens" do
+      expect(parsed_object("Request-Disposition: proxy fork sequential redirect")).to eq(
+        %w[proxy fork sequential redirect]
+      )
+    end
+
+    it "returns empty array for empty value" do
+      expect(parsed_object("Request-Disposition: ")).to eq([])
+    end
+  end
+
+  describe "ResourcePriorityHeader" do
+    it "parses Resource-Priority headers as typed headers" do
+      header = Header.parse_line("Resource-Priority: emergency.1")
+
+      expect(header).to be_an_instance_of(Header::ResourcePriorityHeader)
+      expect(header.default_name).to eq("Resource-Priority")
+    end
+
+    it "tokenizes comma-separated namespace.priority tokens" do
+      expect(parsed_object("Resource-Priority: emergency.1, priority.1, routine.4")).to eq(
+        %w[emergency.1 priority.1 routine.4]
+      )
+    end
+
+    it "returns empty array for empty value" do
+      expect(parsed_object("Resource-Priority: ")).to eq([])
+    end
+  end
+
+  describe "SecurityClientHeader" do
+    it "parses Security-Client headers as typed headers" do
+      header = Header.parse_line("Security-Client: tls")
+
+      expect(header).to be_an_instance_of(Header::SecurityClientHeader)
+      expect(header.default_name).to eq("Security-Client")
+    end
+
+    it "parses mechanism with parameters" do
+      expect(parsed_object("Security-Client: tls;digest-algorithm=sha-256")).to eq([
+        { "mechanism" => "tls", "params" => { "digest-algorithm" => "sha-256" } }
+      ])
+    end
+
+    it "parses multiple security mechanism entries" do
+      expect(parsed_object("Security-Client: tls;digest-algorithm=sha-256, ipsec-ike;alg=hmac-sha-1")).to eq([
+        { "mechanism" => "tls", "params" => { "digest-algorithm" => "sha-256" } },
+        { "mechanism" => "ipsec-ike", "params" => { "alg" => "hmac-sha-1" } }
+      ])
+    end
+
+    it "returns empty array for empty value" do
+      expect(parsed_object("Security-Client: ")).to eq([])
+    end
+  end
+
+  describe "SecurityServerHeader" do
+    it "parses Security-Server headers as typed headers" do
+      header = Header.parse_line("Security-Server: tls")
+
+      expect(header).to be_an_instance_of(Header::SecurityServerHeader)
+      expect(header.default_name).to eq("Security-Server")
+    end
+
+    it "parses mechanism with parameters" do
+      expect(parsed_object("Security-Server: ipsec-ike;alg=hmac-sha-1")).to eq([
+        { "mechanism" => "ipsec-ike", "params" => { "alg" => "hmac-sha-1" } }
+      ])
+    end
+
+    it "returns empty array for empty value" do
+      expect(parsed_object("Security-Server: ")).to eq([])
+    end
+  end
+
+  describe "SecurityVerifyHeader" do
+    it "parses Security-Verify headers as typed headers" do
+      header = Header.parse_line("Security-Verify: tls")
+
+      expect(header).to be_an_instance_of(Header::SecurityVerifyHeader)
+      expect(header.default_name).to eq("Security-Verify")
+    end
+
+    it "parses mechanism with parameters" do
+      expect(parsed_object("Security-Verify: tls;digest-algorithm=sha-256")).to eq([
+        { "mechanism" => "tls", "params" => { "digest-algorithm" => "sha-256" } }
+      ])
+    end
+
+    it "returns empty array for empty value" do
+      expect(parsed_object("Security-Verify: ")).to eq([])
+    end
+
+  end
+  describe "SIPURI feature tags" do
+    it "returns feature tags from URI params with + prefix" do
+      uri = Parser.parse_uri("sip:alice@example.com;+audio;+video;+automata")
+
+      expect(uri.feature_tags).to include(:"+audio", :"+video", :"+automata")
+    end
+
+    it "returns empty array when no feature tags are present" do
+      uri = Parser.parse_uri("sip:bob@example.com;transport=udp")
+
+      expect(uri.feature_tags).to eq([])
+    end
+
+    it "checks feature tag presence with feature_tag?" do
+      uri = Parser.parse_uri("sip:alice@example.com;+audio;+video")
+
+      expect(uri.feature_tag?(:audio)).to be true
+      expect(uri.feature_tag?(:video)).to be true
+      expect(uri.feature_tag?(:automata)).to be false
+    end
+
+    it "accepts feature tag name with leading +" do
+      uri = Parser.parse_uri("sip:alice@example.com;+audio")
+
+      expect(uri.feature_tag?("+audio")).to be true
+    end
+  end
+
+  describe "Contact header feature tag preservation" do
+    it "preserves +params on Contact URIs through SIPURI" do
+      contact = Header.parse_line("Contact: <sip:alice@example.com>;+audio;+video")
+      uri = contact.parsed_value.object.first
+
+      expect(uri).to be_a(RSIP::Message::SIPURI)
+      expect(uri.feature_tags).to include(:"+audio")
+    end
+  end
 end

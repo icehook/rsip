@@ -21,17 +21,17 @@ Gem::Specification.new do |gem|
   gem.add_development_dependency "bundler", ">= 1.8.4"
   gem.add_development_dependency "ffaker", ">= 1.13.0"
   gem.add_development_dependency "pry", ">= 0.9.12.0"
-  gem.add_development_dependency "rspec", "~> 3.0"
+  gem.add_development_dependency "rspec", ">= 3.0"
   gem.add_development_dependency "rubocop", ">= 0.80.0"
   gem.add_development_dependency "ruby-lsp", ">= 0.1.29"
 
   # Agent tier development dependencies (Ruby >= 3.3 only).
   # async requires Ruby >= 3.1; the agent tier requires Ruby >= 3.3.
   if Gem::Version.new(RUBY_VERSION) >= Gem::Version.new("3.3")
-    gem.add_development_dependency "async", "~> 2.0"
-    gem.add_development_dependency "async-io", "~> 1.0"
-    gem.add_development_dependency "async-websocket", "~> 0.26"
-    gem.add_development_dependency "io-event", "~> 1.0"
+    gem.add_development_dependency "async", ">= 2.0"
+    gem.add_development_dependency "async-io", ">= 1.0"
+    gem.add_development_dependency "async-websocket", ">= 0.26"
+    gem.add_development_dependency "io-event", ">= 1.0"
   end
 
   # Runtime dependencies

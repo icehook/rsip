@@ -8,7 +8,7 @@ group :development do
 end
 
 platforms :jruby do
-  gem "json-jruby", "~> 1.5.0"
+  gem "json-jruby", ">= 1.5.0"
 end
 
 platforms :ruby do

@@ -1,9 +1,13 @@
 # RSIP Project Architecture Blueprint
 
-> Generated: 2026-08-25
-> Version: 0.6.2
+> Generated: 2026-08-30
+> Version: 0.7.0
 > Language: Ruby (gem)
-> RFC basis: RFC 3261 (SIP), RFC 3263 (DNS/SRV), RFC 3264 (offer/answer), RFC 3428 (MESSAGE), RFC 3966 (tel URI), RFC 8224/8225/8588 (SHAKEN/STIR)
+> RFC basis: RFC 3261 (SIP core), RFC 3263 (DNS/SRV), RFC 3264 (offer/answer), RFC 3262 (PRACK),
+> RFC 3323 (privacy), RFC 3326 (Reason), RFC 3428 (MESSAGE), RFC 3515 (REFER), RFC 3581 (rport),
+> RFC 3891 (Replaces), RFC 3966 (tel URI), RFC 4028 (session timers), RFC 4488 (Refer-Sub),
+> RFC 4566/8866 (SDP), RFC 5626 (outbound), RFC 6026 (INVITE client), RFC 6665 (SUBSCRIBE/NOTIFY),
+> RFC 7118 (WebSocket), RFC 7616 (digest), RFC 8224/8225/8588 (SHAKEN/STIR)
 
 ---
 
@@ -34,7 +38,7 @@ authentication, DNS resolution). It intentionally does not aim for full RFC 3261
 instead it prioritises real-world telecom correctness: carrier-grade routing fields (ANI, RN, NPDI,
 dial codes), tolerant parsing of malformed or non-UTF-8 input, and compact-header support.
 
-**Current version:** 0.6.2 | **Author:** klarrimore@icehook.com | **Lines of code:** ~12,600
+**Current version:** 0.7.0 | **Author:** klarrimore@icehook.com | **Lines of code:** ~14,400 across 84 files in `lib/`, ~22,000 across 87 spec files
 
 ### Guiding Principles
 
@@ -57,8 +61,8 @@ dial codes), tolerant parsing of malformed or non-UTF-8 input, and compact-heade
 
 | Tier | Ruby | Entry point | Scope |
 |------|------|-------------|-------|
-| **Core** | `>= 3.0` | `require "rsip"` | Parsing, building, transactions, dialogs, proxy, auth, registrar, grammar, resolver, SDP, tree |
-| **Agent** | `>= 3.3` | `require "rsip/agent"` | Agent lifecycle, event loop, messaging, transport (UDP/TCP/WebSocket), registration client |
+| **Core** | `>= 3.0` | `require "rsip"` | Parsing, building, transactions, dialogs, proxy, auth, registrar, grammar, resolver, SDP, tree, request helpers, subscriptions |
+| **Agent** | `>= 3.3` | `require "rsip/agent"` | Agent lifecycle, event loop, messaging, transport (UDP/TCP/WebSocket) |
 
 The agent tier requires the `async` gem family (`async`, `async-io`, `async-websocket`, `io-event`)
 and is isolated from the core require path by an explicit version gate in `lib/rsip/agent.rb`.
@@ -555,7 +559,7 @@ Result = Struct.new(:state, :actions)
 
 ### 3.11 `RSIP::Proxy`  --  Proxy Helpers
 
-**Files:** `lib/rsip/proxy/` (5 files) | **Total lines:** ~450
+**Files:** `lib/rsip/proxy/` (6 files) | **Total lines:** ~575
 
 | Sub-module | RFC | Responsibility |
 |---|---|---|
@@ -775,6 +779,97 @@ Loaded only via `require "rsip/agent"`.
 
 ---
 
+### 3.23 `RSIP::Message::TelURI`  --  tel: URI Value Object
+
+**File:** `lib/rsip/message/tel_uri.rb` | **Lines:** ~225 | **RFC:** 3966
+
+Extends `SIPURI` with RFC 3966 semantics. A tel: URI carries a telephone number that is either
+global (leading `+`) or local, in which case a `phone-context` parameter disambiguates it.
+Loaded by `require "rsip"`.
+
+### 3.24 Request Helper Modules  --  Method and Extension Builders
+
+**Files:** `lib/rsip/message/*_helper.rb`, `options_handler.rb` | **Total lines:** ~1,470
+
+Stateless, pure builders. None perform I/O; each returns new message objects rather than mutating
+its inputs, following the same contract as the proxy helpers in 3.11.
+
+| Module | RFC | Responsibility |
+|---|---|---|
+| `CancelHelper` | 3261 Section 9 | Build and match CANCEL requests |
+| `ByeHelper` | 3261 Section 15 | Build BYE from dialog state, route set, local CSeq |
+| `MessageHelper` | 3428 | Build MESSAGE (pager-mode instant messaging) |
+| `OptionsHandler` | 3261 Section 11 | Build 200 OK for OPTIONS, including Allow |
+| `PrackHelper` | 3262 | Reliable provisional responses; RSeq and RAck |
+| `ReferHelper` | 3515 | Build REFER and handle Refer-To |
+| `ReferSubHelper` | 4488 | Refer-Sub header; suppress the implicit subscription |
+| `ReplacesHelper` | 3891 | Replaces header for attended transfer and call pickup |
+| `SessionTimerHelper` | 4028 | Session-Expires, Min-SE, refresher negotiation |
+| `SubscribeNotifyHelper` | 6665 | SUBSCRIBE and NOTIFY construction, Event parsing |
+| `PrivacyHelper` | 3323 | Privacy header token list |
+| `ReasonHelper` | 3326 | Reason header; lazily loaded on first reference (see 8.1) |
+
+### 3.25 `RSIP::Subscription` / `RSIP::ReferSubscription`  --  Event Subscription State
+
+**Files:** `lib/rsip/subscription.rb` (~215), `lib/rsip/refer_subscription.rb` (~178)
+**RFCs:** 6665 / 3265, and 3515 Section 2.4.2
+
+`Subscription` tracks one event subscription through `:pending` -> `:active` -> `:terminated`.
+The notifier creates it on SUBSCRIBE; the subscriber refreshes with a positive Expires or
+terminates with `Expires: 0`.
+
+`ReferSubscription` models the implicit subscription a REFER creates to the `refer` event package,
+whose NOTIFY bodies report transfer progress. `ReferSubHelper` (3.24) suppresses it.
+
+Both are pure state machines in the sense of ADR-0003: no I/O, no timers of their own.
+
+### 3.26 `RSIP::RegistrationSet`  --  Client Outbound Registration
+
+**File:** `lib/rsip/registration_set.rb` | **Lines:** ~141 | **RFC:** 5626 Section 3
+
+Manages multiple flows per AOR, each with its own reg-id and `+sip.instance` Contact parameter, so
+one dead connection does not cost reachability. Core-tier state only; establishing the connections
+is the caller's job.
+
+### 3.27 `RSIP::Resolver::*`  --  Transport Selection and Failover
+
+**Files:** `lib/rsip/resolver/` (3 files) | **Total lines:** ~332
+
+Distinct from `RSIP::Message::Resolver` (3.14), which performs the NAPTR/SRV/A lookups. This family
+holds the selection policy layered on top of them.
+
+| Module | RFC | Responsibility |
+|---|---|---|
+| `TransportSelector` | 3263 Section 4.1 | URI transport param or sips scheme wins; numeric IP skips DNS |
+| `SrvResolver` | 3263 Section 4.2, 2782 | SRV priority and weight ordering |
+| `FailoverCache` | 3263 Section 5 | Mark a failed server unavailable for a TTL, exclude from selection |
+
+### 3.28 `RSIP::Transaction::Layer`  --  Transaction Registry
+
+**File:** `lib/rsip/transaction/layer.rb` | **Lines:** ~157 | **RFC:** 3261 Section 17
+
+Stores active transaction FSMs keyed by a transaction ID derived from the Via branch parameter plus
+the CSeq method. `Transport::Manager` (3.22) matches inbound messages against it. The layer holds
+the registry; the FSMs in 3.10 hold the state.
+
+### 3.29 Modules Present but Not Loaded
+
+`RSIP::RTP`, `RSIP::Message::UpdateHelper`, `RSIP::Outbound`, and `RSIP::Registration` were
+previously unreachable; all four are now required from `lib/rsip.rb` and load with the core tier.
+
+These two remain reached only by their own specs, which require them directly:
+
+| File | Constant | Reached by |
+|---|---|---|
+| `lib/rsip/transport/sctp.rb` | `RSIP::Transport::SCTP` | its own spec, directly |
+| `lib/rsip/transport/tls.rb` | `RSIP::Transport::TLS` | its own spec, directly |
+
+Both are agent-tier transports. Wiring them means adding a `require` to `lib/rsip/agent.rb` inside
+the existing `begin`/`rescue LoadError` block, alongside the UDP, TCP, and WebSocket requires.
+`lib/rsip/transport.rb`'s own module docstring still lists only UDP, TCP, and WebSocket.
+
+---
+
 ## 4. Architectural Layers and Dependencies
 
 ### 4.1 Layer Map
@@ -789,6 +884,7 @@ Layer 1 -  Parsing infrastructure
   RSIP::Message::Header::GenericHeader   (base class; no runtime deps)
   RSIP::Message::Header::ParsedValue     (wrapper; no runtime deps)
   RSIP::Message::SIPURI / SIPUser        (value objects; no runtime deps)
+  RSIP::Message::TelURI                  (extends SIPURI with RFC 3966 semantics)
 
 Layer 2 -  Domain objects
   RSIP::Message                    (orchestrator; depends on Parser, Header, SIPRequest, SIPResponse)
@@ -805,6 +901,16 @@ Layer 3 -  Protocol modules
   RSIP::Registrar                  (depends on SIPRequest, SIPResponse)
   RSIP::Grammar                    (no runtime deps on SIP objects; uses Regexp)
   RSIP::SDP                        (standalone; minimal deps)
+  RSIP::Message::*Helper           (11 pure builders: CANCEL, BYE, MESSAGE, PRACK, REFER,
+                                    Refer-Sub, Replaces, session timers, SUBSCRIBE/NOTIFY,
+                                    privacy, Reason; plus OptionsHandler)
+  RSIP::Subscription               (RFC 6665 subscription FSM)
+  RSIP::ReferSubscription          (RFC 3515 implicit refer subscription)
+  RSIP::RegistrationSet            (RFC 5626 client outbound flows)
+  RSIP::Transaction::Layer         (transaction registry keyed by branch + method)
+  RSIP::Outbound                   (RFC 5626 flow and keep-alive value objects)
+  RSIP::Registration::Client       (REGISTER lifecycle; pure, no transport)
+  RSIP::RTP                        (RFC 3550/3551 packet and RTCP structures)
 
 Layer 4 -  Infrastructure
   RSIP::Message::Resolver          (depends on Parser, SIPURI, DNS backends)
@@ -816,8 +922,6 @@ Layer 5 -  Agent tier (require "rsip/agent", Ruby >= 3.3)
   RSIP::Agent                      (lifecycle, event loop, messaging)
   RSIP::Transport::UDP/TCP/WS      (socket wrappers)
   RSIP::Transport::Manager         (orchestrator; depends on ViaHelper, Transaction::Layer)
-  RSIP::Outbound                   (flow, keep-alive)
-  RSIP::Registration::Client       (REGISTER lifecycle)
 ```
 
 ### 4.2 Dependency Rules
@@ -1744,6 +1848,7 @@ This document should be updated whenever:
 - The transaction state machine contract changes (Result structure, action types, timer names).
 - The error class hierarchy in `lib/rsip/exceptions.rb` changes.
 - A new runtime dependency is added to `rsip.gemspec`.
+- A file under `lib/` is wired into `lib/rsip.rb` or `lib/rsip/agent.rb`, or stops being wired.
 - The agent tier gains new event types, transport protocols, or configuration options.
 
 Recommended update trigger: on every minor or major version bump.
@@ -1755,6 +1860,9 @@ Run `bundle exec rspec` and `bundle exec yard doc` after any change to `lib/` be
 - [agent.md](agent.md)  --  agent tier guide: lifecycle, callbacks, and YAML configuration
 - [transport.md](transport.md)  --  transport layer: UDP, TCP, WebSocket, and transport selection
 - [security.md](security.md)  --  agent tier security model and production recommendations
+- [rfc_index.md](rfc_index.md)  --  every relevant RFC with implementation status and source file
+- [rfc_implementation_audit.md](rfc_implementation_audit.md)  --  audit of claimed vs actual RFC scope
 - [issue-tracker.md](agents/issue-tracker.md)  --  GitHub issue tracker conventions for engineering skills
 - [triage-labels.md](agents/triage-labels.md)  --  triage label vocabulary
+- [domain.md](agents/domain.md)  --  domain doc layout and consumer rules
 - [domain.md](agents/domain.md)  --  domain documentation consumer rules
