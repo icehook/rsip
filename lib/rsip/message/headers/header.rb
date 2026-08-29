@@ -25,6 +25,13 @@ module RSIP
       # Matches each auth parameter in the form key=value or key="value".
       AUTH_PARAM_REGEXP = /([^=,\s]+)\s*=\s*(?:"([^"]*)"|((?:[^\s,"])*))/.freeze
 
+      # RFC 3323 Section 4.2: priv-values are ";"-separated. "," is accepted too, as a
+      # sender error the lenient parser tolerates. See #tokenize_privacy_values.
+      PRIVACY_VALUE_SEPARATOR_REGEXP = /\s*[;,]\s*/.freeze
+
+      # RFC 3323 Section 4.2: the separator RSIP emits when building a Privacy header.
+      PRIVACY_VALUE_SEPARATOR = ";".freeze
+
       # Splits a comma-separated header value into individual tokens.
       # Ignores nil and empty tokens.
       #
@@ -32,6 +39,20 @@ module RSIP
       # @return [Array<String>] individual token strings
       def tokenize_comma_separated(value)
         value.to_s.split(/\s*,\s*/).collect { |token| token.to_s.strip }.reject(&:empty?)
+      end
+
+      # Splits an RFC 3323 Privacy header value into priv-value tokens.
+      #
+      # RFC 3323 Section 4.2: Privacy-hdr = "Privacy" HCOLON priv-value *(";" priv-value).
+      # The separator is ";", not the "," used by most SIP list headers. Because Privacy
+      # is not a comma-separated list header, RFC 3261 Section 7.3.1 does not permit
+      # combining several Privacy headers onto one comma-separated line, so a comma here
+      # is always a sender error. Lenient parsing accepts it anyway.
+      #
+      # @param value [String, nil] raw Privacy header value (e.g., "id;critical")
+      # @return [Array<String>] individual priv-value tokens
+      def tokenize_privacy_values(value)
+        value.to_s.split(PRIVACY_VALUE_SEPARATOR_REGEXP).collect { |token| token.to_s.strip }.reject(&:empty?)
       end
 
       # Parses a ";"-delimited parameter string into a Hash.
@@ -1214,10 +1235,13 @@ module RSIP
       # Header for the Privacy field.
       # RFC 3323 Section 4.2: list of privacy-type tokens.
       class PrivacyHeader < GenericHeader
-        # @param v [String, nil] raw header value (comma-separated privacy tokens)
+        # RFC 3323 Section 4.2: priv-values are ";"-separated, not ",". A comma is
+        # tolerated as a sender error.
+        #
+        # @param v [String, nil] raw header value (e.g., "id;critical")
         # @return [ParsedValue] wrapping an Array of token strings, or nil
         def self.parse_value(v, _options = {})
-          ParsedValue.new(Header.tokenize_comma_separated(v)) if v
+          ParsedValue.new(Header.tokenize_privacy_values(v)) if v
         end
 
         # @return [String] "Privacy"

@@ -2,10 +2,15 @@ module RSIP
   module Message
     # Helpers for RFC 3323 privacy handling in SIP requests.
     #
-    # RFC 3323 Section 4.2 defines the Privacy header as a comma-separated list
-    # of privacy-type tokens such as "id", "header", "session", "user",
-    # "none", and "critical". A value of "none" explicitly requests that no
-    # privacy service be applied.
+    # RFC 3323 Section 4.2 defines the Privacy header as a ";"-separated list of
+    # priv-value tokens: "header", "session", "user", "none", "critical", or any
+    # token. RFC 3325 Section 9.3 adds "id". A value of "none" explicitly requests
+    # that no privacy service be applied.
+    #
+    #   Privacy-hdr  =  "Privacy" HCOLON priv-value *(";" priv-value)
+    #
+    # Note the separator: ";", not the "," most SIP list headers use. Reads tolerate
+    # a comma as a sender error; writes always emit ";".
     #
     # This module provides:
     # - {.privacy_types} -- extracts normalized privacy-type tokens
@@ -22,8 +27,10 @@ module RSIP
 
       # Returns the normalized privacy-type tokens from the Privacy header.
       #
-      # RFC 3323 Section 4.2: Privacy header values are privacy-type tokens
-      # separated by commas.
+      # RFC 3323 Section 4.2: Privacy-hdr = "Privacy" HCOLON priv-value *(";" priv-value).
+      # The separator is ";", not the "," used by most SIP list headers. A comma is
+      # tolerated as a sender error, so "id;critical" and "id, critical" both yield
+      # two tokens.
       #
       # @param message [RSIP::Message::SIPRequest, RSIP::Message::SIPResponse]
       # @return [Array<String>] lowercase privacy-type tokens, or an empty array
@@ -33,7 +40,7 @@ module RSIP
         return [] unless headers && !headers.empty?
 
         headers.each_with_object([]) do |header, tokens|
-          Header.tokenize_comma_separated(header.value).each do |token|
+          Header.tokenize_privacy_values(header.value).each do |token|
             normalized = token.to_s.strip.downcase
             tokens << normalized unless normalized.empty?
           end
@@ -69,15 +76,16 @@ module RSIP
 
       # Appends a Privacy header to the supplied header array.
       #
-      # RFC 3323 Section 4.2: a Privacy header can carry one or more
-      # comma-separated privacy-type tokens.
+      # RFC 3323 Section 4.2: a Privacy header carries one or more priv-value tokens
+      # separated by ";", so that is what this emits (for example "id;critical").
       #
       # @param headers_array [Array<RSIP::Message::Header::GenericHeader>] header
       #   array to mutate
       # @param types [Array<String, Symbol>] one or more privacy-type tokens
       # @return [RSIP::Message::Header::GenericHeader] the appended header object
       def add_privacy(headers_array, *types)
-        header = Header.parse_line("#{PRIVACY_HEADER_NAME}: #{normalize_types(types).join(', ')}")
+        values = normalize_types(types).join(Header::PRIVACY_VALUE_SEPARATOR)
+        header = Header.parse_line("#{PRIVACY_HEADER_NAME}: #{values}")
         headers_array << header
         header
       end

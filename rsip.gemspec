@@ -27,9 +27,12 @@ Gem::Specification.new do |gem|
 
   # Agent tier development dependencies (Ruby >= 3.3 only).
   # async requires Ruby >= 3.1; the agent tier requires Ruby >= 3.3.
+  #
+  # async-io is deliberately absent: it was folded into async 2.x, and async-io 1.43
+  # still requires the async/wrapper file that async 2.x removed. Declaring both made
+  # `require "rsip/agent"` raise LoadError. Nothing under lib/ references Async::IO.
   if Gem::Version.new(RUBY_VERSION) >= Gem::Version.new("3.3")
     gem.add_development_dependency "async", ">= 2.0"
-    gem.add_development_dependency "async-io", ">= 1.0"
     gem.add_development_dependency "async-websocket", ">= 0.26"
     gem.add_development_dependency "io-event", ">= 1.0"
   end

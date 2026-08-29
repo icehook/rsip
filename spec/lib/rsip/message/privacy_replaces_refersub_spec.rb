@@ -20,10 +20,29 @@ describe RSIP::Message::PrivacyHelper do
   end
 
   describe ".privacy_types" do
-    it "returns normalized privacy tokens" do
+    # RFC 3323 Section 4.2: Privacy-hdr = "Privacy" HCOLON priv-value *(";" priv-value)
+    it "splits on the RFC 3323 semicolon separator" do
+      request = parse_request(["Privacy: ID;header;session"])
+
+      expect(PrivacyHelper.privacy_types(request)).to eq(%w[id header session])
+    end
+
+    it "tolerates a comma separator as a sender error" do
       request = parse_request(["Privacy: ID, header, session"])
 
       expect(PrivacyHelper.privacy_types(request)).to eq(%w[id header session])
+    end
+
+    it "handles surrounding whitespace around semicolons" do
+      request = parse_request(["Privacy:  user ; critical "])
+
+      expect(PrivacyHelper.privacy_types(request)).to eq(%w[user critical])
+    end
+
+    it "collects tokens across repeated Privacy headers" do
+      request = parse_request(["Privacy: id", "Privacy: critical"])
+
+      expect(PrivacyHelper.privacy_types(request)).to eq(%w[id critical])
     end
 
     it "returns an empty array when the header is absent" do
@@ -35,7 +54,7 @@ describe RSIP::Message::PrivacyHelper do
 
   describe ".private?" do
     it "returns true when privacy types other than none are present" do
-      request = parse_request(["Privacy: id, critical"])
+      request = parse_request(["Privacy: id;critical"])
 
       expect(PrivacyHelper.private?(request)).to eq(true)
     end
@@ -47,15 +66,22 @@ describe RSIP::Message::PrivacyHelper do
     end
 
     it "returns false when none appears with other tokens" do
-      request = parse_request(["Privacy: none, id"])
+      request = parse_request(["Privacy: none;id"])
 
       expect(PrivacyHelper.private?(request)).to eq(false)
     end
   end
 
   describe ".id_privacy?" do
+    # RFC 3325 Section 9.3 adds "id" as a priv-value.
     it "returns true when the id token is present" do
-      request = parse_request(["Privacy: user, id"])
+      request = parse_request(["Privacy: user;id"])
+
+      expect(PrivacyHelper.id_privacy?(request)).to eq(true)
+    end
+
+    it "returns true for a single id token" do
+      request = parse_request(["Privacy: id"])
 
       expect(PrivacyHelper.id_privacy?(request)).to eq(true)
     end
@@ -65,17 +91,39 @@ describe RSIP::Message::PrivacyHelper do
 
       expect(PrivacyHelper.id_privacy?(request)).to eq(false)
     end
+
+    it "does not treat a semicolon-joined value as one opaque token" do
+      request = parse_request(["Privacy: id;header"])
+
+      expect(PrivacyHelper.id_privacy?(request)).to eq(true)
+      expect(PrivacyHelper.privacy_types(request)).to eq(%w[id header])
+    end
   end
 
   describe ".add_privacy" do
-    it "appends a Privacy header and returns it" do
+    it "appends a Privacy header joined with the RFC 3323 separator" do
       headers = []
 
       header = PrivacyHelper.add_privacy(headers, "id", :critical)
 
       expect(header.key).to eq("Privacy")
-      expect(header.value).to eq("id, critical")
+      expect(header.value).to eq("id;critical")
       expect(headers).to eq([header])
+    end
+
+    it "round-trips through privacy_types" do
+      headers = []
+      PrivacyHelper.add_privacy(headers, "id", "header")
+
+      raw = +"INVITE sip:bob@example.com SIP/2.0\r\n"
+      raw << "From: <sip:alice@example.com>;tag=a1\r\n"
+      raw << "To: <sip:bob@example.com>\r\n"
+      raw << "Call-ID: helper-spec@example.com\r\n"
+      raw << "CSeq: 1 INVITE\r\n"
+      raw << "#{headers.first.key}: #{headers.first.value}\r\n"
+      raw << "Content-Length: 0\r\n\r\n"
+
+      expect(PrivacyHelper.privacy_types(RSIP::Message.parse(raw))).to eq(%w[id header])
     end
   end
 end

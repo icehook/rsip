@@ -37,11 +37,17 @@ describe "New typed SIP header classes" do
       expect(header.default_name).to eq("Privacy")
     end
 
-    it "tokenizes multiple privacy values" do
+    # RFC 3323 Section 4.2: Privacy-hdr = "Privacy" HCOLON priv-value *(";" priv-value)
+    it "tokenizes multiple privacy values on the semicolon separator" do
+      expect(parsed_object("Privacy: id;header;session")).to eq(%w[id header session])
+    end
+
+    it "tolerates a comma separator as a sender error" do
       expect(parsed_object("Privacy: id, header, session")).to eq(%w[id header session])
     end
 
     it "strips surrounding whitespace from tokens" do
+      expect(parsed_object("Privacy:  user ; critical ")).to eq(%w[user critical])
       expect(parsed_object("Privacy:  user , critical ")).to eq(%w[user critical])
     end
   end

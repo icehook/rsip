@@ -1,5 +1,16 @@
 # Overview
 
+## Unreleased
+
+### Fixed
+
+* `require "rsip/agent"` raised `LoadError: cannot load such file -- async/wrapper` and the whole agent tier was unreachable. The gemspec declared both `async >= 2.0` and `async-io >= 1.0`, which no longer co-resolve: `async-io` was folded into `async` 2.x and its 1.43 release still requires the `async/wrapper` file that `async` 2.x removed. The `async-io` dependency and its `require` are gone; nothing under `lib/` referenced `Async::IO`, and only `Transport::WebSocket` uses async at all. Every file in `spec/agent/` requires the `lib/rsip/agent/*.rb` files directly, so the suite never loaded the entry point and stayed green throughout; `spec/agent/entry_point_spec.rb` now loads it in a subprocess.
+* `Privacy` header values are parsed on `;` per RFC 3323 Section 4.2 (`priv-value *(";" priv-value)`), not on `,`. `Privacy: id;header` previously yielded the single token `"id;header"`, so `PrivacyHelper.id_privacy?` returned false for a well-formed header and `private?` misreported `Privacy: none;id`. `PrivacyHelper.add_privacy` now emits `id;critical` rather than `id, critical`. Reads still accept `,` as a sender error: Privacy is not a comma-separated list header, so RFC 3261 Section 7.3.1 never folds several onto one line and a comma cannot be a legal list. Affects `PrivacyHelper.privacy_types`, `.private?`, `.id_privacy?`, `.add_privacy`, and `Header::PrivacyHeader#parsed_value`.
+
+### Added
+
+* `Header.tokenize_privacy_values` and the `PRIVACY_VALUE_SEPARATOR` / `PRIVACY_VALUE_SEPARATOR_REGEXP` constants, so the typed header and the helper share one RFC 3323 splitting rule.
+
 ## 0.7.0
 
 ### Added

@@ -3,6 +3,11 @@ module RSIP
   #
   # This file intentionally provides a clear compatibility gate before loading
   # any async/networking dependencies.
+  #
+  # Only Transport::WebSocket needs the async gems, via Async::WebSocket::Client.
+  # The async-io gem is deliberately not required: it was folded into async 2.x,
+  # and async-io 1.43 still expects the async/wrapper file that async 2.x removed,
+  # so requiring it here made this whole entry point raise LoadError.
   if RUBY_VERSION < "3.3"
     raise LoadError,
       "RSIP agent tier requires Ruby >= 3.3. Core parsing/messaging remains available on Ruby >= 2.4 via require \"rsip\"."
@@ -10,7 +15,6 @@ module RSIP
 
   begin
     require "async"
-    require "async/io"
     require "async/websocket"
     require "rsip/transport"
     require "rsip/transport/manager"
@@ -23,6 +27,6 @@ module RSIP
     require "rsip/agent/messaging"
   rescue LoadError => e
     raise LoadError,
-      "RSIP agent tier dependencies are missing. Install: async (~> 2.0), async-io (~> 1.0), async-websocket (~> 0.26), io-event (~> 1.0). Original error: #{e.message}"
+      "RSIP agent tier dependencies are missing. Install: async (~> 2.0), async-websocket (~> 0.26), io-event (~> 1.0). Original error: #{e.message}"
   end
 end
