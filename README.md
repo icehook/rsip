@@ -66,7 +66,7 @@ RSIP supports two explicit usage tiers in the same gem:
 require "rsip"
 ```
 
-- Ruby: `>= 2.4`
+- Ruby: `>= 3.0`
 - Focus: SIP parsing/building and protocol helpers
 - No networking runtime required
 

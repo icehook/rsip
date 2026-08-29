@@ -13,13 +13,13 @@ module RSIP
       extend self
 
       # Characters allowed in mark productions (RFC 2396 Section 2.3).
-      MARK = ['-', '_', '.', '!', '~', '*', '\'', '(', ')']
+      MARK = ["-", "_", ".", "!", "~", "*", "'", "(", ")"]
       # Unreserved characters: letters, digits, and mark characters.
-      UNRESERVED = [*('a'..'z'), *('A'..'Z'), *(0..9)]
+      UNRESERVED = [*("a".."z"), *("A".."Z"), *(0..9)]
       # Reserved characters as defined by RFC 2396 Section 2.2.
-      RESERVED = [';', '/', '?', ':', '@', '&', '=', '+', '$', ',']
+      RESERVED = [";", "/", "?", ":", "@", "&", "=", "+", "$", ","]
       # User-unreserved characters for the SIP user part (RFC 3261 Section 25.1).
-      USER_UNRESERVED = ['&', '=', '+', '$', ',', ';', '?', '/']
+      USER_UNRESERVED = ["&", "=", "+", "$", ",", ";", "?", "/"]
       # Matches an address-of-record: display-name <addr-spec> or bare addr-spec.
       URI_FROM_AOR_REGEXP = /((?:[\w\-.!%*_+`'~]+)(?:\s+[\w\-.!%*_+`'~]+)*|"[^"\\]*(?:\\.[^"\\]*)*")?\s*<\s*([^>]*)\s*>|((?:[^\s@"<]@)?[^\s]+)/
       # Matches a full SIP or tel URI with optional user, host, port, params, and headers.
@@ -134,7 +134,7 @@ module RSIP
       def parse_uri_from_address_of_record(data)
         return unless data
 
-        normalized_data = data.to_s.encode('UTF-8', invalid: :replace, undef: :replace)
+        normalized_data = data.to_s.encode("UTF-8", invalid: :replace, undef: :replace)
         m = normalized_data.match URI_FROM_AOR_REGEXP
 
         m[2] || m[3] if m
@@ -197,18 +197,18 @@ module RSIP
       # @param options [Hash] parsing options
       # @option options [Boolean] :strict (false) validate transport parameter
       # @return [SIPURI, nil] parsed URI, or nil when the string does not match {URI_REGEXP}
-      def parse_uri(s = '', options = {})
+      def parse_uri(s = "", options = {})
         options = (options.nil? || options.empty?) ? EMPTY_OPTIONS : options.with_indifferent_access
         raw = s.to_s
 
         # Fast path: skip encoding normalization for clean ASCII URIs (the common case).
         # Non-ASCII, percent-encoded, or plus-encoded URIs still go through full normalization.
-        if raw.ascii_only? && !raw.include?('%') && !raw.include?('+')
+        if raw.ascii_only? && !raw.include?("%") && !raw.include?("+")
           normalized_uri = raw
         else
-          normalized_uri = raw.encode('UTF-8', invalid: :replace, undef: :replace)
-          normalized_uri = URI.decode_www_form_component(normalized_uri.gsub('+', '%2B'))
-          normalized_uri = normalized_uri.encode('UTF-8', 'binary', invalid: :replace, undef: :replace)
+          normalized_uri = raw.encode("UTF-8", invalid: :replace, undef: :replace)
+          normalized_uri = URI.decode_www_form_component(normalized_uri.gsub("+", "%2B"))
+          normalized_uri = normalized_uri.encode("UTF-8", "binary", invalid: :replace, undef: :replace)
         end
 
         m = normalized_uri.match URI_REGEXP
@@ -223,11 +223,11 @@ module RSIP
 
         # For tel: URIs, the regex puts all URI parameters into the user
         # part (because there is no @host).  Re-parse them as URI params.
-        if m[1] == 'tel' && m[2] && m[2].include?(';')
-          tel_user_part, *tel_raw_params = m[2].split(';')
+        if m[1] == "tel" && m[2] && m[2].include?(";")
+          tel_user_part, *tel_raw_params = m[2].split(";")
           tel_params = {}
           tel_raw_params.each do |seg|
-            k, v = seg.split('=', 2)
+            k, v = seg.split("=", 2)
             tel_params[k] = v
           end
 
@@ -235,10 +235,10 @@ module RSIP
 
           uri_attrs = {
             full: normalized_uri,
-            schema: 'tel',
+            schema: "tel",
             user: parse_user(tel_user_part),
             password: nil,
-            host: '',
+            host: "",
             port: nil,
             params: merged_params,
             headers: nil
@@ -247,8 +247,8 @@ module RSIP
           return TelURI.new(uri_attrs)
         end
 
-        if options[:strict] && params && params['transport']
-          return unless STRICT_URI_TRANSPORTS.include?(params['transport'].downcase)
+        if options[:strict] && params && params["transport"]
+          return unless STRICT_URI_TRANSPORTS.include?(params["transport"].downcase)
         end
 
         uri_attrs = {
@@ -259,10 +259,10 @@ module RSIP
           host: m[4],
           port: m[5],
           params: params,
-          headers: (Hash[m[7].scan(/[^&=]+=[^&=]+/).map! { |a| a.split('=') }] if m[7] && !m[7].empty?)
+          headers: (Hash[m[7].scan(/[^&=]+=[^&=]+/).map! { |a| a.split("=") }] if m[7] && !m[7].empty?)
         }
 
-        if m[1] == 'tel'
+        if m[1] == "tel"
           TelURI.new(uri_attrs)
         else
           SIPURI.new(uri_attrs)

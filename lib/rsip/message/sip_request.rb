@@ -42,7 +42,7 @@ module RSIP
         return unless @headers
 
         @headers.each do |header|
-          key = header.format == 'compact' ? header.default_name.downcase.to_sym : header.key.downcase.to_sym
+          key = header.format == "compact" ? header.default_name.downcase.to_sym : header.key.downcase.to_sym
 
           if !@headers_map.has_key?(key)
             @headers_map[key] = [header]
@@ -196,7 +196,7 @@ module RSIP
       # Returns the Call-ID header value as a string.
       # @return [String, nil]
       def call_id
-        return unless header = headers_by_key('call-id')[0]
+        return unless header = headers_by_key("call-id")[0]
 
         header.parsed_value.object
       end
@@ -235,7 +235,7 @@ module RSIP
         headers = Header.order_by_line_number base_headers
         headers += additional_headers if additional_headers.is_a?(Array)
 
-        SIPResponse.build('2.0', status, headers, options)
+        SIPResponse.build("2.0", status, headers, options)
       end
 
       # Returns the raw body string (everything after the CRLF-CRLF separator).

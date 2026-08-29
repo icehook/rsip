@@ -104,12 +104,12 @@ module RSIP
 
         # @return [String] "To"
         def default_name
-          'To'
+          "To"
         end
 
         # @return [String] "t" (RFC 3261 Section 20, compact form)
         def compact_name
-          't'
+          "t"
         end
       end
 
@@ -125,12 +125,12 @@ module RSIP
 
         # @return [String] "From"
         def default_name
-          'From'
+          "From"
         end
 
         # @return [String] "f" (RFC 3261 Section 20, compact form)
         def compact_name
-          'f'
+          "f"
         end
       end
 
@@ -147,12 +147,12 @@ module RSIP
 
         # @return [String] "Contact"
         def default_name
-          'Contact'
+          "Contact"
         end
 
         # @return [String] "m" (RFC 3261 Section 20, compact form)
         def compact_name
-          'm'
+          "m"
         end
       end
 
@@ -168,7 +168,7 @@ module RSIP
 
         # @return [String] "Route"
         def default_name
-          'Route'
+          "Route"
         end
       end
 
@@ -184,7 +184,7 @@ module RSIP
 
         # @return [String] "Record-Route"
         def default_name
-          'Record-Route'
+          "Record-Route"
         end
       end
 
@@ -199,12 +199,12 @@ module RSIP
 
           return unless m
 
-          ParsedValue.new({ 'seq' => (m[1].to_i if m[1]), 'method' => m[2] })
+          ParsedValue.new({ "seq" => (m[1].to_i if m[1]), "method" => m[2] })
         end
 
         # @return [String] "CSeq"
         def default_name
-          'CSeq'
+          "CSeq"
         end
       end
 
@@ -219,7 +219,7 @@ module RSIP
 
         # @return [String] "Refer-To"
         def default_name
-          'Refer-To'
+          "Refer-To"
         end
       end
 
@@ -246,19 +246,19 @@ module RSIP
             params[k.strip] = val.to_s.strip
           end
 
-          ParsedValue.new({ 'version' => m[1], 'protocol' => m[2], 'host' => m[3],
-                            'port' => (m[4].to_i unless m[4].nil? || m[4].empty?),
-                            'params' => params })
+          ParsedValue.new({ "version" => m[1], "protocol" => m[2], "host" => m[3],
+                            "port" => (m[4].to_i unless m[4].nil? || m[4].empty?),
+                            "params" => params })
         end
 
         # @return [String] "Via"
         def default_name
-          'Via'
+          "Via"
         end
 
         # @return [String] "v" (RFC 3261 Section 20, compact form)
         def compact_name
-          'v'
+          "v"
         end
       end
 
@@ -268,12 +268,12 @@ module RSIP
       class CallIDHeader < GenericHeader
         # @return [String] "Call-ID"
         def default_name
-          'Call-ID'
+          "Call-ID"
         end
 
         # @return [String] "i" (RFC 3261 Section 20, compact form)
         def compact_name
-          'i'
+          "i"
         end
       end
 
@@ -289,7 +289,7 @@ module RSIP
 
         # @return [String] "P-Asserted-Identity"
         def default_name
-          'P-Asserted-Identity'
+          "P-Asserted-Identity"
         end
       end
 
@@ -304,7 +304,7 @@ module RSIP
 
         # @return [String] "P-Charge-Info"
         def default_name
-          'P-Charge-Info'
+          "P-Charge-Info"
         end
       end
 
@@ -319,7 +319,7 @@ module RSIP
 
         # @return [String] "P-Preferred-Identity"
         def default_name
-          'P-Preferred-Identity'
+          "P-Preferred-Identity"
         end
       end
 
@@ -335,7 +335,7 @@ module RSIP
 
         # @return [String] "Max-Forwards"
         def default_name
-          'Max-Forwards'
+          "Max-Forwards"
         end
       end
 
@@ -360,12 +360,12 @@ module RSIP
 
         # @return [String] "Content-Type"
         def default_name
-          'Content-Type'
+          "Content-Type"
         end
 
         # @return [String] "c" (RFC 3261 Section 20, compact form)
         def compact_name
-          'c'
+          "c"
         end
       end
 
@@ -381,12 +381,12 @@ module RSIP
 
         # @return [String] "Content-Length"
         def default_name
-          'Content-Length'
+          "Content-Length"
         end
 
         # @return [String] "l" (RFC 3261 Section 20, compact form)
         def compact_name
-          'l'
+          "l"
         end
       end
 
@@ -402,12 +402,12 @@ module RSIP
 
         # @return [String] "Supported"
         def default_name
-          'Supported'
+          "Supported"
         end
 
         # @return [String] "k" (RFC 3261 Section 20, compact form)
         def compact_name
-          'k'
+          "k"
         end
       end
 
@@ -422,7 +422,7 @@ module RSIP
 
         # @return [String] "Allow"
         def default_name
-          'Allow'
+          "Allow"
         end
       end
 
@@ -437,7 +437,7 @@ module RSIP
 
         # @return [String] "Accept"
         def default_name
-          'Accept'
+          "Accept"
         end
       end
 
@@ -452,7 +452,7 @@ module RSIP
 
         # @return [String] "Accept-Encoding"
         def default_name
-          'Accept-Encoding'
+          "Accept-Encoding"
         end
       end
 
@@ -467,7 +467,7 @@ module RSIP
 
         # @return [String] "Accept-Language"
         def default_name
-          'Accept-Language'
+          "Accept-Language"
         end
       end
 
@@ -483,7 +483,7 @@ module RSIP
 
         # @return [String] "Expires"
         def default_name
-          'Expires'
+          "Expires"
         end
       end
 
@@ -493,7 +493,7 @@ module RSIP
       class DateHeader < GenericHeader
         # @return [String] "Date"
         def default_name
-          'Date'
+          "Date"
         end
       end
 
@@ -508,7 +508,7 @@ module RSIP
 
         # @return [String] "Require"
         def default_name
-          'Require'
+          "Require"
         end
       end
 
@@ -523,7 +523,7 @@ module RSIP
 
         # @return [String] "Proxy-Require"
         def default_name
-          'Proxy-Require'
+          "Proxy-Require"
         end
       end
 
@@ -539,7 +539,7 @@ module RSIP
 
         # @return [String] "Unsupported"
         def default_name
-          'Unsupported'
+          "Unsupported"
         end
       end
 
@@ -549,7 +549,7 @@ module RSIP
       class UserAgentHeader < GenericHeader
         # @return [String] "User-Agent"
         def default_name
-          'User-Agent'
+          "User-Agent"
         end
       end
 
@@ -559,7 +559,7 @@ module RSIP
       class ServerHeader < GenericHeader
         # @return [String] "Server"
         def default_name
-          'Server'
+          "Server"
         end
       end
 
@@ -574,7 +574,7 @@ module RSIP
           m = v.to_s.match(/^(\d{3})\s+(\S+)\s+"([^"]+)"\s*$/)
 
           if m
-            ParsedValue.new({ 'code' => m[1].to_i, 'agent' => m[2], 'text' => m[3] })
+            ParsedValue.new({ "code" => m[1].to_i, "agent" => m[2], "text" => m[3] })
           elsif v
             ParsedValue.new(v)
           end
@@ -582,7 +582,7 @@ module RSIP
 
         # @return [String] "Warning"
         def default_name
-          'Warning'
+          "Warning"
         end
       end
 
@@ -592,12 +592,12 @@ module RSIP
       class SubjectHeader < GenericHeader
         # @return [String] "Subject"
         def default_name
-          'Subject'
+          "Subject"
         end
 
         # @return [String] "s" (RFC 3261 Section 20, compact form)
         def compact_name
-          's'
+          "s"
         end
       end
 
@@ -628,7 +628,7 @@ module RSIP
 
         # @return [String] "Min-Expires"
         def default_name
-          'Min-Expires'
+          "Min-Expires"
         end
       end
 
@@ -644,12 +644,12 @@ module RSIP
 
         # @return [String] "Content-Encoding"
         def default_name
-          'Content-Encoding'
+          "Content-Encoding"
         end
 
         # @return [String] "e" (RFC 3261 Section 20, compact form)
         def compact_name
-          'e'
+          "e"
         end
       end
 
@@ -664,7 +664,7 @@ module RSIP
 
         # @return [String] "Reply-To"
         def default_name
-          'Reply-To'
+          "Reply-To"
         end
       end
 
@@ -680,7 +680,7 @@ module RSIP
 
         # @return [String] "Retry-After"
         def default_name
-          'Retry-After'
+          "Retry-After"
         end
       end
 
@@ -696,7 +696,7 @@ module RSIP
 
         # @return [String] "WWW-Authenticate"
         def default_name
-          'WWW-Authenticate'
+          "WWW-Authenticate"
         end
       end
 
@@ -712,7 +712,7 @@ module RSIP
 
         # @return [String] "Authorization"
         def default_name
-          'Authorization'
+          "Authorization"
         end
       end
 
@@ -728,7 +728,7 @@ module RSIP
 
         # @return [String] "Proxy-Authenticate"
         def default_name
-          'Proxy-Authenticate'
+          "Proxy-Authenticate"
         end
       end
 
@@ -744,7 +744,7 @@ module RSIP
 
         # @return [String] "Proxy-Authorization"
         def default_name
-          'Proxy-Authorization'
+          "Proxy-Authorization"
         end
       end
 
@@ -757,26 +757,26 @@ module RSIP
         def self.parse_value(v, _options = {})
           return unless v
 
-          segments = v.to_s.split(';')
+          segments = v.to_s.split(";")
           passport = segments.shift.to_s.strip
           params = {}
 
           segments.each do |segment|
-            key, raw = segment.split('=', 2)
+            key, raw = segment.split("=", 2)
             next if key.nil? || key.strip.empty?
 
             val = raw.to_s.strip
-            val = val[1..-2] if val.start_with?('<') && val.end_with?('>')
+            val = val[1..-2] if val.start_with?("<") && val.end_with?(">")
             val = val[1..-2] if val.start_with?('"') && val.end_with?('"')
             params[key.strip.downcase] = val
           end
 
-          ParsedValue.new({ 'passport' => passport, 'params' => params })
+          ParsedValue.new({ "passport" => passport, "params" => params })
         end
 
         # @return [String] "Identity"
         def default_name
-          'Identity'
+          "Identity"
         end
       end
       # Header for the Alert-Info field.
@@ -1368,89 +1368,89 @@ module RSIP
       # Used by {.parse_line} to select the appropriate class for each header.
       # @return [HashWithIndifferentAccess{String => Class}]
       STANDARD_FORMAT = {
-        'to' => ToHeader,
-        'from' => FromHeader,
-        'contact' => ContactHeader,
-        'route' => RouteHeader,
-        'record-route' => RecordRouteHeader,
-        'cseq' => CSeqHeader,
-        'refer-to' => ReferToHeader,
-        'via' => ViaHeader,
-        'call-id' => CallIDHeader,
-        'p-asserted-identity' => PAssertedIdentityHeader,
-        'p-charge-info' => PChargeInfoHeader,
-        'p-preferred-identity' => PPreferredIdentityHeader,
-        'max-forwards' => MaxForwardsHeader,
-        'content-length' => ContentLengthHeader,
-        'content-type' => ContentTypeHeader,
-        'content-encoding' => ContentEncodingHeader,
-        'allow' => AllowHeader,
-        'accept' => AcceptHeader,
-        'accept-encoding' => AcceptEncodingHeader,
-        'accept-language' => AcceptLanguageHeader,
-        'expires' => ExpiresHeader,
-        'min-expires' => MinExpiresHeader,
-        'date' => DateHeader,
-        'require' => RequireHeader,
-        'proxy-require' => ProxyRequireHeader,
-        'unsupported' => UnsupportedHeader,
-        'supported' => SupportedHeader,
-        'subject' => SubjectHeader,
-        'user-agent' => UserAgentHeader,
-        'server' => ServerHeader,
-        'warning' => WarningHeader,
-        'reply-to' => ReplyToHeader,
-        'retry-after' => RetryAfterHeader,
-        'www-authenticate' => WWWAuthenticateHeader,
-        'authorization' => AuthorizationHeader,
-        'proxy-authenticate' => ProxyAuthenticateHeader,
-        'proxy-authorization' => ProxyAuthorizationHeader,
-        'identity' => IdentityHeader,
-        'alert-info' => AlertInfoHeader,
-        'call-info' => CallInfoHeader,
-        'error-info' => ErrorInfoHeader,
-        'in-reply-to' => InReplyToHeader,
-        'mime-version' => MIMEVersionHeader,
-        'organization' => OrganizationHeader,
-        'priority' => PriorityHeader,
-        'timestamp' => TimestampHeader,
-        'authentication-info' => AuthenticationInfoHeader,
-        'content-disposition' => ContentDispositionHeader,
-        'content-language' => ContentLanguageHeader,
-        'allow-events' => AllowEventsHeader,
-        'session-expires' => SessionExpiresHeader,
-        'rseq' => RSeqHeader,
-        'rack' => RAckHeader,
-        'min-se' => MinSEHeader,
-        'reason' => ReasonHeader,
-        'privacy' => PrivacyHeader,
-        'replaces' => ReplacesHeader,
-        'history-info' => HistoryInfoHeader,
-        'diversion' => DiversionHeader,
-        'refer-sub' => ReferSubHeader,
-        'event' => EventHeader,
-        'subscription-state' => SubscriptionStateHeader,
-        'sip-etag' => SIPETagHeader,
-        'sip-if-match' => SIPIfMatchHeader
+        "to" => ToHeader,
+        "from" => FromHeader,
+        "contact" => ContactHeader,
+        "route" => RouteHeader,
+        "record-route" => RecordRouteHeader,
+        "cseq" => CSeqHeader,
+        "refer-to" => ReferToHeader,
+        "via" => ViaHeader,
+        "call-id" => CallIDHeader,
+        "p-asserted-identity" => PAssertedIdentityHeader,
+        "p-charge-info" => PChargeInfoHeader,
+        "p-preferred-identity" => PPreferredIdentityHeader,
+        "max-forwards" => MaxForwardsHeader,
+        "content-length" => ContentLengthHeader,
+        "content-type" => ContentTypeHeader,
+        "content-encoding" => ContentEncodingHeader,
+        "allow" => AllowHeader,
+        "accept" => AcceptHeader,
+        "accept-encoding" => AcceptEncodingHeader,
+        "accept-language" => AcceptLanguageHeader,
+        "expires" => ExpiresHeader,
+        "min-expires" => MinExpiresHeader,
+        "date" => DateHeader,
+        "require" => RequireHeader,
+        "proxy-require" => ProxyRequireHeader,
+        "unsupported" => UnsupportedHeader,
+        "supported" => SupportedHeader,
+        "subject" => SubjectHeader,
+        "user-agent" => UserAgentHeader,
+        "server" => ServerHeader,
+        "warning" => WarningHeader,
+        "reply-to" => ReplyToHeader,
+        "retry-after" => RetryAfterHeader,
+        "www-authenticate" => WWWAuthenticateHeader,
+        "authorization" => AuthorizationHeader,
+        "proxy-authenticate" => ProxyAuthenticateHeader,
+        "proxy-authorization" => ProxyAuthorizationHeader,
+        "identity" => IdentityHeader,
+        "alert-info" => AlertInfoHeader,
+        "call-info" => CallInfoHeader,
+        "error-info" => ErrorInfoHeader,
+        "in-reply-to" => InReplyToHeader,
+        "mime-version" => MIMEVersionHeader,
+        "organization" => OrganizationHeader,
+        "priority" => PriorityHeader,
+        "timestamp" => TimestampHeader,
+        "authentication-info" => AuthenticationInfoHeader,
+        "content-disposition" => ContentDispositionHeader,
+        "content-language" => ContentLanguageHeader,
+        "allow-events" => AllowEventsHeader,
+        "session-expires" => SessionExpiresHeader,
+        "rseq" => RSeqHeader,
+        "rack" => RAckHeader,
+        "min-se" => MinSEHeader,
+        "reason" => ReasonHeader,
+        "privacy" => PrivacyHeader,
+        "replaces" => ReplacesHeader,
+        "history-info" => HistoryInfoHeader,
+        "diversion" => DiversionHeader,
+        "refer-sub" => ReferSubHeader,
+        "event" => EventHeader,
+        "subscription-state" => SubscriptionStateHeader,
+        "sip-etag" => SIPETagHeader,
+        "sip-if-match" => SIPIfMatchHeader
       }.with_indifferent_access
 
       # Mapping of single-letter compact SIP header names to their header classes.
       # RFC 3261 Section 20: compact forms are "v", "f", "t", "m", "i", "c", "l", "e", "k", "s".
       # @return [HashWithIndifferentAccess{String => Class}]
       COMPACT_FORMAT = {
-        'i' => CallIDHeader,
-        'm' => ContactHeader,
-        'l' => ContentLengthHeader,
-        'c' => ContentTypeHeader,
-        'e' => ContentEncodingHeader,
-        'f' => FromHeader,
-        's' => SubjectHeader,
-        'k' => SupportedHeader,
-        't' => ToHeader,
-        'u' => AllowEventsHeader,
-        'v' => ViaHeader,
-        'x' => SessionExpiresHeader,
-        'o' => EventHeader
+        "i" => CallIDHeader,
+        "m" => ContactHeader,
+        "l" => ContentLengthHeader,
+        "c" => ContentTypeHeader,
+        "e" => ContentEncodingHeader,
+        "f" => FromHeader,
+        "s" => SubjectHeader,
+        "k" => SupportedHeader,
+        "t" => ToHeader,
+        "u" => AllowEventsHeader,
+        "v" => ViaHeader,
+        "x" => SessionExpiresHeader,
+        "o" => EventHeader
       }.with_indifferent_access
 
       # Parses a single raw header line into the appropriate header object.

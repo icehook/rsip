@@ -47,11 +47,11 @@ module RSIP
       handlers = @state_mutex.synchronize { Array(@event_handlers[event]).dup }
 
       handlers.each do |handler|
-        begin
+        
           handler.call(*args)
         rescue StandardError => e
           log_handler_error(event, e)
-        end
+        
       end
 
       nil

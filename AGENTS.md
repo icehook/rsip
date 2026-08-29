@@ -24,7 +24,7 @@ RSpec config: `.rspec`, `spec_helper.rb` (RSpec 3, color, progress format).
 
 ## Dependencies
 
-**Core** (`require "rsip"`, Ruby >= 2.4): `activesupport >= 4.0`, `hashie >= 2.1.1`, `i18n >= 0.6.1`, `multi_json >= 1.1`.
+**Core** (`require "rsip"`, Ruby >= 3.0): `activesupport >= 4.0`, `hashie >= 2.1.1`, `i18n >= 0.6.1`, `multi_json >= 1.1`.
 
 **Agent** (`require "rsip/agent"`, Ruby >= 3.3, optional): `async ~> 2.0`, `async-io ~> 1.0`, `async-websocket ~> 0.26`, `io-event ~> 1.0`.
 
@@ -80,7 +80,7 @@ Not full RFC 3261 compliance. Prioritize real-world telecom correctness.
 
 Two tiers:
 
-- **Core** (`require "rsip"`): parsing, building, state machines. Ruby >= 2.4. No networking.
+- **Core** (`require "rsip"`): parsing, building, state machines. Ruby >= 3.0. No networking.
 - **Agent** (`require "rsip/agent"`): transport, registration, UA lifecycle. Ruby >= 3.3, async gems.
 
 Parsing flow:
@@ -168,7 +168,7 @@ Two locations: `/README.md` (quick start, API overview) and `/docs/` (deep guide
 
 File naming in `/docs/`: lowercase snake_case `.md`. No PascalCase or hyphens.
 
-Diataxis: each doc gets exactly one type — Tutorial, How-to, Reference, or Explanation. Add to `docs/README.md` index on creation.
+Diataxis: each doc gets exactly one type  --  Tutorial, How-to, Reference, or Explanation. Add to `docs/README.md` index on creation.
 
 ## Agent skills
 

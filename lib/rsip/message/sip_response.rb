@@ -39,7 +39,7 @@ module RSIP
         return unless @headers
 
         @headers.each do |header|
-          key = header.format == 'compact' ? header.default_name.downcase.to_sym : header.key.downcase.to_sym
+          key = header.format == "compact" ? header.default_name.downcase.to_sym : header.key.downcase.to_sym
 
           if !@headers_map.has_key?(key)
             @headers_map[key] = [header]

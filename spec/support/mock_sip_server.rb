@@ -37,13 +37,13 @@ module SpecSupport
 
       @udp_thread = Thread.new do
         loop do
-          begin
+          
             data, remote = @udp_socket.recvfrom(65535)
             @received_udp << data
             @udp_socket.send(@response_payload, 0, remote[3], remote[1])
           rescue IOError, Errno::EBADF
             break
-          end
+          
         end
       end
     end

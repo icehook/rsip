@@ -1,4 +1,4 @@
-require 'spec_helper'
+require "spec_helper"
 
 include RSIP::Message
 
@@ -29,12 +29,12 @@ describe RSIP::Message::PrackHelper do
     RSIP::Message.parse(raw)
   end
 
-  describe '.reliable_provisional?' do
-    it 'returns true for a 180 with RSeq and Require: 100rel' do
+  describe ".reliable_provisional?" do
+    it "returns true for a 180 with RSeq and Require: 100rel" do
       PrackHelper.reliable_provisional?(reliable_180).should == true
     end
 
-    it 'returns false for a 200 OK' do
+    it "returns false for a 200 OK" do
       raw = "SIP/2.0 200 OK\r\n" \
             "From: <sip:alice@example.com>;tag=a1\r\n" \
             "To: <sip:bob@example.com>;tag=b1\r\n" \
@@ -45,7 +45,7 @@ describe RSIP::Message::PrackHelper do
       PrackHelper.reliable_provisional?(ok).should == false
     end
 
-    it 'returns false for a 180 without RSeq header' do
+    it "returns false for a 180 without RSeq header" do
       raw = "SIP/2.0 180 Ringing\r\n" \
             "From: <sip:alice@example.com>;tag=a1\r\n" \
             "To: <sip:bob@example.com>;tag=b1\r\n" \
@@ -57,7 +57,7 @@ describe RSIP::Message::PrackHelper do
       PrackHelper.reliable_provisional?(resp).should == false
     end
 
-    it 'returns false for a 180 without Require: 100rel' do
+    it "returns false for a 180 without Require: 100rel" do
       raw = "SIP/2.0 180 Ringing\r\n" \
             "From: <sip:alice@example.com>;tag=a1\r\n" \
             "To: <sip:bob@example.com>;tag=b1\r\n" \
@@ -69,7 +69,7 @@ describe RSIP::Message::PrackHelper do
       PrackHelper.reliable_provisional?(resp).should == false
     end
 
-    it 'returns false for a 100 Trying (not a reliable provisional)' do
+    it "returns false for a 100 Trying (not a reliable provisional)" do
       raw = "SIP/2.0 100 Trying\r\n" \
             "From: <sip:alice@example.com>;tag=a1\r\n" \
             "To: <sip:bob@example.com>\r\n" \
@@ -83,7 +83,7 @@ describe RSIP::Message::PrackHelper do
     end
   end
 
-  describe '.build_prack' do
+  describe ".build_prack" do
     let(:provisional) { reliable_180 }
     let(:orig_invite) { invite_request }
 
@@ -92,64 +92,64 @@ describe RSIP::Message::PrackHelper do
         provisional,
         orig_invite,
         :cseq => 2,
-        :via => 'SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK-prk1'
+        :via => "SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK-prk1"
       )
     end
 
-    it 'returns a SIPRequest' do
+    it "returns a SIPRequest" do
       prack.should be_an_instance_of(SIPRequest)
     end
 
-    it 'uses PRACK as the method' do
-      prack.method.should == 'PRACK'
+    it "uses PRACK as the method" do
+      prack.method.should == "PRACK"
     end
 
-    it 'includes an RAck header with rseq cseq method' do
-      rack = prack.headers_by_key('rack').first
+    it "includes an RAck header with rseq cseq method" do
+      rack = prack.headers_by_key("rack").first
       rack.should_not be_nil
-      rack.value.should == '988789 1 INVITE'
+      rack.value.should == "988789 1 INVITE"
     end
 
-    it 'RAck parsed_value rseq matches provisional RSeq' do
-      rack = prack.headers_by_key('rack').first
-      rack.parsed_value.object['rseq'].should == 988789
+    it "RAck parsed_value rseq matches provisional RSeq" do
+      rack = prack.headers_by_key("rack").first
+      rack.parsed_value.object["rseq"].should == 988789
     end
 
-    it 'RAck parsed_value cseq matches original CSeq number' do
-      rack = prack.headers_by_key('rack').first
-      rack.parsed_value.object['cseq'].should == 1
+    it "RAck parsed_value cseq matches original CSeq number" do
+      rack = prack.headers_by_key("rack").first
+      rack.parsed_value.object["cseq"].should == 1
     end
 
-    it 'RAck parsed_value method matches original method' do
-      rack = prack.headers_by_key('rack').first
-      rack.parsed_value.object['method'].should == 'INVITE'
+    it "RAck parsed_value method matches original method" do
+      rack = prack.headers_by_key("rack").first
+      rack.parsed_value.object["method"].should == "INVITE"
     end
 
-    it 'copies From header from original invite' do
-      prack.headers_by_key('from').first.value.should include('sip:alice@example.com')
+    it "copies From header from original invite" do
+      prack.headers_by_key("from").first.value.should include("sip:alice@example.com")
     end
 
-    it 'copies To header from provisional response' do
-      prack.headers_by_key('to').first.value.should include('sip:bob@example.com')
+    it "copies To header from provisional response" do
+      prack.headers_by_key("to").first.value.should include("sip:bob@example.com")
     end
 
-    it 'copies Call-ID from original invite' do
-      prack.headers_by_key('call-id').first.value.should == 'prack-test@example.com'
+    it "copies Call-ID from original invite" do
+      prack.headers_by_key("call-id").first.value.should == "prack-test@example.com"
     end
 
-    it 'sets CSeq with PRACK method token' do
-      prack.headers_by_key('cseq').first.value.should == '2 PRACK'
+    it "sets CSeq with PRACK method token" do
+      prack.headers_by_key("cseq").first.value.should == "2 PRACK"
     end
 
-    it 'includes Via header when provided' do
-      prack.headers_by_key('via').first.value.should include('branch=z9hG4bK-prk1')
+    it "includes Via header when provided" do
+      prack.headers_by_key("via").first.value.should include("branch=z9hG4bK-prk1")
     end
 
-    it 'sets Content-Length to zero (no body)' do
-      prack.headers_by_key('content-length').first.value.to_i.should == 0
+    it "sets Content-Length to zero (no body)" do
+      prack.headers_by_key("content-length").first.value.to_i.should == 0
     end
 
-    it 'raises ArgumentError when provisional has no RSeq header' do
+    it "raises ArgumentError when provisional has no RSeq header" do
       no_rseq_raw = "SIP/2.0 180 Ringing\r\n" \
                     "From: <sip:alice@example.com>;tag=a1\r\n" \
                     "To: <sip:bob@example.com>;tag=b1\r\n" \
@@ -163,10 +163,10 @@ describe RSIP::Message::PrackHelper do
       end.to raise_error(ArgumentError, /RSeq/)
     end
 
-    it 'round-trips through serialization and parse' do
+    it "round-trips through serialization and parse" do
       reparsed = RSIP::Message.parse(prack.to_sip_string)
-      reparsed.method.should == 'PRACK'
-      reparsed.headers_by_key('rack').first.value.should == '988789 1 INVITE'
+      reparsed.method.should == "PRACK"
+      reparsed.headers_by_key("rack").first.value.should == "988789 1 INVITE"
     end
   end
 end

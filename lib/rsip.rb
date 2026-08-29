@@ -1,54 +1,54 @@
 $:.push File.dirname(__FILE__)
-require 'pp'
-require 'uri'
-require 'cgi'
-require 'multi_json'
-require 'rsip/version'
-require 'active_support/core_ext/hash/indifferent_access'
-require 'active_support/core_ext/object/blank'
-require 'hashie'
-require 'resolv'
-require 'rsip/tree'
-require 'rsip/exceptions'
-require 'rsip/message/headers/parsed_value'
-require 'rsip/message/headers/generic_header'
-require 'rsip/message/headers/header'
-require 'rsip/message/sip_uri'
-require 'rsip/message/tel_uri'
-require 'rsip/message/parser'
-require 'rsip/grammar'
-require 'rsip/message/resolver/backend'
-require 'rsip/message/resolver/backends/resolv_backend'
-require 'rsip/message/resolver/backends/dnsresolver_backend'
-require 'rsip/message/resolver'
-require 'rsip/resolver'
-require 'rsip/message'
-require 'rsip/message/framing'
-require 'rsip/message/body'
-require 'rsip/message/sip_request'
-require 'rsip/message/sip_response'
-require 'rsip/message/cancel_helper'
-require 'rsip/message/bye_helper'
-require 'rsip/message/message_helper'
-require 'rsip/message/prack_helper'
-require 'rsip/message/refer_helper'
-require 'rsip/message/session_timer_helper'
-require 'rsip/message/reason_helper'
-require 'rsip/message/privacy_helper'
-require 'rsip/message/replaces_helper'
-require 'rsip/message/refer_sub_helper'
-require 'rsip/message/subscribe_notify_helper'
-require 'rsip/message/options_handler'
-require 'rsip/dialog'
-require 'rsip/sdp'
-require 'rsip/response_code'
-require 'rsip/transaction'
-require 'rsip/auth'
-require 'rsip/proxy'
-require 'rsip/registrar'
-require 'rsip/refer_subscription'
-require 'rsip/subscription'
-require 'rsip/registration_set'
+require "pp"
+require "uri"
+require "cgi"
+require "multi_json"
+require "rsip/version"
+require "active_support/core_ext/hash/indifferent_access"
+require "active_support/core_ext/object/blank"
+require "hashie"
+require "resolv"
+require "rsip/tree"
+require "rsip/exceptions"
+require "rsip/message/headers/parsed_value"
+require "rsip/message/headers/generic_header"
+require "rsip/message/headers/header"
+require "rsip/message/sip_uri"
+require "rsip/message/tel_uri"
+require "rsip/message/parser"
+require "rsip/grammar"
+require "rsip/message/resolver/backend"
+require "rsip/message/resolver/backends/resolv_backend"
+require "rsip/message/resolver/backends/dnsresolver_backend"
+require "rsip/message/resolver"
+require "rsip/resolver"
+require "rsip/message"
+require "rsip/message/framing"
+require "rsip/message/body"
+require "rsip/message/sip_request"
+require "rsip/message/sip_response"
+require "rsip/message/cancel_helper"
+require "rsip/message/bye_helper"
+require "rsip/message/message_helper"
+require "rsip/message/prack_helper"
+require "rsip/message/refer_helper"
+require "rsip/message/session_timer_helper"
+require "rsip/message/reason_helper"
+require "rsip/message/privacy_helper"
+require "rsip/message/replaces_helper"
+require "rsip/message/refer_sub_helper"
+require "rsip/message/subscribe_notify_helper"
+require "rsip/message/options_handler"
+require "rsip/dialog"
+require "rsip/sdp"
+require "rsip/response_code"
+require "rsip/transaction"
+require "rsip/auth"
+require "rsip/proxy"
+require "rsip/registrar"
+require "rsip/refer_subscription"
+require "rsip/subscription"
+require "rsip/registration_set"
 
 # Top-level namespace for the RSIP SIP parsing and building library.
 #
@@ -67,59 +67,59 @@ module RSIP
   # RFC 3261 Section 21: Canonical mapping of SIP response status codes to reason phrases.
   # @return [Hash{Integer => String}]
   RESPONSE_CODES = {
-    100 => 'Trying',
-    180 => 'Ringing',
-    181 => 'Call Being Forwarded',
-    182 => 'Call Queued',
-    183 => 'Session Progress',
-    200 => 'OK',
-    202 => 'Accepted',
-    300 => 'Multiple Choices',
-    301 => 'Moved Permanently',
-    302 => 'Moved Temporarily',
-    305 => 'Use Proxy',
-    380 => 'Alternative Service',
-    400 => 'Bad Request',
-    401 => 'Unauthorized',
-    402 => 'Payment Required',
-    403 => 'Forbidden',
-    404 => 'Not Found',
-    405 => 'Method Not Allowed',
-    406 => 'Not Acceptable',
-    407 => 'Proxy Authentication Required',
-    408 => 'Request Timeout',
-    409 => 'Conflict',
-    410 => 'Gone',
-    411 => 'Length Required',
-    413 => 'Request Entity Too Large',
-    414 => 'Request URI Too Long',
-    415 => 'Unsupported Media Type',
-    416 => 'Unsupported URI Scheme',
-    420 => 'Bad Extension',
-    421 => 'Extension Required',
-    423 => 'Interval Too Brief',
-    480 => 'Temporarily Unavailable',
-    481 => 'Call/Transaction Does Not Exist',
-    482 => 'Loop Detected',
-    483 => 'Too Many Hops',
-    484 => 'Address Incomplete',
-    485 => 'Ambiguous',
-    486 => 'Busy Here',
-    487 => 'Request Terminated',
-    488 => 'Not Acceptable Here',
-    491 => 'Request Pending',
-    493 => 'Undecipherable',
-    500 => 'Server Internal Error',
-    501 => 'Not Implemented',
-    502 => 'Bad Gateway',
-    503 => 'Service Unavailable',
-    504 => 'Server Time-Out',
-    505 => 'Version Not Supported',
-    513 => 'Message Too Large',
-    600 => 'Busy Everywhere',
-    603 => 'Declined',
-    604 => 'Does Not Exist Anywhere',
-    605 => 'Not Acceptable'
+    100 => "Trying",
+    180 => "Ringing",
+    181 => "Call Being Forwarded",
+    182 => "Call Queued",
+    183 => "Session Progress",
+    200 => "OK",
+    202 => "Accepted",
+    300 => "Multiple Choices",
+    301 => "Moved Permanently",
+    302 => "Moved Temporarily",
+    305 => "Use Proxy",
+    380 => "Alternative Service",
+    400 => "Bad Request",
+    401 => "Unauthorized",
+    402 => "Payment Required",
+    403 => "Forbidden",
+    404 => "Not Found",
+    405 => "Method Not Allowed",
+    406 => "Not Acceptable",
+    407 => "Proxy Authentication Required",
+    408 => "Request Timeout",
+    409 => "Conflict",
+    410 => "Gone",
+    411 => "Length Required",
+    413 => "Request Entity Too Large",
+    414 => "Request URI Too Long",
+    415 => "Unsupported Media Type",
+    416 => "Unsupported URI Scheme",
+    420 => "Bad Extension",
+    421 => "Extension Required",
+    423 => "Interval Too Brief",
+    480 => "Temporarily Unavailable",
+    481 => "Call/Transaction Does Not Exist",
+    482 => "Loop Detected",
+    483 => "Too Many Hops",
+    484 => "Address Incomplete",
+    485 => "Ambiguous",
+    486 => "Busy Here",
+    487 => "Request Terminated",
+    488 => "Not Acceptable Here",
+    491 => "Request Pending",
+    493 => "Undecipherable",
+    500 => "Server Internal Error",
+    501 => "Not Implemented",
+    502 => "Bad Gateway",
+    503 => "Service Unavailable",
+    504 => "Server Time-Out",
+    505 => "Version Not Supported",
+    513 => "Message Too Large",
+    600 => "Busy Everywhere",
+    603 => "Declined",
+    604 => "Does Not Exist Anywhere",
+    605 => "Not Acceptable"
   }
 
   # Returns the canonical RFC 3261 response code mapping.

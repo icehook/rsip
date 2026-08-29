@@ -36,12 +36,12 @@ describe "SIPIT Torture Test Messages" do
       file_name = File.basename(file_path)
 
       it "handles #{file_name} without unexpected exceptions" do
-        begin
+        
           parsed = Message.parse(fixture(file_name))
           parsed.should be_a(RSIP::Message::SIPRequest).or be_a(RSIP::Message::SIPResponse)
         rescue SIPError, SIPParserError, RFCABNFError
           true.should == true
-        end
+        
       end
     end
   end

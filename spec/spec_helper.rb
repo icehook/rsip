@@ -1,11 +1,11 @@
 $:.push File.expand_path("../lib", __dir__)
-require 'bundler/setup'
-require 'rsip'
-require 'rsip/message/subscribe_notify_helper'
+require "bundler/setup"
+require "rsip"
+require "rsip/message/subscribe_notify_helper"
 
 include RSIP
 
-Dir[File.join(File.dirname(__FILE__), 'support/**/*.rb')].each { |f| require f }
+Dir[File.join(File.dirname(__FILE__), "support/**/*.rb")].each { |f| require f }
 
 # See http://rubydoc.info/gems/rspec-core/RSpec/Core/Configuration
 RSpec.configure do |config|
@@ -20,5 +20,5 @@ RSpec.configure do |config|
   # order dependency and want to debug it, you can fix the order by providing
   # the seed, which is printed after each run.
   #     --seed 1234
-  config.order = 'random'
+  config.order = "random"
 end

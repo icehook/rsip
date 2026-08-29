@@ -10,7 +10,7 @@ module RSIP
 
     # @param root [Node, nil] optional root node; creates a default root node when nil
     def initialize(root = nil)
-      @root = root || Node.new('root')
+      @root = root || Node.new("root")
     end
 
     # A single node in the tree.
@@ -91,7 +91,7 @@ module RSIP
       # @return [String]
       def to_s(indent = 0)
         sub_indent = indent + @key.to_s.length
-        @key.to_s + @children.map { |_k, v| '-' + v.to_s(sub_indent + 1) }.join("\n" + ' ' * sub_indent)
+        @key.to_s + @children.map { |_k, v| "-" + v.to_s(sub_indent + 1) }.join("\n" + " " * sub_indent)
       end
     end
   end

@@ -1,5 +1,69 @@
 # Overview
 
+## 0.6.2
+
+### Added
+
+* RFC 3261 Section 12 dialog state machine (`RSIP::Dialog`) with `from_uac`/`from_uas` factories, request routing, loose/strict routing fallback.
+* RFC 3261 Section 17 pure transaction FSMs (`RSIP::Transaction::InviteClient`, `InviteServer`, `NonInviteClient`, `NonInviteServer`) with `Result` value objects -- no I/O.
+* RFC 3261 Section 7.4 message body handling (`RSIP::Message::Body`) with `text_body`, `parsed_body`, `content` helpers.
+* RFC 3261 Section 7.5 message framing module (`RSIP::Message::Framing`) with CRLF validation.
+* RFC 3261 Section 22.2 / RFC 7616 digest auth (`RSIP::Auth::DigestChallenge`, `DigestResponse`) for 401/407 challenge/response.
+* RFC 3261 Section 16 proxy helpers (`RSIP::Proxy::ViaHelper`, `StatelessForwarder`) for Via add/remove/validate, Record-Route, Max-Forwards.
+* RFC 3261 Section 10 in-memory registrar with REGISTER processing and binding lookup.
+* RFC 3261 ABNF grammar rule system (`RSIP::Grammar`) -- token/rule/choice/sequence combinators with `define_rule`, `rule`, `validate`.
+* RFC 3263 DNS transport resolution: `TransportSelector`, `SRVResolver`, `FailoverCache` for NAPTR/SRV/A/AAAA lookups.
+* RFC 3261 response code class (`RSIP::ResponseCode`) with status category predicates.
+* RFC 4566 minimal SDP parser (`RSIP::SDP`) for media line and codec extraction.
+* RFC 8224/8225/8588 SHAKEN/STIR PASSporT and Identity helpers (`RSIP::Auth::ShakenStir`).
+* RFC 3262/3515/4028/3265/3428/3581/6026/3264/8866/8760/7118 helpers: PRACK, Refer, Session-Timer, Event/Subscription-State, MESSAGE, rport, GRUU.
+* Typed SIP header classes for Privacy, Replaces, History-Info, Diversion, Refer-Sub, Path, Service-Route, Accept-Contact, Reject-Contact, Request-Disposition, Resource-Priority, Security-Client/Server/Verify, SIP-ETag, SIP-If-Match.
+* `SIPRequest` telecom predicates: `dialcode`, `ani`, `rn`, `npdi`, `prefix`, `transaction_id`, `call_id`.
+* `SIPRequest#to_sip_string` / `SIPResponse#to_sip_string` serialization.
+* `RSIP::Tree` / `RSIP::CharTree` -- n-ary tree and character trie for prefix routing/pricing.
+* Copilot instructions and agent skills for code review, conventional commits, shell, security, performance, and Ruby MCP server generation.
+
+### Changed
+
+* **Minimum Ruby version raised to 3.0** -- core tier now requires Ruby >= 3.0 (previously >= 2.4). Agent tier unchanged at >= 3.3.
+* `SIPURI#regenerate` refactored -- eliminated double-allocation pattern.
+* `SIPRequest#request_uri` memoization -- fixed inverted `reload` parameter logic.
+* `SIPRequest#body` / `SIPResponse#body` memoized -- avoids re-splitting on every call.
+* `Parser.parse_uri` ASCII fast-path -- clean ASCII URIs skip UTF-8 normalization (3 fewer allocations).
+* `SIPURI#npdi?` / `SIPUser#npdi?` constant lookup -- replaces per-call array allocation.
+* `SIPRequest#_top_via_branch` O(1) hash lookup -- replaces linear `each_pair` scan.
+* Frozen regex constants across `Parser`, `Header`, `Message` for hot-path performance.
+* Shared frozen `EMPTY_OPTIONS` sentinel -- avoids per-call hash allocation.
+* Ruby 3.4 compatibility -- upgraded deps, removed deprecated APIs, fixed parser input mutation.
+* `STRICT_REQUEST_METHODS` derived from `Parser`, `CANONICAL_SIP_VERSION` frozen.
+* Removed stale `Naming/PredicatePrefix` block from `.rubocop_todo.yml`.
+* All project rules consolidated from `CLAUDE.md` into `AGENTS.md`.
+
+### Fixed
+
+* `RACK_REGEXP` zero rseq parsing.
+* `refer_to_uri` whitespace normalization.
+* `RSeq` regexp anchoring.
+* `session_timer` doc/nil coercion.
+* Gemspec/Gemfile dependencies to unblock test suite on modern Ruby.
+* YARD module-method references in `SessionTimerHelper`.
+
+### Infrastructure
+
+* Migrated 18 agent skills from `.github/skills/` to `.agents/skills/` -- agent-agnostic layout.
+* CI matrix updated to Ruby ["3.0", "3.2", "3.3", "3.4"] (removed 2.4, 2.7).
+* Updated `README.md` and `docs/README.md` references to point at `AGENTS.md`.
+* Trimmed `.github/copilot-instructions.md` and `.github/instructions/` to point at `AGENTS.md`.
+
+### Documentation
+
+* Comprehensive YARD documentation with RFC citations across all public APIs.
+* RFC implementation audit with priority ordering and status tracking.
+* RFC source text archive.
+* Architecture blueprint (C4 model) documenting core and agent tiers.
+* Benchmarking guide with CRuby/YJIT/JRuby comparisons.
+
+
 ## 0.6.1
 
 ### Changed
@@ -37,7 +101,7 @@
 
 ### Changed
 
-* Agent tier requires Ruby >= 3.3 and async gems (`async ~> 2.0`, `async-io ~> 1.0`, `async-websocket ~> 0.26`, `io-event ~> 1.0`). Core tier remains Ruby >= 2.4 compatible with no new dependencies.
+* Agent tier requires Ruby >= 3.3 and async gems (`async ~> 2.0`, `async-io ~> 1.0`, `async-websocket ~> 0.26`, `io-event ~> 1.0`). Core tier remains Ruby >= 3.0 compatible with no new dependencies.
 * `RSIP::Agent::Configuration` and `Agent` classes override `inspect` to prevent credential exposure in debug output
 
 ### Security

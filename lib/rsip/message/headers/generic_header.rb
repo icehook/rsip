@@ -14,7 +14,7 @@ module RSIP
       #   header.parsed_value  # => #<ParsedValue @object={...}>
       class GenericHeader
         # Default name returned when the subclass does not override {#default_name}.
-        DEFAULT_NAME = 'Generic-Header'
+        DEFAULT_NAME = "Generic-Header"
 
         # @return [String] raw header field name as it appears in the message
         # @return [String, nil] raw header field value as it appears in the message
@@ -40,12 +40,12 @@ module RSIP
           @line_number = options[:line_number]
           @parsed = options[:parsed] || false
 
-          @format = if options[:format] == 'standard' || (@key && STANDARD_FORMAT.keys.include?(@key.downcase))
-                      'standard'
-                    elsif options[:format] == 'compact' || (@key && COMPACT_FORMAT.keys.include?(@key.downcase))
-                      'compact'
+          @format = if options[:format] == "standard" || (@key && STANDARD_FORMAT.keys.include?(@key.downcase))
+                      "standard"
+                    elsif options[:format] == "compact" || (@key && COMPACT_FORMAT.keys.include?(@key.downcase))
+                      "compact"
                     else
-                      'standard'
+                      "standard"
                     end
         end
 

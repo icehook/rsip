@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-RSIP Ruby gem — SIP message parsing and building for real-world telecom.
+RSIP Ruby gem  --  SIP message parsing and building for real-world telecom.
 
 See `AGENTS.md` (repo root) for architecture, conventions, style, testing, and all project rules. This file holds only Claude Code session preferences.
 
@@ -15,7 +15,7 @@ ruby perf/bm.rb                      # benchmarks
 
 ## Architecture quick reference
 
-Two tiers: Core (no networking, Ruby >= 2.4) and Agent (transport, Ruby >= 3.3, async gems).
+Two tiers: Core (no networking, Ruby >= 3.0) and Agent (transport, Ruby >= 3.3, async gems).
 
 Parsing: `Message.parse()` → `SIPRequest`/`SIPResponse`. Headers lazy-parsed via `parsed_value`. SIPURI immutable via `regenerate`. CRLF framing throughout.
 

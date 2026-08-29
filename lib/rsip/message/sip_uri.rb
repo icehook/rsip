@@ -132,13 +132,13 @@ module RSIP
       # Returns the full URI string with all non-URI-safe characters percent-encoded.
       # @return [String]
       def uri_encode
-        full.gsub(%r{[^a-zA-Z0-9\-_.~:@/;=?&+,]}) { |c| '%%%02X' % c.ord }
+        full.gsub(%r{[^a-zA-Z0-9\-_.~:@/;=?&+,]}) { |c| "%%%02X" % c.ord }
       end
 
       # Returns the URI schema (e.g., "sip", "sips", "tel").
       # @return [String]
       def schema
-        @attributes[:schema] || ''
+        @attributes[:schema] || ""
       end
 
       # Returns the {SIPUser} object for the user part, or nil when absent.
@@ -155,13 +155,13 @@ module RSIP
       # Returns the URI password component, or empty string when absent.
       # @return [String]
       def password
-        @attributes[:password] || ''
+        @attributes[:password] || ""
       end
 
       # Returns the URI host component, or empty string when absent.
       # @return [String]
       def host
-        @attributes[:host] || ''
+        @attributes[:host] || ""
       end
 
       # Returns the URI port as an Integer, or nil when not set.
@@ -184,7 +184,7 @@ module RSIP
       # @param _uri_encode [Boolean] reserved for future URI-encoding support
       # @return [String]
       def params_string(_uri_encode = false)
-        params.collect { |k, v| v == '' || v.nil? ? k : "#{k}=#{v}" }.join(';')
+        params.collect { |k, v| v == "" || v.nil? ? k : "#{k}=#{v}" }.join(";")
       end
 
       # Returns the URI header hash (key => value).
@@ -197,7 +197,7 @@ module RSIP
       # @param _uri_encode [Boolean] reserved for future URI-encoding support
       # @return [String]
       def headers_string(_uri_encode = false)
-        headers.collect { |k, v| "#{k}=#{v}" }.join('&')
+        headers.collect { |k, v| "#{k}=#{v}" }.join("&")
       end
 
       # Performs a reverse DNS lookup for the host and returns the FQDN.
@@ -450,7 +450,7 @@ module RSIP
           a = [user]
           p = params_string
           a << p unless p.blank?
-          @attributes[:full] = !a.blank? ? a.join(';') : ''
+          @attributes[:full] = !a.blank? ? a.join(";") : ""
         end
 
         # Returns the full user string including parameters.
@@ -462,14 +462,14 @@ module RSIP
         # Returns the raw user string without parameters.
         # @return [String]
         def user
-          @attributes[:user] || ''
+          @attributes[:user] || ""
         end
 
         # Returns the user string. Alias for {#user}.
         # @param _uri_encode [Boolean] reserved for future use
         # @return [String]
         def user_string(_uri_encode = false)
-          user || ''
+          user || ""
         end
 
         # Returns the user parameter hash.
@@ -486,7 +486,7 @@ module RSIP
         # @param _uri_encode [Boolean] reserved for future use
         # @return [String]
         def params_string(_uri_encode = false)
-          params.collect { |k, v| v == '' || v.nil? ? k : "#{k}=#{v}" }.join(';')
+          params.collect { |k, v| v == "" || v.nil? ? k : "#{k}=#{v}" }.join(";")
         end
 
         # Returns the dialing prefix extracted from the user string.

@@ -1,35 +1,35 @@
-require 'spec_helper'
+require "spec_helper"
 
 include RSIP::Message
 
 describe RSIP::Message do
-  it 'should throw SIPError when message type not found' do
-    -> { Message.parse('testing') }.should raise_error(SIPError)
+  it "should throw SIPError when message type not found" do
+    -> { Message.parse("testing") }.should raise_error(SIPError)
   end
 
-  it 'should parse an INVITE and return a SIPRequest instance' do
+  it "should parse an INVITE and return a SIPRequest instance" do
     Message.parse(INVITE).should be_an_instance_of SIPRequest
   end
 
-  it 'should parse a REDIRECT and return a SIPResponse instance' do
+  it "should parse a REDIRECT and return a SIPResponse instance" do
     Message.parse(REDIRECT).should be_an_instance_of SIPResponse
   end
 
-  it 'should parse a INVITE_WITH_COMPACT_HEADERS and return a SIPRequest instance' do
+  it "should parse a INVITE_WITH_COMPACT_HEADERS and return a SIPRequest instance" do
     Message.parse(INVITE_WITH_COMPACT_HEADERS).should be_an_instance_of SIPRequest
   end
 
-  it 'should parse a INVITE_WITH_COMPACT_HEADERS and set headers to format=compact' do
+  it "should parse a INVITE_WITH_COMPACT_HEADERS and set headers to format=compact" do
     sr = Message.parse(INVITE_WITH_COMPACT_HEADERS)
-    to_header = sr.headers_by_key('to')[0]
-    to_header.serialize[0].should == 't'
+    to_header = sr.headers_by_key("to")[0]
+    to_header.serialize[0].should == "t"
   end
 
   it "parses request contract: method and request_uri from INVITE" do
     request = Message.parse(INVITE)
 
     request.should be_an_instance_of SIPRequest
-    request.method.should == 'INVITE'
+    request.method.should == "INVITE"
     request.request_uri.should be_an_instance_of SIPURI
   end
 
@@ -38,7 +38,7 @@ describe RSIP::Message do
 
     response.should be_an_instance_of SIPResponse
     response.status_code.should == 300
-    response.reason.should == 'Redirect'
+    response.reason.should == "Redirect"
   end
 
   it "preserves CRLF framing between header and body sections" do
@@ -49,13 +49,13 @@ describe RSIP::Message do
   it "maps compact headers to canonical keys for lookup" do
     request = Message.parse(INVITE_WITH_COMPACT_HEADERS)
 
-    request.headers_by_key('to').should_not be_empty
-    request.headers_by_key('from').should_not be_empty
-    request.headers_by_key('via').should_not be_empty
-    request.headers_by_key('contact').should_not be_empty
-    request.headers_by_key('call-id').should_not be_empty
-    request.headers_by_key('content-type').should_not be_empty
-    request.headers_by_key('content-length').should_not be_empty
+    request.headers_by_key("to").should_not be_empty
+    request.headers_by_key("from").should_not be_empty
+    request.headers_by_key("via").should_not be_empty
+    request.headers_by_key("contact").should_not be_empty
+    request.headers_by_key("call-id").should_not be_empty
+    request.headers_by_key("content-type").should_not be_empty
+    request.headers_by_key("content-length").should_not be_empty
   end
 
   it "supports strict mode at top-level parse" do
@@ -90,8 +90,8 @@ describe RSIP::Message do
   end
 
   # ===== Content-Length Framing & Body Handling =====
-  describe 'Content-Length framing and body extraction' do
-    it 'should extract body correctly when Content-Length matches' do
+  describe "Content-Length framing and body extraction" do
+    it "should extract body correctly when Content-Length matches" do
       body = "v=0\r\no=user1 53655765 2353687637 IN IP4 128.3.4.5\r\n"
       msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
 
@@ -99,7 +99,7 @@ describe RSIP::Message do
       request.body.should == body
     end
 
-    it 'should preserve exact body bytes when Content-Length is specified' do
+    it "should preserve exact body bytes when Content-Length is specified" do
       body = "Test body with\r\nCRLF line endings"
       msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
 
@@ -107,27 +107,27 @@ describe RSIP::Message do
       request.body.should == body
     end
 
-    it 'should handle zero Content-Length (no body)' do
+    it "should handle zero Content-Length (no body)" do
       msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: 0\r\n\r\n"
 
       request = Message.parse(msg)
       request.body.should be_empty
     end
 
-    it 'should handle missing Content-Length with no body' do
+    it "should handle missing Content-Length with no body" do
       msg = "INVITE sip:user@example.com SIP/2.0\r\nVia: SIP/2.0/UDP 10.0.0.1\r\n\r\n"
 
       request = Message.parse(msg)
       request.body.should be_empty
     end
 
-    it 'should reject Content-Length mismatch with less body than stated in strict mode' do
+    it "should reject Content-Length mismatch with less body than stated in strict mode" do
       msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: 100\r\n\r\nshortbody"
 
       lambda { Message.parse(msg, :strict => true) }.should raise_error(SIPError)
     end
 
-    it 'should accept Content-Length mismatch in lenient mode (body returned as-is)' do
+    it "should accept Content-Length mismatch in lenient mode (body returned as-is)" do
       msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: 4\r\n\r\nlongerbody"
 
       request = Message.parse(msg, :strict => false)
@@ -135,7 +135,7 @@ describe RSIP::Message do
       request.body.should == "longerbody"
     end
 
-    it 'should handle Content-Length: 0 with trailing data' do
+    it "should handle Content-Length: 0 with trailing data" do
       msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: 0\r\n\r\ntrailing data"
 
       request = Message.parse(msg)
@@ -143,7 +143,7 @@ describe RSIP::Message do
       request.body.should == "trailing data"
     end
 
-    it 'should parse body with binary/non-UTF8 data when Content-Length is correct' do
+    it "should parse body with binary/non-UTF8 data when Content-Length is correct" do
       binary_body = "binary\x00\x01\x02"
       msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{binary_body.bytesize}\r\n\r\n#{binary_body}"
 
@@ -151,7 +151,7 @@ describe RSIP::Message do
       request.body.should_not be_nil
     end
 
-    it 'should split message at CRLF CRLF boundary correctly' do
+    it "should split message at CRLF CRLF boundary correctly" do
       body = "body content"
       msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
 
@@ -159,7 +159,7 @@ describe RSIP::Message do
       request.body.should == body
     end
 
-    it 'should handle message with multiple header lines before body' do
+    it "should handle message with multiple header lines before body" do
       body = "test"
       msg = "INVITE sip:user@example.com SIP/2.0\r\nVia: SIP/2.0/UDP 10.0.0.1\r\nFrom: <sip:user@example.com>\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
 
@@ -167,17 +167,17 @@ describe RSIP::Message do
       request.body.should == body
     end
 
-    it 'should extract Content-Length header value correctly' do
+    it "should extract Content-Length header value correctly" do
       body = "test"
       msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
 
       request = Message.parse(msg)
-      content_length_header = request.headers_by_key('content-length').first
+      content_length_header = request.headers_by_key("content-length").first
       # ContentLengthHeader is a GenericHeader-based class, value is the raw string
       content_length_header.value.should == body.bytesize.to_s
     end
 
-    it 'should handle Content-Length with leading zeros' do
+    it "should handle Content-Length with leading zeros" do
       body = "x"
       msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: 001\r\n\r\n#{body}"
 
@@ -185,7 +185,7 @@ describe RSIP::Message do
       request.body.should == body
     end
 
-    it 'should handle body that contains CRLF sequences' do
+    it "should handle body that contains CRLF sequences" do
       body = "line1\r\nline2\r\nline3"
       msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
 
@@ -193,7 +193,7 @@ describe RSIP::Message do
       request.body.should == body
     end
 
-    it 'should handle body with single LF (non-compliant but tolerated)' do
+    it "should handle body with single LF (non-compliant but tolerated)" do
       body = "line1\nline2"
       msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
 
@@ -201,7 +201,7 @@ describe RSIP::Message do
       request.body.should == body
     end
 
-    it 'should preserve whitespace in body exactly' do
+    it "should preserve whitespace in body exactly" do
       body = "  leading and trailing  "
       msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
 
@@ -209,7 +209,7 @@ describe RSIP::Message do
       request.body.should == body
     end
 
-    it 'should handle large Content-Length value' do
+    it "should handle large Content-Length value" do
       body = "x" * 10000
       msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
 
@@ -217,20 +217,20 @@ describe RSIP::Message do
       request.body.should == body
     end
 
-    it 'should enforce Content-Length in strict mode when mismatch with extra body' do
+    it "should enforce Content-Length in strict mode when mismatch with extra body" do
       body = "short"
       msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: 3\r\n\r\n#{body}"
 
       lambda { Message.parse(msg, :strict => true) }.should raise_error(SIPError)
     end
 
-    it 'should enforce Content-Length in strict mode when less body provided' do
+    it "should enforce Content-Length in strict mode when less body provided" do
       msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: 100\r\n\r\nshortbody"
 
       lambda { Message.parse(msg, :strict => true) }.should raise_error(SIPError)
     end
 
-    it 'should handle response message body the same way as request' do
+    it "should handle response message body the same way as request" do
       body = "test body"
       msg = "SIP/2.0 200 OK\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
 
@@ -238,7 +238,7 @@ describe RSIP::Message do
       response.body.should == body
     end
 
-    it 'should not split on CRLF CRLF if it appears within body bounds' do
+    it "should not split on CRLF CRLF if it appears within body bounds" do
       # Simulate body that contains CRLF CRLF
       body_with_crlf_crlf = "part1\r\n\r\npart2"
       msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: #{body_with_crlf_crlf.bytesize}\r\n\r\n#{body_with_crlf_crlf}"

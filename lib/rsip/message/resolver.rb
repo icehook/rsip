@@ -33,20 +33,20 @@ module RSIP
       # TLS uses "_tcp" because SIPS/TLS runs over TCP (RFC 3261 Section 26.2.2).
       # @return [Hash{Symbol => String}]
       TRANSPORT_TO_SRV = {
-        :udp => '_udp',
-        :tcp => '_tcp',
-        :sctp => '_sctp',
-        :tls => '_tcp'
+        :udp => "_udp",
+        :tcp => "_tcp",
+        :sctp => "_sctp",
+        :tls => "_tcp"
       }
 
       # Maps NAPTR service field values to transport symbols per RFC 3263 Section 4.1.
       # RFC 3263 Section 4.1 Table 1: SIP+D2U => UDP, SIP+D2T => TCP, SIPS+D2T => TLS.
       # @return [Hash{String => Symbol}]
       NAPTR_SERVICE_TO_TRANSPORT = {
-        'SIP+D2U' => :udp,
-        'SIP+D2T' => :tcp,
-        'SIP+D2S' => :sctp,
-        'SIPS+D2T' => :tls
+        "SIP+D2U" => :udp,
+        "SIP+D2T" => :tcp,
+        "SIP+D2S" => :sctp,
+        "SIPS+D2T" => :tls
       }
 
       # Resolves a SIP URI to an ordered list of transport candidates.
@@ -73,7 +73,7 @@ module RSIP
         uri = Parser.value_to_sip_uri(uri_or_string)
         return [] unless uri
 
-        target = uri.params['maddr'] || uri.host
+        target = uri.params["maddr"] || uri.host
         return [] if target.nil? || target.empty?
 
         transport = requested_transport(uri, options)
@@ -131,11 +131,11 @@ module RSIP
       def requested_transport(uri, options = {})
         options = (options || {}).with_indifferent_access
 
-        if uri.schema.to_s.downcase == 'sips'
+        if uri.schema.to_s.downcase == "sips"
           return :tls
         end
 
-        requested = (uri.params['transport'] || options[:transport]).to_s.downcase
+        requested = (uri.params["transport"] || options[:transport]).to_s.downcase
         return nil if requested.empty?
 
         requested.to_sym
@@ -155,7 +155,7 @@ module RSIP
         options = (options || {}).with_indifferent_access
         supported = options[:supported_transports] || %i[udp tcp tls sctp]
 
-        if uri.schema.to_s.downcase == 'sips'
+        if uri.schema.to_s.downcase == "sips"
           %i[tls]
         else
           supported.collect { |t| t.to_sym }
@@ -219,8 +219,8 @@ module RSIP
       # @param transport [Symbol] transport to use
       # @return [Array<Hash>] ordered candidates
       def srv_or_host_candidates(backend, schema, target, transport)
-        service = schema.to_s.downcase == 'sips' || transport == :tls ? '_sips' : '_sip'
-        proto = TRANSPORT_TO_SRV[transport] || '_udp'
+        service = schema.to_s.downcase == "sips" || transport == :tls ? "_sips" : "_sip"
+        proto = TRANSPORT_TO_SRV[transport] || "_udp"
         srv_name = "#{service}.#{proto}.#{target}"
 
         srv_candidates = records_to_candidates(backend.lookup_srv(srv_name), transport, :srv)

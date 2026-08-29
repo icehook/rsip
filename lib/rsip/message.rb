@@ -59,7 +59,7 @@ module RSIP
     # @see .deep_parse
     def parse(data, options = {})
       options = (options.nil? || options.empty?) ? Parser::EMPTY_OPTIONS : options.with_indifferent_access
-      raise SIPError.new('Bad Message Type') if data.nil? || data.empty?
+      raise SIPError.new("Bad Message Type") if data.nil? || data.empty?
 
       # RFC 3261 s.7.1 requires CRLF; we accept bare LF for real-world compatibility.
       data = _normalize_line_endings(data)
@@ -71,7 +71,7 @@ module RSIP
       first_line = nil
 
       header_block = data.split("\r\n\r\n")[0]
-      raise SIPError.new('Bad Message Type') if header_block.nil?
+      raise SIPError.new("Bad Message Type") if header_block.nil?
 
       header_block.each_line("\r\n") do |line|
         next if line.blank?
@@ -271,7 +271,7 @@ module RSIP
       elsif heading[:response]
         SIPResponse.new data, heading[:response], headers
       else
-        raise SIPError.new 'Bad Message Type'
+        raise SIPError.new "Bad Message Type"
       end
     end
 
@@ -340,15 +340,15 @@ module RSIP
     # @return [void]
     # @raise [SIPError] if Content-Length is non-numeric or does not match body bytesize
     def _validate_content_length!(message)
-      content_length = _first_header_for(message, 'content-length')
+      content_length = _first_header_for(message, "content-length")
       return unless content_length
 
       value = content_length.value.to_s.strip
-      raise SIPError.new('Bad Message Type') unless value.match?(/^\d+$/)
+      raise SIPError.new("Bad Message Type") unless value.match?(/^\d+$/)
 
-      body = message.data.to_s.split("\r\n\r\n", 2)[1] || ''
+      body = message.data.to_s.split("\r\n\r\n", 2)[1] || ""
       declared = value.to_i
-      raise SIPError.new('Bad Message Type') unless declared == body.bytesize
+      raise SIPError.new("Bad Message Type") unless declared == body.bytesize
     end
 
     # @param message [SIPRequest]
@@ -357,14 +357,14 @@ module RSIP
     def _validate_cseq_for_request!(message)
       return unless message.is_a?(SIPRequest)
 
-      cseq = _first_header_for(message, 'cseq')
+      cseq = _first_header_for(message, "cseq")
       return unless cseq
 
       parsed = cseq.parsed_value && cseq.parsed_value.object
-      raise SIPError.new('Bad Message Type') unless parsed.is_a?(Hash)
+      raise SIPError.new("Bad Message Type") unless parsed.is_a?(Hash)
 
-      method = parsed['method']
-      raise SIPError.new('Bad Message Type') if method.nil? || method != message.method
+      method = parsed["method"]
+      raise SIPError.new("Bad Message Type") if method.nil? || method != message.method
     end
 
     # @param message [SIPRequest, SIPResponse]

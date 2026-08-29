@@ -18,7 +18,7 @@ RSpec.describe RSIP::Auth::ShakenStir do
     cert.public_key = OpenSSL::PKey.read(key.to_pem)
     cert.not_before = Time.now - 60
     cert.not_after = Time.now + 3600
-    cert.sign(key, OpenSSL::Digest.new('SHA256'))
+    cert.sign(key, OpenSSL::Digest.new("SHA256"))
     cert.to_pem
   end
 

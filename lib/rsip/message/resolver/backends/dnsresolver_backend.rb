@@ -35,7 +35,7 @@ module RSIP
             return [] unless resolver
 
             # dnsresolver currently returns replacement strings for NAPTR records.
-            resolver.resolve(domain, :type => 'NAPTR').addresses.collect do |replacement|
+            resolver.resolve(domain, :type => "NAPTR").addresses.collect do |replacement|
               {
                 :order => 0,
                 :preference => 0,
@@ -58,7 +58,7 @@ module RSIP
             resolver = build_dnsresolver
             return [] unless resolver
 
-            resolver.resolve(name, :type => 'A').addresses
+            resolver.resolve(name, :type => "A").addresses
           rescue StandardError
             []
           end
@@ -84,7 +84,7 @@ module RSIP
           private
 
           def build_dnsresolver
-            require 'dnsresolver'
+            require "dnsresolver"
             DNSResolver::Resolver.new(@options)
           rescue LoadError
             nil
