@@ -128,7 +128,7 @@ Cited for grammar, history, or test material. Nothing implements them.
 | [2396](https://www.rfc-editor.org/rfc/rfc2396) | `lib/rsip/message/parser.rb` | Generic URI syntax background. |
 | [2327](https://www.rfc-editor.org/rfc/rfc2327) | `lib/rsip/sdp.rb` | Obsolete predecessor to RFC 4566 and 8866. |
 | [4566](https://www.rfc-editor.org/rfc/rfc4566) | `lib/rsip/sdp.rb` | Obsoleted by RFC 8866; still the section numbering the code cites. |
-| [4475](https://www.rfc-editor.org/rfc/rfc4475) | `spec/support/sipit/` | SIP torture test fixtures. Validation coverage, not an implementation. |
+| [4475](https://www.rfc-editor.org/rfc/rfc4475) | `spec/support/sipit/` | SIP torture test fixtures. Validation coverage, not an implementation. Coverage: oversized message with many Via headers -> RFC 4475 3.1.1.7; message with no Content-Length but body present -> RFC 3261 7.3; Content-Length exceeding actual body -> RFC 4475 3.1.2.2; header line with no colon -> RFC 3261 7.3; header with empty value -> RFC 3261 7.3; multiple header lines with the same key -> RFC 3261 7.3.1/20.42; unusual URI schemes in headers -> RFC 3261 19.1.1/20.19; very long header value -> RFC 4475 3.1.1.7; non-UTF-8 bytes in URI -> RFC 3261 7.2/19.1.2; tab-indented continuation lines -> RFC 3261 7.3.1 |
 | [2543](https://www.rfc-editor.org/rfc/rfc2543) | `lib/rsip/dialog.rb` | Historical context for strict vs. loose routing. |
 | [2617](https://www.rfc-editor.org/rfc/rfc2617) | | Obsoleted by RFC 7616. Present as a text file for cross-reference only. |
 | [7118](https://www.rfc-editor.org/rfc/rfc7118) | `lib/rsip/transport/websocket.rb` | WebSocket subprotocol for SIP. One frame per message, with a connection state machine. Agent tier. |

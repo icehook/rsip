@@ -94,3 +94,37 @@ describe "SIPIT Torture Test Messages" do
     end
   end
 end
+
+describe "RFC 4475 coverage manifest" do
+  RFC_INDEX_PATH = File.expand_path("../../../../docs/rfc_index.md", __dir__).freeze
+  RFC4475_TORTURE_SPEC_PATH = File.expand_path("rfc4475_torture_spec.rb", __dir__).freeze
+
+  def rfc4475_section_mapping
+    row = File.read(RFC_INDEX_PATH).lines.find { |line| line.include?("[4475]") }
+    row.should_not be_nil, "docs/rfc_index.md must carry an RFC 4475 row"
+
+    coverage = row[/Coverage: (.+)\|/, 1]
+    coverage.should_not be_nil,
+      "the RFC 4475 row in docs/rfc_index.md must carry a Coverage: case -> section mapping"
+
+    coverage.split("; ").map { |pair| pair.split(" -> ", 2) }.to_h
+  end
+
+  def rfc4475_torture_describes
+    File.read(RFC4475_TORTURE_SPEC_PATH).scan(/^  describe "([^"]+)" do/).flatten
+  end
+
+  it "maps every RFC 4475 torture describe block to exactly one index section" do
+    mapping = rfc4475_section_mapping
+    describes = rfc4475_torture_describes
+
+    unmapped = describes - mapping.keys
+    unmapped.should be_empty,
+      "RFC 4475 torture describe blocks missing from the index: #{unmapped.join(", ")}"
+    extra = mapping.keys - describes
+    extra.should be_empty,
+      "RFC 4475 index entries without a torture describe block: #{extra.join(", ")}"
+    mapping.size.should eq(describes.size),
+      "the RFC 4475 index row must list each torture case exactly once"
+  end
+end
