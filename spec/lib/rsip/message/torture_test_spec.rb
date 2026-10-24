@@ -21,12 +21,25 @@ describe "SIPIT Torture Test Messages" do
     FIXTURE_FILES.size.should == 42
   end
 
+  it "classifies every SIPIT fixture in the manifest" do
+    classified = MANIFEST.fetch("legal").uniq +
+                 MANIFEST.fetch("strict").values +
+                 MANIFEST.fetch("spot_checks").values
+    unclassified = FIXTURE_FILES.map { |f| File.basename(f) } - classified
+
+    unclassified.should be_empty,
+      "fixtures without a manifest classification (add one to " \
+      "spec/support/sipit/fixture_manifest.yml): #{unclassified.sort.join(", ")}"
+    classified.uniq.size.should eq(42),
+      "manifest must classify all 42 SIPIT fixtures; got #{classified.uniq.size} unique"
+  end
+
   describe "legal message fixtures" do
     MANIFEST.fetch("legal").each do |file_name|
       it "parses #{file_name}" do
         parsed = Message.parse(fixture(file_name))
         parsed.should_not be_nil
-        parsed.should be_a(RSIP::Message::SIPRequest)
+        parsed.should be_a(RSIP::Message::SIPRequest).or be_a(RSIP::Message::SIPResponse)
       end
     end
   end

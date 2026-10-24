@@ -3,6 +3,9 @@ require "spec_helper"
 include RSIP::Message
 
 describe "RFC 4475 torture" do
+  # RFC 4475 Section 3.1.1.7: Long Values in Header Fields. Robustness case:
+  # 50 Via lines exercising repeated-header accumulation (the RFC example
+  # longreq uses the same Via-stacking pattern).
   # ---------------------------------------------------------------------------
   # Oversized message with many Via headers
   # ---------------------------------------------------------------------------
@@ -28,6 +31,10 @@ describe "RFC 4475 torture" do
     end
   end
 
+  # RFC 4475 Section 3.1.2.2: Content Length Larger Than Message. Contrast
+  # case: an absent Content-Length is a plain framing ambiguity, not the
+  # oversized-length error from the RFC example; lenient mode consumes the
+  # body as available.
   # ---------------------------------------------------------------------------
   # No Content-Length but body present (lenient mode)
   # ---------------------------------------------------------------------------
@@ -49,6 +56,8 @@ describe "RFC 4475 torture" do
     end
   end
 
+  # RFC 4475 Section 3.1.2.2: Content Length Larger Than Message (lenient
+  # mode: extract what is available rather than fail framing).
   # ---------------------------------------------------------------------------
   # Content-Length exceeding actual body (lenient mode)
   # ---------------------------------------------------------------------------
@@ -69,6 +78,9 @@ describe "RFC 4475 torture" do
     end
   end
 
+  # RFC 3261 Section 7.3: a header field MUST have a colon after its name
+  # (message-header = field-name ":" [field-value]). Robustness case: line
+  # missing the colon is skipped in lenient mode, not an RFC 4475 case.
   # ---------------------------------------------------------------------------
   # Header line with no colon (lenient mode skips it)
   # ---------------------------------------------------------------------------
@@ -89,6 +101,8 @@ describe "RFC 4475 torture" do
     end
   end
 
+  # RFC 3261 Section 7.3: field-value may be empty ("Header: \r\n").
+  # Robustness case; not an RFC 4475 scenario.
   # ---------------------------------------------------------------------------
   # Header with empty value ("Header: \r\n")
   # ---------------------------------------------------------------------------
@@ -113,6 +127,9 @@ describe "RFC 4475 torture" do
     end
   end
 
+  # RFC 3261 Section 7.3.1 / 20.42: repeated header fields combine in order;
+  # Via is a multi-value field, so repetition is valid, unlike the duplicate
+  # singleton fields of RFC 4475 Section 3.3.8. Robustness case.
   # ---------------------------------------------------------------------------
   # Multiple header lines with the same key
   # ---------------------------------------------------------------------------
@@ -136,6 +153,9 @@ describe "RFC 4475 torture" do
     end
   end
 
+  # RFC 3261 Sections 19.1.1 / 20.19: Contact may carry pres:/im: URIs
+  # outside the RFC 3261 grammar. Robustness case; contrasts with RFC 4475
+  # Section 3.3.2 (unknown scheme in the Request-URI).
   # ---------------------------------------------------------------------------
   # Unusual but valid URI schemes in headers
   # ---------------------------------------------------------------------------
@@ -160,6 +180,7 @@ describe "RFC 4475 torture" do
     end
   end
 
+  # RFC 4475 Section 3.1.1.7: Long Values in Header Fields (10k+ char value).
   # ---------------------------------------------------------------------------
   # Very long header value (10000+ chars)
   # ---------------------------------------------------------------------------
@@ -182,6 +203,9 @@ describe "RFC 4475 torture" do
     end
   end
 
+  # RFC 3261 Section 7.2 / 19.1.2: SIP messages are UTF-8; a raw non-UTF-8
+  # byte is outside the RFC. Robustness case in lenient mode; no RFC 4475
+  # counterpart, and behavior is documented in the AGENTS.md parse contract.
   # ---------------------------------------------------------------------------
   # Non-UTF-8 bytes in URI
   # ---------------------------------------------------------------------------
@@ -203,6 +227,8 @@ describe "RFC 4475 torture" do
     end
   end
 
+  # RFC 3261 Section 7.3.1: header field line folding with HTAB continuation
+  # (not in RFC 4475; filed here as a parser robustness case).
   # ---------------------------------------------------------------------------
   # Tab-indented continuation lines (RFC 3261 Section 7.3.1)
   # ---------------------------------------------------------------------------
