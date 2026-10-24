@@ -203,7 +203,7 @@ describe "RFC 4475 coverage manifest" do
     mapping = rfc4475_section_mapping
     spec_text = File.read(RFC4475_TORTURE_SPEC_PATH)
 
-    normalize = ->(s) { s.gsub(/\bSections?\b/, "").gsub(/\s*\/\s*/, "/").gsub(/\s+/, " ").strip }
+    normalize = ->(s) { s.gsub(/\bSections?\b/, "").gsub(%r{\s*/\s*}, "/").gsub(/\s+/, " ").strip }
 
     mapping.each do |case_name, section|
       block_start = spec_text.index("  describe #{case_name.inspect} do")

@@ -1,6 +1,6 @@
 # Overview
 
-## Unreleased
+## 0.8.0
 
 ### Changed
 
@@ -13,6 +13,8 @@
 * `Privacy` header values are parsed on `;` per RFC 3323 Section 4.2 (`priv-value *(";" priv-value)`), not on `,`. `Privacy: id;header` previously yielded the single token `"id;header"`, so `PrivacyHelper.id_privacy?` returned false for a well-formed header and `private?` misreported `Privacy: none;id`. `PrivacyHelper.add_privacy` now emits `id;critical` rather than `id, critical`. Reads still accept `,` as a sender error: Privacy is not a comma-separated list header, so RFC 3261 Section 7.3.1 never folds several onto one line and a comma cannot be a legal list. Affects `PrivacyHelper.privacy_types`, `.private?`, `.id_privacy?`, `.add_privacy`, and `Header::PrivacyHeader#parsed_value`.
 
 ### Added
+
+* RFC-enforcement test guards: `spec/support/sipit/fixture_manifest.yml` now classifies all 42 SIPit torture fixtures (`legal` / `strict` / `spot_checks`) with a completeness gate, every `strict`-bucket fixture has an explicit per-option strict-mode outcome assertion, and `docs/rfc_index.md`'s RFC 4475 row pins each `rfc4475_torture_spec.rb` case to its RFC section (cross-checked by spec). Duplicate `To`/`Call-ID` (RFC 4475 3.3.8) and unterminated-quote (3.1.2.6) validation remain unimplemented; test12/test19 assert acceptance and document the gaps.
 
 * `Header.tokenize_privacy_values` and the `PRIVACY_VALUE_SEPARATOR` / `PRIVACY_VALUE_SEPARATOR_REGEXP` constants, so the typed header and the helper share one RFC 3323 splitting rule.
 * `to_h` / `from_h` serialization for all stateful objects: `Dialog`, `Registration::Client`, `RegistrationSet`, `Outbound::Flow`, `Outbound::KeepAlive`, `ReferSubscription`, `Subscription`, and the four transaction FSMs (`InviteClient`, `InviteServer`, `NonInviteClient`, `NonInviteServer`). Every object now exports a JSON-safe Hash with String keys and a version field, and can be reconstructed from that Hash. Adds the 11 objects that were missing from the Redis-ready serialization contract (see `AGENTS.md` -- Redis-ready serialization). `SIPRequest`, `SIPResponse`, and `Result` structs remain pre-existing gaps.

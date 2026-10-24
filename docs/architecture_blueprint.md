@@ -1,13 +1,14 @@
 # RSIP Project Architecture Blueprint
 
-> Generated: 2026-08-30
-> Version: 0.7.0
+> Generated: 2026-10-24
+> Version: 0.8.0
 > Language: Ruby (gem)
 > RFC basis: RFC 3261 (SIP core), RFC 3263 (DNS/SRV), RFC 3264 (offer/answer), RFC 3262 (PRACK),
 > RFC 3323 (privacy), RFC 3326 (Reason), RFC 3428 (MESSAGE), RFC 3515 (REFER), RFC 3581 (rport),
 > RFC 3891 (Replaces), RFC 3966 (tel URI), RFC 4028 (session timers), RFC 4488 (Refer-Sub),
 > RFC 4566/8866 (SDP), RFC 5626 (outbound), RFC 6026 (INVITE client), RFC 6665 (SUBSCRIBE/NOTIFY),
-> RFC 7118 (WebSocket), RFC 7616 (digest), RFC 8224/8225/8588 (SHAKEN/STIR)
+> RFC 7118 (WebSocket), RFC 7616 (digest), RFC 8224/8225/8588 (SHAKEN/STIR),
+> RFC 3311 (UPDATE), RFC 6665 (subscriptions)
 
 ---
 
@@ -38,7 +39,7 @@ authentication, DNS resolution). It intentionally does not aim for full RFC 3261
 instead it prioritises real-world telecom correctness: carrier-grade routing fields (ANI, RN, NPDI,
 dial codes), tolerant parsing of malformed or non-UTF-8 input, and compact-header support.
 
-**Current version:** 0.7.0 | **Author:** klarrimore@icehook.com | **Lines of code:** ~14,950 across 84 files in `lib/`, ~22,700 across 90 spec files
+**Current version:** 0.8.0 | **Author:** klarrimore@icehook.com | **Lines of code:** ~14,950 across 84 files in `lib/`, ~22,700 across 90 spec files
 
 ### Guiding Principles
 
@@ -662,6 +663,9 @@ environment variable.
 
 **File:** `lib/rsip/grammar.rb` + `sip_grammar.rb` + 4 combinator files | **Total lines:** 524
 
+**Registered rules:** 9 (`:sip_version`, `:method_strict`, `:method`, `:status_code`,
+`:reason_phrase`, `:field_name`, `:message_header`, `:request_line`, `:status_line`)
+
 **Purpose:** Named ABNF grammar rule registration and validation. The SIPGrammar module
 defines RFC 3261 Section 25 ABNF rules as transliterated Ruby constants.
 
@@ -740,12 +744,12 @@ RSIP::Agent::Configuration.build do |c|
   end
   c.transport do |t|
     t.protocols = [:udp, :tcp]
-    t.port = 5060
+    t.bind_port = 5060
   end
 end
 ```
 
-**`RSIP::Agent`**  --  Thread-safe lifecycle with event loop:
+**`RSIP::Agent`**  --  Thread-based lifecycle with event loop:
 
 | Method | Purpose |
 |---|---|
@@ -769,10 +773,10 @@ UDP, TCP, WebSocket, and Manager are loaded by `require "rsip/agent"`. SCTP and 
 | Class | RFC | Purpose |
 |---|---|---|
 | `Transport::UDP` | 3261 s.18.1.1 | UDP socket with MTU guard (default 1300 bytes) |
-| `Transport::TCP` | 3261 s.18.4 | Pooled TCP connections with Content-Length framing |
+| `Transport::TCP` | 3261 s.18.1.2 | Pooled TCP connections with Content-Length framing |
 | `Transport::WebSocket` |  --  | WebSocket transport wrapping `Async::WebSocket::Client` |
 | `Transport::Manager` | 3263 | Orchestrator: transport selection, Via stamping, inbound dispatch |
-| `Transport::SCTP` |  --  | SCTP stream transport (stdlib; not agent-loaded) |
+| `Transport::SCTP` |  --  | SCTP `SOCK_SEQPACKET` socket (stdlib; not agent-loaded) |
 | `Transport::TLS` |  --  | TLS socket transport (stdlib; not agent-loaded) |
 
 **`Transport::Manager`** responsibilities:
@@ -1174,17 +1178,19 @@ Caller -> RSIP::Message.parse(raw) -> SIPRequest/SIPResponse
 This is the primary communication pattern: a caller passes a raw SIP string (from any source --
 socket, file, log pipeline) and receives structured domain objects. No I/O occurs inside parsing.
 
-### 7.2 Asynchronous Messaging (Agent Tier)
+### 7.2 Thread-Based Messaging (Agent Tier)
 
 ```
 Caller -> Agent.send_message(to, body, content_type:) -> message_id (String)
          Agent queues command in @command_queue
-         Agent run loop processes command in thread
+         Agent thread run loop processes command
          Agent emits :message_sent or :message_failed event
 ```
 
-The agent tier uses an internal command queue with thread-safe push (`Mutex` + `ConditionVariable`)
-and a single-threaded drain loop. This is an actor-like message-passing pattern.
+The agent tier uses a conventional Ruby `Thread` run loop with a `Mutex`-protected command queue
+and `ConditionVariable` for wakeup. It is **not** an Async reactor: no `Async::Task`, reactor, or
+Async socket is created by the Agent lifecycle. The agent runner thread drains commands and events
+in 50ms polling intervals.
 
 ### 7.3 Event Publication (Agent Tier)
 
@@ -1195,7 +1201,7 @@ Agent.emit(event_name, *args)
 ```
 
 Supported events: `:registered`, `:registration_failed`, `:message`, `:message_sent`,
-`:message_failed`, `:unregistered`, `:transport_up`, `:transport_down`.
+`:message_failed`, `:unregistered`, `:transport_up`, `:transport_down`. (8 events total)
 
 ### 7.4 State Machine Result Passing (Transaction FSM)
 
@@ -1270,6 +1276,8 @@ Present in every public API boundary for hash objects, ensuring string/symbol in
 ```ruby
 Result = Struct.new(:state, :actions)
 # Used in all four transaction FSMs
+# Note: Result#to_h produces Symbol keys, not String keys — use a helper wrapper
+# when persisting to Redis (see ADR-0011).
 ```
 
 **`autoload` for deferred requires:**
@@ -1520,6 +1528,18 @@ spec/
 - **Both `should` and `expect` syntax** configured. Match the surrounding file's style.
 - **Realistic fixtures** from `blueprints.rb` cover compact headers, multi-Via, P-headers, telecom params (npdi, rn), and SDP bodies.
 - **SIPIT torture tests** selected via `fixture_manifest.yml`, not hardcoded index numbers.
+- **SIPIT manifest completeness** enforced: every fixture must be classified in `fixture_manifest.yml`
+  (`legal` / `strict` / `spot_checks`), asserted by `torture_test_spec.rb`; a new fixture without a
+  classification fails the suite.
+- **Strict-mode outcome pinned per fixture**: every `strict`-bucket fixture has an explicit
+  `Message.parse(..., :strict => true)` assertion of its documented outcome. Most raise the
+  documented error class (`SIPError` / `RFCABNFError`); test12 (duplicate To/Call-ID) and
+  test19 (unterminated quote) are documented validation gaps and assert `should_not raise_error`
+  instead, pinning the acceptance - so any acceptance/rejection drift fails at commit time.
+- **RFC 4475 coverage pinned to the index**: `docs/rfc_index.md`'s 4475 row carries each
+  `rfc4475_torture_spec.rb` case -> RFC section mapping; a spec asserts the index and spec
+  anchors agree (case name, mapped section, no duplicates), so an added torture case without a
+  mapping (or a mis-map) fails the suite.
 - **Transaction FSM tests** assert on `Result.actions` array contents; no I/O.
 - **Dialog tests** use `from_uac` / `from_uas` factory methods.
 - **Randomized order** always active (`config.order = 'random'`). Tests must be order-independent.
@@ -1677,6 +1697,40 @@ headers must match.
 **Consequence:** URI comparison is correct per SIP standard. `equivalent?` is also available
 as a class method for callers who need to compare non-SIPURI objects.
 
+### ADR-0011: Redis-Ready Serialization Contract
+
+**Context:** Production deployments persist or distribute SIP state (dialogs, registrations,
+subscriptions, transactions) through Redis or similar KV stores. Raw SIP message serialization
+(`SIPRequest#serialize`) discards parsed state and is unsuitable for state export. Every
+stateful object needs a uniform serialization contract.
+
+**Decision:** Every stateful object implements `to_h` with String keys, a `"version"` integer
+key, and JSON-native values. Round-trip via `from_h` or keyword constructor. The `Result`
+struct in transaction FSMs (which uses Symbol keys) is excluded: it uses a helper wrapper for
+persistence. See `AGENTS.md` for the full contract and compliance table.
+
+**Consequence:** `Dialog`, `RegistrationSet`, `Registration::Client`, and `Outbound::KeepAlive`
+round-trip correctly. `Subscription` and `ReferSubscription` require manual field selection (no
+`from_h`). All four transaction FSMs have `to_h` but no `from_h` — state can be exported but
+not reconstructed from the exported hash alone. `Outbound::Flow` partially loses `failed` state
+on round-trip.
+
+**Table: Serialization compliance snapshot (see AGENTS.md for the living table)**
+
+| Object | version | String keys | JSON-native | Round-trip |
+|---|---|---|---|---|
+| `SIPURI` | no (nested value obj) | ✅ | ✅ | `SIPURI.new(attributes)` ✅ |
+| `Dialog` | ✅ | ✅ | ✅ | `from_h` ✅ |
+| `RegistrationSet` | ✅ | ✅ | ✅ | `from_h` ✅ |
+| `Registration::Client` | ✅ | ✅ | ✅ | `from_h` ✅ |
+| `Outbound::KeepAlive` | ✅ | ✅ | ✅ | constructor ✅ |
+| `Subscription` | ✅ | ✅ | ✅ | manual only |
+| `ReferSubscription` | ✅ | ✅ | ✅ | manual only |
+| `InviteClient/Server` | ✅ | ✅ | ✅ | no `from_h` |
+| `NonInviteClient/Server` | ✅ | ✅ | ✅ | no `from_h` |
+| `Outbound::Flow` | ✅ | ✅ | ✅ | partial (failed state lost) |
+| `Result` (Struct) | no | no (Symbol keys) | no (Timer objects) | n/a |
+
 ---
 
 ## 12. Architecture Governance
@@ -1694,6 +1748,9 @@ as a class method for callers who need to compare non-SIPURI objects.
 | CRLF normalization | `_normalize_line_endings` at parse entry |
 | Sentinel `EMPTY_OPTIONS` | Single frozen hash shared across hot paths |
 | Frozen regex constants | All regex patterns are frozen at class load time |
+| Redis-ready serialization contract | `to_h` with String keys, `"version"` key, JSON-native values, `from_h` or keyword constructor |
+| RFC-enforcement guard (SIPit) | `fixture_manifest.yml` completeness + per-fixture strict-mode outcome assertions in `torture_test_spec.rb` (test12/test19 are documented validation gaps asserting acceptance) |
+| RFC 4475 coverage pin | `docs/rfc_index.md` 4475 row case -> section mapping, cross-checked against `rfc4475_torture_spec.rb` anchors by spec |
 | Faker-free test data | Realistic SIP fixtures in `blueprints.rb`, no random test data generators |
 
 ### 12.2 Automated Checks
@@ -1701,6 +1758,7 @@ as a class method for callers who need to compare non-SIPURI objects.
 | Tool | Coverage | Trigger |
 |---|---|---|
 | RSpec (~500 tests) | All modules | `bundle exec rspec` |
+| RSpec (RFC-enforcement guards) | SIPit manifest completeness, per-fixture strict-mode outcomes (test12/test19 acceptance-gap assertions), RFC 4475 index/spec anchor pinning | `bundle exec rspec spec/lib/rsip/message/torture_test_spec.rb` |
 | YARD doc coverage | All public methods | `bundle exec yard stats --list-undoc` |
 | RuboCop (configured) | Style/lint | `bundle exec rubocop` |
 
@@ -1885,6 +1943,10 @@ This document should be updated whenever:
 - A new parse option is added to `RSIP::Message.parse`.
 - The transaction state machine contract changes (Result structure, action types, timer names).
 - The error class hierarchy in `lib/rsip/exceptions.rb` changes.
+- The SIPit torture corpus or `fixture_manifest.yml` classification changes
+  (add/remove/modify a fixture) - regenerate the testing and governance sections.
+- The RFC 4475 coverage mapping in `docs/rfc_index.md` changes - keep the blueprint's
+  testing section consistent.
 - A new runtime dependency is added to `rsip.gemspec`.
 - A file under `lib/` is wired into `lib/rsip.rb` or `lib/rsip/agent.rb`, or stops being wired.
 - The agent tier gains new event types, transport protocols, or configuration options.
