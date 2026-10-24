@@ -58,17 +58,23 @@ legal:
 strict:
   unknown_method: test7.txt
   cseq_mismatch: test8.txt
-  # RFC 4475 3.3.8: multiple Call-ID/To values; strict rejects duplicate
-  # single-value fields
+  # RFC 4475 3.3.8: multiple Call-ID/To values. Duplicate singleton fields
+  # unenforced (no validation in lib/); fixture Content-Length corrected to
+  # the real body size (176), strict mode accepts - framing pinned by spec.
   multi_to_call_id: test12.txt
   # RFC 4475 3.1.2.2: Content-Length larger than body (no-crash in lenient,
   # rejected in strict)
   content_length_larger: test16.txt
   # RFC 4475 3.1.2.3: negative Content-Length (UDP framing error)
   negative_content_length: test17.txt
-  # RFC 4475 3.1.2.x: datagram with trailing garbage (framing error)
+  # RFC 4475 3.1.2.x: datagram with trailing garbage (framing error).
+  # Trailing garbage unenforced (not inspected); fixture Content-Length
+  # corrected to the real body size (269), strict mode accepts - framing
+  # pinned by spec.
   trailing_garbage: test18.txt
-  # RFC 4475 3.1.2.6: unterminated quote in display name
+  # RFC 4475 3.1.2.6: unterminated quote in display name. Quote balance
+  # unenforced (no validation in lib/); fixture Content-Length corrected to
+  # the real body size (176), strict mode accepts - framing pinned by spec.
   unterminated_quote: test19.txt
   # RFC 4475 3.1.2.7: <> enclosing Request-URI
   bracketed_request_uri: test21.txt
@@ -76,7 +82,9 @@ strict:
   embedded_lws: test22.txt
   # RFC 4475 3.1.2.9: multiple SP between Request-Line elements
   multiple_sp_start_line: test23.txt
-  # RFC 4475 3.1.2.11: escaped headers in SIP Request-URI
+  # RFC 4475 3.1.2.11: escaped headers in SIP Request-URI. Escaped-header
+  # handling unenforced (no validation in lib/); strict rejection via
+  # start-line parse as applicable.
   escaped_headers_in_ruri: test25.txt
   missing_required_headers: test11.txt
   leading_zero_sip_version: test41.txt
