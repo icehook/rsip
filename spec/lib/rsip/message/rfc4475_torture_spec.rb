@@ -152,9 +152,10 @@ describe "RFC 4475 torture" do
     end
   end
 
-  # RFC 3261 Sections 19.1.1 / 20.19: Contact may carry pres:/im: URIs
-  # outside the RFC 3261 grammar. Robustness case; contrasts with RFC 4475
-  # Section 3.3.2 (unknown scheme in the Request-URI).
+  # RFC 4475 Section 3.3.4: unknown URI schemes in To/From/Contact (available
+  # schemes in header fields, syntactically valid). Contact is RFC 3261
+  # Section 20.10; pres:/im: URIs are outside the RFC 3261 grammar but a
+  # parser must not fail on them. Robustness case.
   # ---------------------------------------------------------------------------
   # Unusual but valid URI schemes in headers
   # ---------------------------------------------------------------------------
