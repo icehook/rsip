@@ -166,7 +166,19 @@ describe "RFC 4475 coverage manifest" do
     coverage.should_not be_nil,
       "the RFC 4475 row in docs/rfc_index.md must carry a Coverage: case -> section mapping"
 
-    coverage.split("; ").map { |pair| pair.split(" -> ", 2) }.to_h
+    pairs = coverage.split("; ").map { |pair| pair.split(" -> ", 2) }
+    pairs.should_not be_empty, "the RFC 4475 coverage list must not be empty"
+    pairs.each do |case_name, section|
+      case_name.should_not be_nil, "every RFC 4475 coverage entry needs a case name"
+      section.should_not be_nil, "case #{case_name.inspect} needs a mapped section, not 'case -> garbage'"
+      section.should_not be_empty, "case #{case_name.inspect} has an empty mapped section"
+    end
+
+    duplicate_keys = pairs.map(&:first).group_by { |k| k }.select { |_, v| v.size > 1 }.keys
+    duplicate_keys.should be_empty,
+      "duplicate RFC 4475 coverage case names (collapsed silently by Hash): #{duplicate_keys.join(", ")}"
+
+    pairs.to_h
   end
 
   def rfc4475_torture_describes
@@ -185,5 +197,34 @@ describe "RFC 4475 coverage manifest" do
       "RFC 4475 index entries without a torture describe block: #{extra.join(", ")}"
     mapping.size.should eq(describes.size),
       "the RFC 4475 index row must list each torture case exactly once"
+  end
+
+  it "pins each mapped section to the anchor in the torture case comment" do
+    mapping = rfc4475_section_mapping
+    spec_text = File.read(RFC4475_TORTURE_SPEC_PATH)
+
+    normalize = ->(s) { s.gsub(/\bSections?\b/, "").gsub(/\s*\/\s*/, "/").gsub(/\s+/, " ").strip }
+
+    mapping.each do |case_name, section|
+      block_start = spec_text.index("  describe #{case_name.inspect} do")
+      block_start.should_not be_nil, "case #{case_name.inspect} not found in the torture spec"
+
+      # The anchor comment block sits between a blank line and the describe:
+      #   \n  # RFC ... anchor\n  # ...\n  # ---\n  # <case name>\n  # ---\n  describe "case" do
+      # Walk back from the describe over comment lines to the blank-line boundary.
+      anchor_lines = []
+      spec_text[0...block_start].split("\n").reverse_each do |line|
+        break if line.strip.empty?
+        anchor_lines.unshift(line)
+      end
+
+      # The comment may restate the case with extra prose (e.g. "(lenient mode)")
+      # and the top-level describe for the first case; what matters is that this
+      # block is the case's own anchor, which the section comparison proves.
+      anchor_text = anchor_lines.join("\n")
+      normalized_anchor = normalize.call(anchor_text)
+      normalized_anchor.should include(normalize.call(section)),
+        "case #{case_name.inspect}: index maps #{section.inspect} but the spec anchor block does not mention it: #{anchor_lines.first(2).join.strip.inspect}"
+    end
   end
 end

@@ -31,10 +31,9 @@ describe "RFC 4475 torture" do
     end
   end
 
-  # RFC 4475 Section 3.1.2.2: Content Length Larger Than Message. Contrast
-  # case: an absent Content-Length is a plain framing ambiguity, not the
-  # oversized-length error from the RFC example; lenient mode consumes the
-  # body as available.
+  # RFC 3261 Section 7.3: an absent Content-Length is a framing ambiguity
+  # (RFC 4475 Section 3.1.2.2 is the contrast - oversized CL); lenient mode
+  # consumes the body as available.
   # ---------------------------------------------------------------------------
   # No Content-Length but body present (lenient mode)
   # ---------------------------------------------------------------------------
