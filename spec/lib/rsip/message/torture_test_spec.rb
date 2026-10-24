@@ -101,7 +101,7 @@ describe "SIPIT Torture Test Messages" do
     end
 
     # RFC 4475 Section 3.1.2.x: datagram with trailing bytes beyond the
-    # declared Content-Length (the SDP body is 174 bytes; the garbage follows
+    # declared Content-Length (the SDP body is 176 bytes; the garbage follows
     # it). The parser does not inspect the trailing bytes as content, but the
     # framing check rejects the oversized datagram in strict mode and lenient
     # mode tolerates it.

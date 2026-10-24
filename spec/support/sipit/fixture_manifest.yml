@@ -67,7 +67,7 @@ strict:
   content_length_larger: test16.txt
   # RFC 4475 3.1.2.3: negative Content-Length (UDP framing error)
   negative_content_length: test17.txt
-  # RFC 4475 3.1.2.x: trailing octets after the SDP body (SDP is 174 bytes;
+  # RFC 4475 3.1.2.x: trailing octets after the SDP body (SDP is 176 bytes;
   # garbage follows it). Framing check rejects the oversized datagram in
   # strict mode; lenient tolerates it. Trailing bytes are not inspected as
   # content.
