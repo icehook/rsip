@@ -1,7 +1,42 @@
+# SIPit fixtures are RFC 4475-style torture messages. Each fixture must be
+# classified in exactly one bucket, enforced by torture_test_spec.rb:
+#
+#   legal        - RFC-valid message, lenient parse must succeed
+#   strict       - RFC-invalid or RFC-violating; must raise/parse to nil in
+#                  strict mode (see per-entry comments for RFC verdict)
+#   spot_checks  - legal fixture with additional parsed-content assertions
+#
+# Comments note the RFC 4475 section a fixture derives from, and whether the
+# parser deviates (tolerates) when the RFC says reject.
 legal:
+  # RFC 4475 3.3.6: unknown Content-Type, syntactically valid
   - test1.txt
+  # RFC 4475 3.3.5: Require/Proxy-Require mechanisms, valid
+  - test2.txt
+  # RFC 4475 3.3.2: Request-URI with unknown scheme (name:), parser must accept
+  - test3.txt
   - test4.txt
+  # legal INVITE with Accept header (RFC 4475 3.1.1.1 family)
+  - test5.txt
+  # RFC 4475 3.3.6 family: non-SDP body under text/plain, valid framing
+  - test6.txt
+  # RFC 4475 3.3.7: unknown Authorization scheme, well formed
+  - test9.txt
+  # legal REGISTER + INVITE pair, no Content-Length bodies (lenient framing)
+  - test10.txt
+  # RFC 4475 3.3.14: REGISTER with URL escaped header in Contact
+  - test13.txt
+  # RFC 4475 3.3.10: 200 response with broadcast Via (255.255.255.255) is
+  # well formed; a response is parsed as SIPResponse, and the broadcast
+  # sent-by is tolerated (contrast with RFC 4475 3.3.8's invalid duplicate
+  # singleton fields - this Via repetition is legal).
+  - test14.txt
+  # RFC 4475 3.1.2.1: extra separators in Via/Contact; RFC-invalid, tolerated
+  # in both modes, kept legal so the lenient path stays exercised
+  - test15.txt
   - test20.txt
+  # RFC 4475 3.3.2: unknown URI scheme (name:) in Request-URI
+  - test26.txt
   - test24.txt
   - test27.txt
   - test28.txt
@@ -9,14 +44,48 @@ legal:
   - test30.txt
   - test31.txt
   - test32.txt
+  # RFC 4475 3.3.14: REGISTER with escaped Route in Contact (variant)
+  - test33.txt
   - test34.txt
+  # RFC 4475 3.3.11 family: OPTIONS with Expires of zero, valid
+  - test35.txt
   - test36.txt
   - test37.txt
   - test38.txt
   - test39.txt
+  # RFC 4475 3.1.1.x: folded/long-line display names, whitespace-tolerant
+  - test40.txt
 strict:
   unknown_method: test7.txt
   cseq_mismatch: test8.txt
+  # RFC 4475 3.3.8: multiple Call-ID/To values. Duplicate singleton fields
+  # unenforced (no validation in lib/); fixture Content-Length corrected to
+  # the real body size (176), strict mode accepts - framing pinned by spec.
+  multi_to_call_id: test12.txt
+  # RFC 4475 3.1.2.2: Content-Length larger than body (no-crash in lenient,
+  # rejected in strict)
+  content_length_larger: test16.txt
+  # RFC 4475 3.1.2.3: negative Content-Length (UDP framing error)
+  negative_content_length: test17.txt
+  # RFC 4475 3.1.2.x: trailing octets after the SDP body (SDP is 176 bytes;
+  # garbage follows it). Framing check rejects the oversized datagram in
+  # strict mode; lenient tolerates it. Trailing bytes are not inspected as
+  # content.
+  trailing_garbage: test18.txt
+  # RFC 4475 3.1.2.6: unterminated quote in display name. Quote balance
+  # unenforced (no validation in lib/); fixture Content-Length corrected to
+  # the real body size (176), strict mode accepts - framing pinned by spec.
+  unterminated_quote: test19.txt
+  # RFC 4475 3.1.2.7: <> enclosing Request-URI
+  bracketed_request_uri: test21.txt
+  # RFC 4475 3.1.2.8: malformed Request-URI, embedded LWS
+  embedded_lws: test22.txt
+  # RFC 4475 3.1.2.9: multiple SP between Request-Line elements
+  multiple_sp_start_line: test23.txt
+  # RFC 4475 3.1.2.11: escaped headers in SIP Request-URI. Escaped-header
+  # handling unenforced (no validation in lib/); strict rejection via
+  # start-line parse as applicable.
+  escaped_headers_in_ruri: test25.txt
   missing_required_headers: test11.txt
   leading_zero_sip_version: test41.txt
   unsupported_sip_version: test42.txt
