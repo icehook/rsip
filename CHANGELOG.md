@@ -1,5 +1,26 @@
 # Overview
 
+## 0.9.1
+
+### Security
+
+* `Passport.verify` is fail-closed and verifies the JWS signature before accepting any claims. A missing or unsupported key fails with `unsupported_key_type` before any claim evaluation; a token signed with the wrong key fails as `signature_failed` even when its claims are stale, so unauthenticated data never leaks claim validity.
+* `VerificationService.verify` runs keyed PASSporT signature verification against the leaf certificate key before certificate-chain and SPC authorization validation. Caller-supplied authorization callbacks can no longer be invoked by forged tokens.
+* TCP transport framing: when the receive buffer exceeds `MAX_BUFFER_SIZE` (1 MiB) without a complete frame, `receive_message` raises `RSIP::SIPError` so callers can close the socket, instead of silently discarding data; pipelined frames whose aggregate exceeds the cap still frame correctly one message at a time.
+* `CredentialFetcher` DNS resolution no longer filters individual answers: a resolution containing any reserved/private address is rejected outright unless the host is explicitly allow-listed, closing the DNS-rebinding interleaving window. TLS connections now pass the DNS hostname for SNI and certificate hostname verification while connecting to the pinned IP (`ipaddr`), fixing a connection mode that skipped hostname verification entirely.
+* `CredentialFetcher` response cache is bounded (`MAX_CACHE_ENTRIES`) with expired-entry pruning and soonest-expiring eviction; previously it grew without bound across distinct credential URLs.
+* `RSIP::Agent::Configuration::IdentitySection#inspect` no longer exposes `allowed_private_hosts` (internal infrastructure names).
+* `HeaderValue` rejects duplicate `info`/`alg`/`ppt` parameters in Identity header values.
+
+### Changed
+
+* TCP transport buffers are capped (`RSIP::Transport::TCP::MAX_BUFFER_SIZE`): a peer that never completes a Content-Length frame can no longer pin unbounded memory per connection; the buffer is reset when the cap is exceeded without a complete frame.
+
+### Fixed
+
+* `CredentialFetcher` certificate chains are ordered by issuer relationship (leaf first) instead of alphabetically by subject, which broke multi-intermediate validation order.
+* `spec/spec_helper.rb` no longer does a top-level `include RSIP`, which leaked `RSIP::VERSION` into every module's ancestor chain and broke `IO::Buffer::VERSION` under Ruby 4 when the agent tier loaded `async`; core namespace constants are now aliased explicitly.
+
 ## 0.9.0
 
 ### Added

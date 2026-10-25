@@ -79,4 +79,51 @@ describe RSIP::Transport::TCP do
       server_thread.kill if server_thread.alive?
     end
   end
+  it "raises a framing error when the buffer exceeds the cap without a complete frame" do
+    # Stream that never terminates headers: no "\r\n\r\n" ever arrives.
+    fake_socket = Class.new do
+      def initialize(chunks)
+        @chunks = chunks
+      end
+
+      def readpartial(_size)
+        raise EOFError if @chunks.empty?
+
+        @chunks.shift
+      end
+    end.new(["x" * 4096] * 300)
+
+    transport = RSIP::Transport::TCP.new
+
+    -> { transport.receive_message(fake_socket) }.should raise_error(RSIP::SIPError, /framing exceeded/)
+  end
+
+  it "frames pipelined messages whose aggregate exceeds the cap one at a time" do
+    # Two complete frames arriving in one read; the aggregate stream exceeds
+    # MAX_BUFFER_SIZE but each message frames individually and must not be
+    # discarded.
+    body = "a" * (RSIP::Transport::TCP::MAX_BUFFER_SIZE / 2 + 1024)
+    msg1 = "MESSAGE sip:a@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
+    msg2 = "MESSAGE sip:b@example.com SIP/2.0\r\nContent-Length: 0\r\n\r\n"
+
+    fake_socket = Class.new do
+      def initialize(chunks)
+        @chunks = chunks
+      end
+
+      def readpartial(_size)
+        raise EOFError if @chunks.empty?
+
+        @chunks.shift
+      end
+    end.new([msg1 + msg2])
+
+    transport = RSIP::Transport::TCP.new
+    first = transport.receive_message(fake_socket)
+    first.bytesize.should == msg1.bytesize
+
+    second = transport.receive_message(fake_socket)
+    second.bytesize.should == msg2.bytesize
+  end
+
 end

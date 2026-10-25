@@ -92,6 +92,12 @@ module RSIP
         attr_accessor :allowed_private_hosts, :open_timeout, :read_timeout
         attr_accessor :max_bytes, :cache_ttl, :revocation_policy
 
+        # Override inspect to prevent internal network policy leakage in
+        # debug output (allowed private hosts name internal infrastructure).
+        def inspect
+          "#<#{self.class}:#{format('0x%016x', object_id)} policy=#{revocation_policy}>"
+        end
+
         DNS_LABEL = /\A(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\z/
         REVOCATION_POLICIES = %i[hard_fail soft_fail disabled].freeze
 

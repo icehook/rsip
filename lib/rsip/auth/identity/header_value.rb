@@ -65,7 +65,19 @@ module RSIP
 
           params = _parse_params(params_str)
           errors = []
-          seen = {}.with_indifferent_access
+
+          # Reject duplicate info/alg/ppt parameters: _parse_params collapses
+          # repeats (last value wins), so a duplicate is detected by the raw
+          # parameter string rather than the collapsed hash.
+          %w[info alg ppt].each do |name|
+            next unless params_str.match(/(?:\A|;)\s*#{name}\s*=/i)
+
+            first_index = params_str.downcase.index("#{name}=")
+            if params_str.downcase.index("#{name}=", first_index + 1)
+              errors << "Duplicate #{name} parameter"
+              params.delete(name)
+            end
+          end
 
           # Validate required info param
           info = params.delete("info")
@@ -82,7 +94,6 @@ module RSIP
             unless info.match(%r{\Ahttps://.+}i)
               errors << "Identity info parameter must be an HTTPS URL"
             end
-            seen["info"] = true
             params["info"] = info
           end
 
@@ -97,10 +108,6 @@ module RSIP
             unless ALLOWED_ALGORITHMS.include?(alg)
               errors << "Unsupported Identity alg: #{alg}"
             end
-            if seen["alg"]
-              errors << "Duplicate alg parameter"
-            end
-            seen["alg"] = true
             params["alg"] = alg
           end
 
@@ -110,7 +117,6 @@ module RSIP
             ppt = ppt.strip
             ppt = ppt[1..-2] if ppt.start_with?("<") && ppt.end_with?(">")
             ppt = ppt[1..-2] if ppt.start_with?("\"") && ppt.end_with?("\"")
-            seen["ppt"] = true
             params["ppt"] = ppt
           end
 

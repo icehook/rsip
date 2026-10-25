@@ -98,11 +98,14 @@ module RSIP
           end
 
           profile = header["ppt"] == "shaken" ? :shaken : nil
-          iat_result = Passport.verify(
-            token: token,
+          # Claim/freshness pre-check only: the signature is verified against
+          # the validated certificate key after chain validation below.  The
+          # pre-check uses decode + explicit iat validation because
+          # Passport.verify now always requires (and checks) a signature.
+          iat_result = Passport._validate_claims(
+            Passport.decode(token),
             now: now,
-            iat_leeway: iat_leeway,
-            profile: :auto
+            iat_leeway: iat_leeway
           )
           unless iat_result.valid
             return VerificationResult.new(
@@ -162,7 +165,24 @@ module RSIP
             )
           end
 
-          # Validate certificate chain and extract leaf public key
+          # Extract leaf public key and verify the PASSporT signature FIRST:
+          # the certificate/authorization stage may invoke caller-supplied
+          # SPC callbacks, which must never fire for a token that has not
+          # yet proven possession of the certificate's private key.
+          leaf_cert = _parse_leaf_cert(certificate_chain_pem)
+          return _cert_error unless leaf_cert
+
+          sig_result = Passport.verify(
+            token: token,
+            public_key: leaf_cert.public_key,
+            now: now,
+            iat_leeway: iat_leeway,
+            profile: :auto
+          )
+          return sig_result unless sig_result.valid
+
+          # Validate certificate chain and authorization only after the
+          # token is cryptographically authenticated.
           cert_result = CertificateValidator.validate(
             chain_pem: certificate_chain_pem,
             trust_store: trust_store,
@@ -172,22 +192,6 @@ module RSIP
             authorization: authorization
           )
           return cert_result unless cert_result.valid
-
-          # Extract leaf public key from validated chain for signature verification
-          leaf_cert = _parse_leaf_cert(certificate_chain_pem)
-          return _cert_error unless leaf_cert
-
-          leaf_public_key = leaf_cert.public_key
-
-          # Verify PASSporT signature with the leaf certificate public key
-          sig_result = Passport.verify(
-            token: token,
-            public_key: leaf_public_key,
-            now: now,
-            iat_leeway: iat_leeway,
-            profile: :auto
-          )
-          return sig_result unless sig_result.valid
 
           VerificationResult.verified(
             header: header,

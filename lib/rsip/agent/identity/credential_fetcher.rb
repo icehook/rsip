@@ -152,15 +152,26 @@ module RSIP
           end
 
           allowed = @allowed_private_hosts.include?(host.downcase)
-          safe = addresses.reject { |addr| _reserved?(addr) }
-          safe = [addresses.first].compact if safe.empty? && allowed
+          # RFC 8224 / SSRF hardening: an answer set containing ANY reserved
+          # address is treated as untrusted (DNS rebinding can interleave a
+          # private address with a public one).  We do not filter answers;
+          # we either accept the whole answer set for an explicitly allowed
+          # host or reject the resolution outright.
+          if addresses.any? { |addr| _reserved?(addr) }
+            unless allowed
+              raise RSIP::SIPError,
+                    "Credential host resolves to a reserved/private address: #{host}"
+            end
 
-          unless safe.first
-            raise RSIP::SIPError,
-                  "Credential host resolves to a reserved/private address: #{host}"
+            safe = addresses.reject { |addr| _reserved?(addr) }
+            return safe.first if safe.first
+
+            # All answers are reserved but the host is explicitly allowed:
+            # use the first answer, which the operator opted into.
+            return addresses.first
           end
 
-          safe.first
+          addresses.first
         end
 
         def _reserved?(addr)
@@ -173,8 +184,12 @@ module RSIP
         def _https_get(address, host, path, accepted_types)
           uri = URI("https://#{host}#{path}")
 
+          # Net::HTTP: pass the DNS hostname as the address so SNI and
+          # certificate hostname verification use the real name; connect
+          # to the pinned IP via :ipaddr to prevent DNS rebinding between
+          # resolution and connection.
           Net::HTTP.start(
-            address,
+            host,
             443,
             :open_timeout => @open_timeout,
             :read_timeout => @read_timeout,
@@ -274,8 +289,37 @@ module RSIP
             unique << cert
           end
 
-          # Sort: leaf first, then by issuer chain
-          unique.sort_by { |cert| cert.subject.to_s }
+          # RFC 8224 Section 10.2: the fetched chain must be leaf-first so the
+          # caller can validate the leaf and walk toward the trust anchor.
+          # Order by issuer relationship: the leaf is the certificate that
+          # issues no other certificate in the set; each next certificate is
+          # the issuer of the previous one.
+          by_subject = {}
+          unique.each { |cert| by_subject[cert.subject.to_s] = cert }
+
+          leaf = unique.find do |cert|
+            cert_subject = cert.subject.to_s
+            unique.none? { |other| other.issuer.to_s == cert_subject && other != cert }
+          end || unique.first
+
+          ordered = [leaf]
+          seen_certs = { leaf.object_id => true }
+          while ordered.length < unique.length
+            current = ordered.last
+            issuer = by_subject[current.issuer.to_s]
+            break if issuer.nil? || seen_certs[issuer.object_id]
+
+            ordered << issuer
+            seen_certs[issuer.object_id] = true
+          end
+
+          # Append any certificates not reachable by issuer walk (e.g., extra
+          # cross-signed intermediates) to preserve them for validation.
+          unique.each do |cert|
+            ordered << cert unless seen_certs[cert.object_id]
+          end
+
+          ordered
         end
 
         # --- Revocation (OCSP / CRL) ---
@@ -541,8 +585,9 @@ module RSIP
         def _https_post_bytes(address, host, path, body_bytes, content_type)
           uri = URI("https://#{host}#{path}")
 
+          # Same hostname-as-address + pinned-IP pattern as _https_get.
           Net::HTTP.start(
-            address,
+            host,
             443,
             :open_timeout => @open_timeout,
             :read_timeout => @read_timeout,
@@ -619,8 +664,14 @@ module RSIP
           url.to_s.downcase
         end
 
+        # Maximum number of cached credential bundles.  The cache is bounded
+        # because each entry holds a full certificate chain: an unbounded
+        # cache over attacker-chosen x5u hostnames would exhaust memory.
+        MAX_CACHE_ENTRIES = 1_024
+
         def _cache_get(url)
           @cache_mutex.synchronize do
+            _cache_prune_if_oversized
             entry = @cache[_cache_key(url)]
             return nil unless entry
 
@@ -635,11 +686,26 @@ module RSIP
 
         def _cache_set(url, bundle, expires_at)
           @cache_mutex.synchronize do
+            _cache_prune_if_oversized
             @cache[_cache_key(url)] = {
               :bundle => bundle,
               :expires_at => expires_at
             }
           end
+        end
+
+        # Drops expired entries first; when still oversized, evicts the
+        # soonest-expiring entries until the cache is within the bound.
+        def _cache_prune_if_oversized
+          now = Time.now
+          @cache.delete_if { |_key, entry| entry[:expires_at] && entry[:expires_at] < now }
+          return if @cache.size < MAX_CACHE_ENTRIES
+
+          ordered = @cache.sort_by { |_key, entry| entry[:expires_at] || Time.now + Float::INFINITY }
+          excess = @cache.size - MAX_CACHE_ENTRIES + 1
+          # rubocop:disable Style/HashEachMethods -- ordered is an Array of pairs, not a Hash
+          ordered.take(excess).each { |key, _entry| @cache.delete(key) }
+          # rubocop:enable Style/HashEachMethods
         end
 
         def _cache_expiry(bundle, current_time)

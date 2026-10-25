@@ -89,6 +89,15 @@ RSpec.describe RSIP::Auth::Identity::HeaderValue do
         expect(parsed["valid"]).to eq(false)
       end
     end
+
+    it "rejects duplicates even when required parameters are otherwise present" do
+      parsed = described_class.parse(
+        "#{token};alg=ES256;info=<#{info}>;info=<#{info}>"
+      )
+
+      expect(parsed["valid"]).to eq(false)
+      expect(parsed["errors"]).to include("Duplicate info parameter")
+    end
   end
 
   describe ".build" do

@@ -179,4 +179,28 @@ RSpec.describe RSIP::Auth::Identity::VerificationService do
   def request_from_raw(raw)
     RSIP::Message.parse(raw)
   end
+  describe "forged-token callback suppression" do
+    it "does not invoke the SPC authorization callback for a forged token" do
+      callback_calls = []
+      forged = RSIP::Auth::Identity::AuthenticationService.sign(
+        request,
+        private_key_pem: OpenSSL::PKey::EC.generate("prime256v1").to_pem,
+        certificate_url: certificate_url,
+        profile: :shaken,
+        attest: "A",
+        origid: origid,
+        iat: iat
+      )
+
+      result = verify(forged, authorization: lambda { |_kind, _value, _tn|
+        callback_calls << true
+        true
+      })
+
+      expect(result.valid).to eq(false)
+      expect(result.code).to eq("signature_failed")
+      expect(callback_calls).to be_empty
+    end
+  end
+
 end

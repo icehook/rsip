@@ -83,6 +83,14 @@ module RSIP
         end
 
         # Verifies a PASSporT token and returns a {VerificationResult}.
+        #
+        # RFC 8225 Section 8: verification MUST verify the JWS signature
+        # before accepting any claims.  This method is fail-closed:
+        # +public_key+ must be a P-256 EC public key; a missing, nil, or
+        # unsupported key fails with "unsupported_key_type" before any
+        # claim evaluation.  To validate token structure and claims
+        # without a signature (e.g. as a pre-check before certificate
+        # validation), use {decode} and {_validate_claims}.
         def self.verify(token:, public_key: nil, now: Time.now.to_i,
                         iat_leeway: DEFAULT_IAT_LEEWAY, profile: :auto,
                         expected_x5u: nil)
@@ -93,19 +101,19 @@ module RSIP
           result = _validate_header_for_verify(decoded, profile, expected_x5u)
           return result unless result.valid
 
-          # Validate payload
-          result = _validate_payload_for_verify(decoded, now, iat_leeway)
+          # Verify signature BEFORE evaluating claims: a token signed with
+          # the wrong key must fail as a signature failure, not leak claim
+          # validity (e.g. iat freshness) from unauthenticated data.
+          result = _verify_signature_to_result(
+            decoded.encoded_header, decoded.encoded_payload,
+            decoded.encoded_signature, decoded.header, decoded.payload,
+            public_key
+          )
           return result unless result.valid
 
-          # Verify signature
-          if public_key
-            result = _verify_signature_to_result(
-              decoded.encoded_header, decoded.encoded_payload,
-              decoded.encoded_signature, decoded.header, decoded.payload,
-              public_key
-            )
-            return result unless result.valid
-          end
+          # Validate payload claims only after the signature is trusted.
+          result = _validate_payload_for_verify(decoded, now, iat_leeway)
+          return result unless result.valid
 
           VerificationResult.verified(
             header: decoded.header,
@@ -120,6 +128,31 @@ module RSIP
         def self.decode(token)
           decoded = _decode_token(token)
           _to_verification_result(decoded)
+        end
+
+        # Validates the claims of a decoded PASSporT without a signature.
+        #
+        # Intended for pre-checks before certificate validation: callers
+        # use {decode} to get the token structure, then this method to
+        # evaluate claim freshness.  The cryptographic signature check
+        # happens only in {verify}.
+        def self._validate_claims(decoded, now: Time.now.to_i,
+                                  iat_leeway: DEFAULT_IAT_LEEWAY)
+          return decoded unless decoded.valid
+
+          result = _validate_payload_for_verify(
+            Struct.new(:payload, :header).new(
+              decoded.payload, decoded.header
+            ),
+            now, iat_leeway
+          )
+          return result unless result.valid
+
+          VerificationResult.verified(
+            header: decoded.header,
+            payload: decoded.payload,
+            profile: decoded.header["ppt"]
+          )
         end
 
         # Returns a verification error VerificationResult.

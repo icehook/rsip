@@ -1,4 +1,3 @@
-
 require_relative "identity"
 
 module RSIP
@@ -15,9 +14,9 @@ module RSIP
     #   These class methods delegate to the identity module and remain available
     #   for backward compatibility.
     class ShakenStir
-      DEFAULT_ALGORITHM = "ES256"
-      DEFAULT_PPT = "shaken"
-      DEFAULT_TYP = "passport"
+      DEFAULT_ALGORITHM = "ES256".freeze
+      DEFAULT_PPT = "shaken".freeze
+      DEFAULT_TYP = "passport".freeze
       DEFAULT_IAT_LEEWAY = 60
 
       # Builds and signs a SHAKEN PASSporT token.
@@ -72,6 +71,10 @@ module RSIP
       # @param iat_leeway [Integer] accepted future/past skew around iat
       # @return [Hash{String => Object}] verification result with keys:
       #   "valid", "header", "payload", "errors"
+      #
+      # RFC 8225 Section 8: verification is fail-closed.  When neither
+      # +public_key_pem+ nor +certificate_pem+ is supplied the signature
+      # cannot be checked and the result is invalid with an error.
       def self.verify_passport(passport:, public_key_pem: nil,
                                certificate_pem: nil, expected_x5u: nil,
                                now: Time.now.to_i,
@@ -80,7 +83,18 @@ module RSIP
         header, payload = _decode_for_compat(passport)
         errors = []
 
-        # Verify with Passport (iat freshness only, public_key optional)
+        unless public_key_pem || certificate_pem
+          return {
+            "valid" => false,
+            "header" => header || {},
+            "payload" => payload || {},
+            "errors" => [
+              "PASSporT verification requires public_key_pem or certificate_pem"
+            ]
+          }
+        end
+
+        # Verify with Passport (fail-closed: key is always present here)
         public_key = nil
         if certificate_pem
           cert = OpenSSL::X509::Certificate.new(certificate_pem)

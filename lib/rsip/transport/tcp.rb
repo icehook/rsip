@@ -36,6 +36,17 @@ module RSIP
       # Default buffer size for TCP readpartial. Tuned for SIP message throughput.
       DEFAULT_READ_SIZE = 4096
 
+      # Maximum bytes buffered per socket while waiting for a complete message.
+      # RFC 3261 Section 18.1.2: a peer that never completes a
+      # Content-Length-framed message would otherwise grow this buffer
+      # without bound (memory-exhaustion vector).  When the cap is exceeded
+      # without a complete frame, the connection is treated as a framing
+      # violation: a RSIP::SIPError is raised so callers can close the
+      # socket.  The buffer is left in place for inspection; pipelined
+      # valid frames that merely exceed the cap together with a huge body
+      # still frame correctly because extraction happens before the cap check.
+      MAX_BUFFER_SIZE = 1_048_576
+
       # Initialize a TCP transport.
       #
       # @param options [Hash] initialization options
@@ -120,7 +131,21 @@ module RSIP
 
           begin
             chunk = socket.readpartial(@read_size)
-            _buffer_for(socket) << chunk
+            buffer = _buffer_for(socket) << chunk
+            # Re-attempt extraction first: pipelined frames that together
+            # exceed the cap are still frameable message-by-message.
+            parsed = _extract_one_message(socket)
+            return parsed if parsed
+
+            # No complete frame yet and the buffer is over the cap: the peer
+            # is either flooding without valid framing or declaring a body
+            # larger than the cap.  Raise so the caller can close the socket
+            # rather than silently discarding data or leaking memory.
+            if buffer.bytesize > MAX_BUFFER_SIZE
+              raise RSIP::SIPError,
+                    "TCP message framing exceeded #{MAX_BUFFER_SIZE} bytes " \
+                    "without a complete frame"
+            end
           rescue EOFError
             # EOF with no complete frame available means no more messages.
             return _extract_one_message(socket)

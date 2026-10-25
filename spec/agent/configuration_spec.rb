@@ -33,6 +33,24 @@ describe RSIP::Agent::Configuration do
     config.logging.level.should == :info
   end
 
+  it "identity section does not expose allowed private hosts via inspect" do
+    config = RSIP::Agent::Configuration.build do |c|
+      c.sip do |s|
+        s.aor = "sip:alice@example.com"
+        s.outbound_proxy = "sip:proxy.example.com"
+        s.credentials = { "username" => "alice", "password" => "secret" }
+      end
+      c.identity do |id|
+        id.allowed_private_hosts = ["certs.internal.example.com"]
+      end
+    end
+
+    inspect_output = config.identity.inspect
+
+    expect(inspect_output).not_to include("certs.internal.example.com")
+    expect(inspect_output).not_to include("allowed_private_hosts")
+  end
+
   it "applies defaults for optional values" do
     config = described_class.build do |c|
       c.sip do |sip|

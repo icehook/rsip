@@ -102,6 +102,27 @@ RSpec.describe RSIP::Auth::ShakenStir do
       expect(result["valid"]).to eq(false)
       expect(result["errors"]).to include("PASSporT signature verification failed")
     end
+
+    it "fails closed when no key or certificate is supplied" do
+      passport = described_class.sign_passport(
+        orig: "12125551212",
+        dest: "12125551213",
+        attest: "A",
+        origid: origid,
+        x5u: x5u,
+        private_key_pem: private_key_pem,
+        iat: iat
+      )
+
+      result = described_class.verify_passport(
+        passport: passport,
+        now: iat,
+        iat_leeway: 5
+      )
+
+      expect(result["valid"]).to eq(false)
+      expect(result["errors"]).to include(/public_key_pem or certificate_pem/)
+    end
   end
 
   describe ".build_identity_header and .parse_identity_header" do

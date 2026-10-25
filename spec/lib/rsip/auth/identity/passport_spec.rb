@@ -289,6 +289,52 @@ RSpec.describe RSIP::Auth::Identity::Passport do
       expect(result.code).to eq("signature_failed")
     end
 
+    it "fails closed when no public key is supplied" do
+      result = described_class.verify(
+        token: sign_passport,
+        now: iat
+      )
+
+      expect(result.valid).to be(false)
+      expect(result.code).to eq("unsupported_key_type")
+      expect(result.status_code).to eq(437)
+    end
+
+    it "rejects a non-EC public key" do
+      rsa_key = OpenSSL::PKey::RSA.generate(2048)
+      result = described_class.verify(
+        token: sign_passport,
+        public_key: rsa_key,
+        now: iat
+      )
+
+      expect(result.valid).to be(false)
+      expect(result.code).to eq("unsupported_key_type")
+    end
+
+    it "validates claims without a signature via decode + _validate_claims" do
+      decoded = described_class.decode(sign_passport)
+      result = described_class._validate_claims(decoded, now: iat)
+
+      expect(result.valid).to be(true)
+      expect(result.code).to eq("verified")
+    end
+
+    it "checks signature before claims: wrong key wins over expired iat" do
+      wrong_key = OpenSSL::PKey::EC.generate("prime256v1")
+      expired = described_class.sign(
+        orig: "+15551230001", dest: "sip:+15551230002@example.test",
+        private_key_pem: wrong_key.to_pem, x5u: "https://certs.test/spc.pem",
+        iat: iat - 10_000
+      )
+      result = described_class.verify(
+        token: expired, public_key: ec_key, now: iat, iat_leeway: 60
+      )
+
+      expect(result.valid).to be(false)
+      expect(result.code).to eq("signature_failed")
+    end
+
     it "rejects a profile mismatch when shaken is expected but ppt is absent" do
       result = described_class.verify(
         token: sign_passport,
