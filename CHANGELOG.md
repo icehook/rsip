@@ -1,5 +1,11 @@
 # Overview
 
+## [0.9.4] - 2026-10-25
+
+### Patch
+
+* Version bump. No code changes since 0.9.3.
+
 ## [0.9.3] - 2026-10-25
 
 ### Fixed
@@ -348,4 +354,5 @@
 * small performance updates
 * hashie updated to 2.0.5
 
+[0.9.4]: https://github.com/icehook/rsip/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/icehook/rsip/compare/42a027d...v0.9.3
