@@ -74,7 +74,7 @@ describe RSIP::Message::SIPURI do
       expect(uri.sip_instance).to eq("urn:uuid:11111111-2222-3333-4444-555555555555")
       expect(uri.params["reg-id"]).to eq("9")
       expect(uri.reg_id).to eq(9)
-      expect(uri.full).to eq("sip:alice@example.com;transport=tcp;+sip.instance=<urn:uuid:11111111-2222-3333-4444-555555555555>;reg-id=9")
+      expect(uri.full).to eq("sip:alice@example.com;transport=tcp;+sip.instance=%3Curn:uuid:11111111-2222-3333-4444-555555555555%3E;reg-id=9")
     end
 
     it "preserves wrapped instance ids and omits reg-id when nil" do
@@ -97,7 +97,7 @@ describe RSIP::Message::SIPURI do
       expect(regenerated.sip_instance).to eq("urn:uuid:11111111-2222-3333-4444-555555555555")
       expect(regenerated.reg_id).to eq(4)
       expect(regenerated.gruu_type).to eq(:pub)
-      expect(regenerated.full).to eq("sip:alice@example.net;pub-gruu=sip:alice@example.com;gr;+sip.instance=<urn:uuid:11111111-2222-3333-4444-555555555555>;reg-id=4")
+      expect(regenerated.full).to eq("sip:alice@example.net;pub-gruu=sip:alice@example.com;gr;+sip.instance=%3Curn:uuid:11111111-2222-3333-4444-555555555555%3E;reg-id=4")
     end
   end
 end

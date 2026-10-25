@@ -69,7 +69,7 @@ RSIP supports two explicit usage tiers in the same gem:
 require "rsip"
 ```
 
-- Ruby: `>= 3.0`
+- Ruby: `>= 2.7`
 - Focus: SIP parsing/building and protocol helpers
 - No networking runtime required
 
@@ -423,6 +423,21 @@ new_uri = uri.regenerate(
   :host => "proxy.example.com",
   :merge_params => { "rn" => "5550001", "npdi" => "yes" }
 )
+```
+
+`SIPUser#user_string`, `SIPUser#params_string`, `SIPURI#params_string`, and
+`SIPURI#headers_string` percent-encode output by default, preserving SIP separators
+such as `;` and `=`. Pass positional `false` to any of these methods for raw output.
+`user.user` returns the raw username. For backward compatibility, `full` also keeps
+the username raw when a URI is rebuilt; use `user_string` when interpolating it
+into a Contact template.
+
+```ruby
+uri = RSIP::Message::Parser.parse_uri("sip:123%2350246380762@example.com;rn=2123334545")
+uri.user.user_string         # => "123%2350246380762"
+uri.user.user_string(false)  # => "123#50246380762"
+uri.params_string           # => "rn=2123334545"
+uri.params_string(false)    # => "rn=2123334545"
 ```
 
 `SIPURI` also supports RFC 3261 Section 19.1.4 equality comparison.

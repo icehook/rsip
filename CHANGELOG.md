@@ -1,5 +1,12 @@
 # Overview
 
+## [0.9.3] - 2026-10-25
+
+### Fixed
+
+* Restored historical percent-encoding defaults for `SIPUser#user_string`, `SIPUser#params_string`, `SIPURI#params_string`, and `SIPURI#headers_string` using `URI::DEFAULT_PARSER.escape`, retaining Ruby 2.7.0 compatibility and routengn-ruby Contact template output (`#` becomes `%23`, while SIP delimiters and routing numbers remain unchanged); documented positional `false` as the raw-output opt-out, such as `user_string(false)` and `params_string(false)`
+* Replaced the character-based `SIPURI#uri_encode` escaper with byte-correct UTF-8 escaping and preserved valid decoded UTF-8 during URI parsing; covered parse/rebuild cycles and builder composition against double-escaping
+
 ## 0.9.2
 
 ### Added
@@ -340,3 +347,5 @@
 
 * small performance updates
 * hashie updated to 2.0.5
+
+[0.9.3]: https://github.com/icehook/rsip/compare/42a027d...v0.9.3

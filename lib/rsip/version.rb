@@ -3,5 +3,5 @@ module RSIP
   # Follow SemVer: patch for bug fixes, minor for new backward-compatible features,
   # major for breaking changes.
   # @api private
-  VERSION = "0.9.2"
+  VERSION = "0.9.3"
 end

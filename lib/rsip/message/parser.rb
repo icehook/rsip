@@ -208,7 +208,7 @@ module RSIP
         else
           normalized_uri = raw.encode("UTF-8", invalid: :replace, undef: :replace)
           normalized_uri = URI.decode_www_form_component(normalized_uri.gsub("+", "%2B"))
-          normalized_uri = normalized_uri.encode("UTF-8", "binary", invalid: :replace, undef: :replace)
+          normalized_uri = normalized_uri.scrub
         end
 
         m = normalized_uri.match URI_REGEXP

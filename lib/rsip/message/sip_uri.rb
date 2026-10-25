@@ -130,9 +130,10 @@ module RSIP
       end
 
       # Returns the full URI string with all non-URI-safe characters percent-encoded.
+      # RFC 3261 Section 19.1.2: URI character escaping.
       # @return [String]
       def uri_encode
-        full.gsub(%r{[^a-zA-Z0-9\-_.~:@/;=?&+,]}) { |c| "%%%02X" % c.ord }
+        URI::DEFAULT_PARSER.escape(full)
       end
 
       # Returns the URI schema (e.g., "sip", "sips", "tel").
@@ -181,10 +182,14 @@ module RSIP
       end
 
       # Returns URI parameters serialized as a semicolon-separated string.
-      # @param _uri_encode [Boolean] reserved for future URI-encoding support
+      # RFC 3261 Section 19.1.2: URI character escaping.
+      # @param uri_encode [Boolean] percent-encode output (default true); pass false for raw output
+      # @example Raw parameters
+      #   uri.params_string(false)
       # @return [String]
-      def params_string(_uri_encode = false)
-        params.collect { |k, v| v == "" || v.nil? ? k : "#{k}=#{v}" }.join(";")
+      def params_string(uri_encode = true)
+        s = params.collect { |k, v| v == "" || v.nil? ? k : "#{k}=#{v}" }.join(";")
+        uri_encode ? URI::DEFAULT_PARSER.escape(s) : s
       end
 
       # Returns the URI header hash (key => value).
@@ -194,10 +199,14 @@ module RSIP
       end
 
       # Returns URI headers serialized as an ampersand-separated string.
-      # @param _uri_encode [Boolean] reserved for future URI-encoding support
+      # RFC 3261 Section 19.1.2: URI character escaping.
+      # @param uri_encode [Boolean] percent-encode output (default true); pass false for raw output
+      # @example Raw headers
+      #   uri.headers_string(false)
       # @return [String]
-      def headers_string(_uri_encode = false)
-        headers.collect { |k, v| "#{k}=#{v}" }.join("&")
+      def headers_string(uri_encode = true)
+        s = headers.collect { |k, v| "#{k}=#{v}" }.join("&")
+        uri_encode ? URI::DEFAULT_PARSER.escape(s) : s
       end
 
       # Performs a reverse DNS lookup for the host and returns the FQDN.
@@ -486,11 +495,15 @@ module RSIP
           @attributes[:user] || ""
         end
 
-        # Returns the user string. Alias for {#user}.
-        # @param _uri_encode [Boolean] reserved for future use
+        # Returns the user string, percent-encoded by default.
+        # RFC 3261 Section 19.1.2: URI character escaping.
+        # @param uri_encode [Boolean] percent-encode output (default true); pass false for raw output
+        # @example Raw user string
+        #   user.user_string(false)
         # @return [String]
-        def user_string(_uri_encode = false)
-          user || ""
+        def user_string(uri_encode = true)
+          s = user || ""
+          uri_encode ? URI::DEFAULT_PARSER.escape(s) : s
         end
 
         # Returns the user parameter hash.
@@ -504,10 +517,14 @@ module RSIP
         end
 
         # Returns user parameters serialized as a semicolon-separated string.
-        # @param _uri_encode [Boolean] reserved for future use
+        # RFC 3261 Section 19.1.2: URI character escaping.
+        # @param uri_encode [Boolean] percent-encode output (default true); pass false for raw output
+        # @example Raw user parameters
+        #   user.params_string(false)
         # @return [String]
-        def params_string(_uri_encode = false)
-          params.collect { |k, v| v == "" || v.nil? ? k : "#{k}=#{v}" }.join(";")
+        def params_string(uri_encode = true)
+          s = params.collect { |k, v| v == "" || v.nil? ? k : "#{k}=#{v}" }.join(";")
+          uri_encode ? URI::DEFAULT_PARSER.escape(s) : s
         end
 
         # Returns the dialing prefix extracted from the user string.
