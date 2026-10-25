@@ -99,12 +99,15 @@ describe RSIP::Transport::TCP do
   end
 
   it "frames pipelined messages whose aggregate exceeds the cap one at a time" do
-    # Two complete frames arriving in one read; the aggregate stream exceeds
-    # MAX_BUFFER_SIZE but each message frames individually and must not be
-    # discarded.
-    body = "a" * (RSIP::Transport::TCP::MAX_BUFFER_SIZE / 2 + 1024)
+    # Two complete frames arriving in one read; each body alone exceeds
+    # MAX_BUFFER_SIZE, so the aggregate stream is well past the cap -- but
+    # each message frames individually and must not be discarded.
+    body = "a" * (RSIP::Transport::TCP::MAX_BUFFER_SIZE + 1024)
     msg1 = "MESSAGE sip:a@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
-    msg2 = "MESSAGE sip:b@example.com SIP/2.0\r\nContent-Length: 0\r\n\r\n"
+    msg2 = "MESSAGE sip:b@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
+
+    # The advisory precondition: the batch really does exceed the cap.
+    (msg1 + msg2).bytesize.should > RSIP::Transport::TCP::MAX_BUFFER_SIZE
 
     fake_socket = Class.new do
       def initialize(chunks)
