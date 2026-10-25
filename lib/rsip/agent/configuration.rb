@@ -88,7 +88,66 @@ module RSIP
         end
       end
 
-      attr_reader :sip, :transport, :logging
+      class IdentitySection < Section
+        attr_accessor :allowed_private_hosts, :open_timeout, :read_timeout
+        attr_accessor :max_bytes, :cache_ttl, :revocation_policy
+
+        DNS_LABEL = /\A(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\z/
+        REVOCATION_POLICIES = %i[hard_fail soft_fail disabled].freeze
+
+        def initialize
+          super(:identity, {
+            :allowed_private_hosts => [],
+            :open_timeout => 3,
+            :read_timeout => 5,
+            :max_bytes => 1_048_576,
+            :cache_ttl => 300,
+            :revocation_policy => :hard_fail
+          })
+        end
+
+        def validate!
+          errors = []
+
+          hosts = @allowed_private_hosts
+          unless hosts.is_a?(Array)
+            errors << "identity.allowed_private_hosts must be an array"
+            hosts = []
+          end
+
+          hosts.each do |host|
+            unless host.is_a?(String) && host.match?(DNS_LABEL) && !ip_address?(host)
+              errors << "identity.allowed_private_hosts contains invalid entry: #{host}" \
+                        " (must be a DNS name, not a wildcard or IP address)"
+            end
+          end
+
+          %i[open_timeout read_timeout max_bytes cache_ttl].each do |key|
+            value = public_send(key)
+            unless value.is_a?(Integer) && value.positive?
+              errors << "identity.#{key} must be a positive integer"
+            end
+          end
+
+          unless REVOCATION_POLICIES.include?(@revocation_policy.to_sym)
+            errors << "identity.revocation_policy must be one of: #{REVOCATION_POLICIES.join(', ')}"
+          end
+
+          errors
+        end
+
+        private
+
+        def ip_address?(host)
+          return true if host =~ /\A\d{1,3}(?:\.\d{1,3}){3}\z/
+
+          return true if host =~ /\A[0-9a-f:]+\z/ && host.include?(":")
+
+          false
+        end
+      end
+
+      attr_reader :sip, :transport, :logging, :identity
 
       def self.build(&block)
         new(&block)
@@ -98,6 +157,7 @@ module RSIP
         @sip = SipSection.new
         @transport = TransportSection.new
         @logging = LoggingSection.new
+        @identity = IdentitySection.new
 
         yield(self) if block_given?
 
@@ -122,12 +182,19 @@ module RSIP
         yield(@logging)
       end
 
+      def identity
+        return @identity unless block_given?
+
+        yield(@identity)
+      end
+
       def validate!
         errors = []
 
         errors.concat(validate_sip)
         errors.concat(validate_transport)
         errors.concat(validate_logging)
+        errors.concat(@identity.validate!)
 
         return true if errors.empty?
 
@@ -254,6 +321,7 @@ module RSIP
         map_section(config.sip, data["sip"] || data[:sip], "sip")
         map_section(config.transport, data["transport"] || data[:transport], "transport")
         map_section(config.logging, data["logging"] || data[:logging], "logging")
+        map_section(config.identity, data["identity"] || data[:identity], "identity")
       end
 
       def map_section(section_obj, attrs, section_name)

@@ -1,5 +1,22 @@
 # Overview
 
+## 0.9.0
+
+### Added
+
+* STIR/SHAKEN identity framework (`RSIP::Auth::Identity`, core tier, network-free): `Passport` (PASSporT build/verify with ES256 JWS signatures per RFC 8225), `Canonicalizer` (canonical JSON serialization), `HeaderValue` (Identity header parse/build), `AuthenticationService` (SIP request signing), `VerificationService` (SIP request verification), `CertificateValidator` (X.509 chain, TNAuthList, and revocation per RFC 8226), `VerificationResult`, and `RevocationStatus`.
+* Agent-tier identity services (`RSIP::Agent::Identity`, Ruby >= 3.3): `CredentialFetcher` for HTTPS certificate/CRL/OCSP retrieval with private-host allowlist, DNS-label validation, open/read timeouts, response size caps, cache TTL, and revocation policy; and an orchestrated `VerificationService` combining fetch and verify.
+* `identity` configuration section in `RSIP::Agent::Configuration` (`allowed_private_hosts`, `open_timeout`, `read_timeout`, `max_bytes`, `cache_ttl`, `revocation_policy`) with validation and `identity:` mapping in hash/YAML loading.
+* SIP response codes 428 (Use Identity Header), 436 (Bad Identity-Info), 437 (Unsupported Certificate), and 438 (Invalid Identity Header) in the response code table.
+
+### Changed
+
+* `RSIP::Auth::ShakenStir` class methods now delegate to the identity module and are marked deprecated; new code should use `RSIP::Auth::Identity::Passport` directly. `shaken_stir.rb` no longer requires `openssl`/`multi_json` itself and requires `rsip/auth/identity`, so a standalone `require "rsip/auth/shaken_stir"` still loads.
+
+### Documentation
+
+* README gained a STIR/SHAKEN identity section covering Passport signing/verification, request signing, certificate validation, `ShakenStir` compatibility, and agent-tier credential fetching; `docs/architecture_blueprint.md` updated for the identity modules.
+
 ## 0.8.0
 
 ### Changed

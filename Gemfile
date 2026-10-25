@@ -5,6 +5,7 @@ gemspec
 
 group :development do
   gem "ruby-lsp", require: false
+  gem "ostruct", require: false
 end
 
 platforms :jruby do

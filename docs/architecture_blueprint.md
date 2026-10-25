@@ -1,6 +1,6 @@
 # RSIP Project Architecture Blueprint
 
-> Generated: 2026-10-24
+> Generated: 2026-10-25
 > Version: 0.8.0
 > Language: Ruby (gem)
 > RFC basis: RFC 3261 (SIP core), RFC 3263 (DNS/SRV), RFC 3264 (offer/answer), RFC 3262 (PRACK),
@@ -331,7 +331,7 @@ parse_line(line)
 | `default_name` | Canonical header name | `"CSeq"`, `"Via"` |
 | `compact_name` | Single-char compact form (optional) | `"v"`, `"f"`, `"t"` |
 
-**Total: 73 typed header classes.** The most architecturally significant:
+**Total: 71 typed header subclasses across 73 registered header names.** The most architecturally significant:
 
 | Header class | ParsedValue type | Compact |
 |---|---|---|
@@ -827,12 +827,18 @@ Worked examples for every extension module above: [extensions.md](extensions.md)
 
 `Subscription` tracks one event subscription through `:pending` -> `:active` -> `:terminated`.
 The notifier creates it on SUBSCRIBE; the subscriber refreshes with a positive Expires or
-terminates with `Expires: 0`.
+terminates with `Expires: 0`. It follows ADR-0003: every event method (`subscribe_request`,
+`notify_request`, `expire`) returns a `Result {state:, actions:}` value object.
 
 `ReferSubscription` models the implicit subscription a REFER creates to the `refer` event package,
 whose NOTIFY bodies report transfer progress. `ReferSubHelper` (3.24) suppresses it.
 
-Both are pure state machines in the sense of ADR-0003: no I/O, no timers of their own.
+**Note: `ReferSubscription` does NOT follow the ADR-0003 Result contract.** Unlike `Subscription`
+and the transaction FSMs, `accepted!` and `done!` return `self`, not `Result`. State transitions
+are simple mutations (`@state = :terminated`). Both classes are pure (no I/O), but only
+`Subscription` exposes the declarative `actions` array that callers interpret.
+
+
 
 ### 3.26 `RSIP::RegistrationSet`  --  Client Outbound Registration
 

@@ -11,3 +11,4 @@ end
 require_relative "auth/digest_challenge"
 require_relative "auth/digest_response"
 require_relative "auth/shaken_stir"
+require_relative "auth/identity"

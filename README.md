@@ -960,36 +960,136 @@ header_value = RSIP::Auth::DigestResponse.build_header(params, proxy: true)
 
 ## SHAKEN/STIR
 
-`RSIP::Auth::ShakenStir` provides practical helpers for RFC 8224/8225/8226/8588 flows:
+RSIP provides production-grade STIR/SHAKEN identity management per RFC 8224/8225/8226/8588.
+The implementation is split into a **network-free core** and an optional **Agent tier** for credential retrieval.
 
-- build and sign SHAKEN PASSporT tokens (`ES256`)
-- verify PASSporT with a PEM public key or certificate
-- build and parse SIP `Identity` header values
+### Core (`require "rsip"`)
+
+`RSIP::Auth::Identity::Passport` — build and verify PASSporT tokens:
 
 ```ruby
-ec_key_pem = File.read("spc-private-key.pem")
+key = OpenSSL::PKey::EC.generate("prime256v1")
 
-passport = RSIP::Auth::ShakenStir.sign_passport(
+# Sign a SHAKEN PASSporT
+token = RSIP::Auth::Identity::Passport.sign(
   orig: "12125551212",
   dest: "12125551213",
+  private_key_pem: key.to_pem,
+  x5u: "https://certs.example.com/cert.pem",
+  profile: :shaken,
   attest: "A",
-  origid: "550e8400-e29b-41d4-a716-446655440000",
-  x5u: "https://certs.example.com/spc.pem",
-  private_key_pem: ec_key_pem
+  origid: "550e8400-e29b-41d4-a716-446655440000"
 )
 
-identity = RSIP::Auth::ShakenStir.build_identity_header(
-  passport: passport,
-  info: "https://certs.example.com/spc.pem"
+# Verify
+result = RSIP::Auth::Identity::Passport.verify(
+  token: token,
+  public_key: key,
+  iat_leeway: 60
 )
-
-verification = RSIP::Auth::ShakenStir.verify_passport(
-  passport: passport,
-  public_key_pem: File.read("spc-public-key.pem")
-)
-
-verification["valid"] # => true / false
+result.valid  # => true
+result.code   # => "verified"
 ```
+
+`RSIP::Auth::Identity::AuthenticationService` — sign SIP requests:
+
+```ruby
+signed = RSIP::Auth::Identity::AuthenticationService.sign(
+  request,
+  private_key_pem: key.to_pem,
+  certificate_url: "https://certs.example.com/cert.pem",
+  profile: :shaken,
+  attest: "A",
+  origid: "550e8400-e29b-41d4-a716-446655440000"
+)
+# Returns a new SIPRequest with the Identity header
+```
+
+`RSIP::Auth::Identity::VerificationService` — verify requests against a certificate chain:
+
+```ruby
+result = RSIP::Auth::Identity::VerificationService.verify(
+  request,
+  certificate_chain_pem: pem_chain,
+  trust_store: OpenSSL::X509::Store.new,
+  revocation: revocation_status  # nil → hard-fail (437 on unknown)
+)
+result.valid?       # true/false
+result.code         # machine-readable code
+result.status_code  # SIP response code (428/436/437/438)
+```
+
+`RSIP::Auth::Identity::CertificateValidator` — validate X.509 chain, TNAuthList, and revocation:
+
+```ruby
+result = RSIP::Auth::Identity::CertificateValidator.validate(
+  chain_pem: pem_chain,
+  trust_store: trust_anchors,
+  identity: { "tn" => "12125551212" },
+  now: Time.now
+)
+```
+
+`RSIP::Auth::ShakenStir` — backward-compatible delegation to the new identity module (see
+`RSIP::Auth::Identity::Passport` for new code).
+
+### Agent Tier (`require "rsip/agent"`)
+
+`RSIP::Agent::Identity::CredentialFetcher` — retrieve certificate chains and revocation status
+from x5u URLs with SSRF protection:
+
+```ruby
+fetcher = RSIP::Agent::Identity::CredentialFetcher.new(
+  allowed_private_hosts: ["certs.internal.example.com"],
+  open_timeout: 3,
+  read_timeout: 5,
+  max_bytes: 1_048_576,
+  cache_ttl: 300,
+  revocation_policy: :hard_fail
+)
+
+bundle = fetcher.fetch("https://certs.example.com/cert.pem")
+bundle.certificate_chain_pem  # => PEM string
+bundle.revocation_status      # => RevocationStatus (good/revoked/unknown)
+```
+
+`RSIP::Agent::Identity::VerificationService` — orchestrates fetch + verify:
+
+```ruby
+config = RSIP::Agent::Configuration.build do |c|
+  c.identity do |id|
+    id.allowed_private_hosts = ["certs.internal.example.com"]
+    id.open_timeout = 3
+    id.revocation_policy = :soft_fail
+  end
+end
+
+fetcher = RSIP::Agent::Identity::CredentialFetcher.new(
+  allowed_private_hosts: config.identity.allowed_private_hosts,
+  revocation_policy: config.identity.revocation_policy
+)
+
+verifier = RSIP::Agent::Identity::VerificationService.new(
+  fetcher: fetcher,
+  trust_store: store
+)
+
+result = verifier.verify(request)
+```
+
+### Result Codes
+
+| Code | Description | SIP Status |
+|------|-------------|------------|
+| `verified` | All checks passed | — |
+| `missing_identity` | No Identity header | 428 |
+| `bad_identity_info` | Credential/URL failure | 436 |
+| `unsupported_certificate` | Certificate chain/validation failure | 437 |
+| `invalid_identity_header` | Malformed header, stale iat, signature failure, SIP claim mismatch | 438 |
+
+Revocation defaults to `:hard_fail`. Set `revocation_policy: :soft_fail`
+or `:disabled` explicitly to change behavior. Downstream call disposition remains
+application policy — RSIP does not automatically reject or route calls.
 
 ---
 
