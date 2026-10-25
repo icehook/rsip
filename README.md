@@ -1,10 +1,13 @@
 # RSIP
 
-A Ruby gem for parsing and building SIP (Session Initiation Protocol) messages, focused on practical real-world telecom use cases.
+A Ruby gem for parsing and building SIP (Session Initiation Protocol) messages, focused on practical
+real-world telecom use cases.
 
-RSIP intentionally does not aim for full RFC compliance. It targets common carrier-grade needs: number portability (NPDI/RN), ANI extraction, dial code parsing, and routing-number lookups.
+RSIP intentionally does not aim for full RFC compliance. It targets common carrier-grade needs:
+number portability (NPDI/RN), ANI extraction, dial code parsing, and routing-number lookups.
 
-**Version:** 0.8.0 | **Author:** <klarrimore@icehook.com> | **Repo:** [github.com/icehook/rsip](https://github.com/icehook/rsip)
+**Version:** 0.9.5 | **Author:** <klarrimore@icehook.com> | **Repo:**
+[github.com/icehook/rsip](https://github.com/icehook/rsip)
 
 ---
 
@@ -85,6 +88,11 @@ require "rsip/agent"
 - Focus: transport, registration, outbound, and user-agent lifecycle
 
 If you only need parsing or messaging helpers, use `require "rsip"` only.
+
+Declare the async gems in the consuming application's Gemfile when using the agent tier;
+they are optional dependencies, not core runtime dependencies. Loading the agent does not
+open a socket or connect a transport sender. See the [agent guide](docs/agent.md) for that
+integration boundary.
 
 ---
 
@@ -170,7 +178,9 @@ RSIP offers three entry points that differ in how eagerly header values are comp
 
 ### `RSIP::Message.parse` (lazy -- default)
 
-Header values are stored as raw strings and only parsed into structured objects the first time `parsed_value` is called on a header. This is the default and is the right choice for most use cases.
+Header values are stored as raw strings and only parsed into structured objects the first time
+`parsed_value` is called on a header. This is the default and is the right choice for most use
+cases.
 
 ```ruby
 msg = RSIP::Message.parse(raw)
@@ -185,7 +195,8 @@ via.parsed?        # => true
 
 ### `RSIP::Message.lazy_parse` (explicit lazy)
 
-Identical to `parse`. Use this name to signal to readers that the caller intentionally avoids header value access -- e.g. when inspecting only the method or raw header strings.
+Identical to `parse`. Use this name to signal to readers that the caller intentionally avoids header
+value access -- e.g. when inspecting only the method or raw header strings.
 
 ```ruby
 msg = RSIP::Message.lazy_parse(raw)
@@ -194,7 +205,9 @@ msg.method   # => "INVITE"
 
 ### `RSIP::Message.deep_parse` (eager)
 
-Parses the message and immediately forces every header value to be computed. All `parsed_value` results and the request URI are materialized before the method returns. Use this when you will access most or all headers, or when you need a full hash snapshot via `to_h`.
+Parses the message and immediately forces every header value to be computed. All `parsed_value`
+results and the request URI are materialized before the method returns. Use this when you will
+access most or all headers, or when you need a full hash snapshot via `to_h`.
 
 ```ruby
 msg = RSIP::Message.deep_parse(raw)
@@ -203,7 +216,8 @@ msg.fully_parsed?  # => true  (all headers pre-parsed)
 
 ### `#force_parse!`
 
-Force-parse all headers on any existing message object. Returns `self`, so it can be chained. Calling it more than once is safe.
+Force-parse all headers on any existing message object. Returns `self`, so it can be chained.
+Calling it more than once is safe.
 
 ```ruby
 msg = RSIP::Message.parse(raw)
@@ -213,11 +227,14 @@ msg.fully_parsed?        # => true
 
 ### `#fully_parsed?`
 
-Returns `true` when every header in the message has had its `parsed_value` computed (either manually or via `force_parse!`).
+Returns `true` when every header in the message has had its `parsed_value` computed (either manually
+or via `force_parse!`).
 
 ### `#to_h`
 
-Returns a deep plain-Ruby hash of the entire message. All SIP URI objects are converted to hashes, params stay as hashes, and integers stay as integers. Safe for JSON serialization or structured logging. Calls `force_parse!` internally.
+Returns a deep plain-Ruby hash of the entire message. All SIP URI objects are converted to hashes,
+params stay as hashes, and integers stay as integers. Safe for JSON serialization or structured
+logging. Calls `force_parse!` internally.
 
 ```ruby
 h = RSIP::Message.parse(raw).to_h
@@ -238,14 +255,16 @@ h["headers"]["max-forwards"]       # => 70
 h["body"]                          # => raw body string or empty string
 ```
 
-Headers that appear multiple times (Via in a multi-hop message, Contact, etc.) are represented as an Array under their canonical lowercase key:
+Headers that appear multiple times (Via in a multi-hop message, Contact, etc.) are represented as an
+Array under their canonical lowercase key:
 
 ```ruby
 h["headers"]["via"].length         # => 2 for a two-hop message
 h["headers"]["via"].first["host"]  # => first hop host
 ```
 
-For `SIPResponse`, the hash includes `"status_code"` and `"reason"` instead of `"method"` and `"request_uri"`:
+For `SIPResponse`, the hash includes `"status_code"` and `"reason"` instead of `"method"` and
+`"request_uri"`:
 
 ```ruby
 h = RSIP::Message.parse(raw_response).to_h
@@ -258,7 +277,8 @@ h["reason"]       # => "OK"
 
 ## Body Parsing
 
-Both `SIPRequest` and `SIPResponse` expose a `parsed_body` method that returns an `RSIP::Message::Body` object (or `nil` when the message has no body).
+Both `SIPRequest` and `SIPResponse` expose a `parsed_body` method that returns an
+`RSIP::Message::Body` object (or `nil` when the message has no body).
 
 ```ruby
 invite = RSIP::Message.parse(raw_invite_string)
@@ -274,7 +294,8 @@ cl_header = invite.headers_by_key("content-length").first
 pb.validate_against_header(cl_header)  # => true / false
 ```
 
-Per RFC 3261 Section 7.4.1, `parsed_body` defaults the content type to `application/sdp` when no `Content-Type` header is present in an INVITE request or a 200 OK response.
+Per RFC 3261 Section 7.4.1, `parsed_body` defaults the content type to `application/sdp` when no
+`Content-Type` header is present in an INVITE request or a 200 OK response.
 
 ```ruby
 # Returns nil when there is no body
@@ -286,7 +307,8 @@ invite_no_body.parsed_body  # => nil
 
 ## SDP Parsing
 
-`SIPRequest#sdp` returns an `RSIP::SDP` object wrapping the raw body, or `nil` when no body is present.
+`SIPRequest#sdp` returns an `RSIP::SDP` object wrapping the raw body, or `nil` when no body is
+present.
 
 ```ruby
 invite = RSIP::Message.parse(raw_invite_string)
@@ -298,13 +320,18 @@ sdp.extract_codecs       # => [0, 8, 101]          # all codecs from all m= line
 sdp.connection_info      # => "192.0.2.1"          # session-level c= address
 ```
 
-`RSIP::SDP` parses RFC 4566 `m=` and `c=` lines only -- it does not aim for full SDP spec compliance.
+`RSIP::SDP` parses RFC 4566 `m=` and `c=` lines only -- it does not aim for full SDP spec
+compliance.
 
 ---
 
 ## Telecom Helpers
 
-These methods are available on `SIPRequest` and target carrier-grade number portability and routing workflows.
+These methods are available on `SIPRequest` and target carrier-grade number portability and routing
+workflows.
+
+`rn` returns the stored routing-number parameter. RSIP does not add a country code or normalize
+it to E.164. URI parameters take precedence over user parameters.
 
 ```ruby
 invite = RSIP::Message.parse(raw_invite_string)
@@ -330,7 +357,8 @@ invite.npdi?            # => true
 
 ## Header Access
 
-Headers are lazy-parsed -- raw values are stored and only structured when accessed via `parsed_value`.
+Headers are lazy-parsed -- raw values are stored and only structured when accessed via
+`parsed_value`.
 
 ```ruby
 # Retrieve all headers matching a key (standard or compact form)
@@ -341,7 +369,8 @@ invite.headers_by_key("v")         # compact form -- same result
 invite.sip_uris_by_key("contact")  # => [#<RSIP::Message::SIPURI ...>]
 ```
 
-**Via multi-hop expansion** -- when a single `Via:` line contains multiple comma-separated hops (RFC 3261 Section 7.3.1), each hop is expanded into its own `ViaHeader` object:
+**Via multi-hop expansion** -- when a single `Via:` line contains multiple comma-separated hops (RFC
+3261 Section 7.3.1), each hop is expanded into its own `ViaHeader` object:
 
 ```ruby
 # "Via: SIP/2.0/UDP proxy1.example.com;branch=X,SIP/2.0/UDP proxy2.example.com;branch=Y"
@@ -351,7 +380,9 @@ vias.first.parsed_value.object["host"]   # => "proxy1.example.com"
 vias.last.parsed_value.object["host"]    # => "proxy2.example.com"
 ```
 
-**Supported header classes.** Every RFC 3261 Section 20 header has a typed class, plus the extension headers below. The registry lives in `RSIP::Message::Header::STANDARD_FORMAT` and `COMPACT_FORMAT`; anything not in it parses as a `GenericHeader` with the raw value preserved.
+**Supported header classes.** Every RFC 3261 Section 20 header has a typed class, plus the extension
+headers below. The registry lives in `RSIP::Message::Header::STANDARD_FORMAT` and `COMPACT_FORMAT`;
+anything not in it parses as a `GenericHeader` with the raw value preserved.
 
 ```ruby
 RSIP::Message::Header::STANDARD_FORMAT.keys.sort   # canonical names, lowercase
@@ -361,7 +392,7 @@ RSIP::Message::Header::COMPACT_FORMAT.keys.sort    # compact forms
 Extension headers beyond RFC 3261 Section 20:
 
 | Header | Class | RFC |
-|---|---|---|
+| --- | --- | --- |
 | `Allow-Events` | `AllowEventsHeader` | 6665 |
 | `Event` | `EventHeader` | 6665 |
 | `Subscription-State` | `SubscriptionStateHeader` | 6665 |
@@ -402,13 +433,15 @@ RSIP::Message::Header.parse_parameter_string("expires=3600;q=0.8;lr")
 # => { "expires" => "3600", "q" => "0.8", "lr" => "true" }
 ```
 
-Valueless parameters normalize to the string `"true"`. An angle-bracketed URI is extracted whole, so semicolons inside it are not mistaken for parameter delimiters.
+Valueless parameters normalize to the string `"true"`. An angle-bracketed URI is extracted whole, so
+semicolons inside it are not mistaken for parameter delimiters.
 
 ---
 
 ## URI Handling
 
-`RSIP::Message::SIPURI` parses `sip:`, `sips:`, and `tel:` URIs. Modification is immutable -- `regenerate` returns a new object.
+`RSIP::Message::SIPURI` parses `sip:`, `sips:`, and `tel:` URIs. Modification is immutable --
+`regenerate` returns a new object.
 
 ```ruby
 uri = invite.request_uri
@@ -432,6 +465,11 @@ such as `;` and `=`. Pass positional `false` to any of these methods for raw out
 the username raw when a URI is rebuilt; use `user_string` when interpolating it
 into a Contact template.
 
+Parsed components are decoded values. Pass those values to the serialization helpers once;
+do not pre-escape them. `SIPURI#uri_encode` escapes the current `full` string, including literal
+percent signs, so it is not idempotent on an already escaped string. Rebuilding a URI with
+`regenerate` uses component values and does not add an extra encoding layer to its child strings.
+
 ```ruby
 uri = RSIP::Message::Parser.parse_uri("sip:123%2350246380762@example.com;rn=2123334545")
 uri.user.user_string         # => "123%2350246380762"
@@ -450,9 +488,11 @@ uri_a == uri_b                               # => true
 RSIP::Message::SIPURI.equivalent?(uri_a, uri_b)  # => true
 ```
 
-Parameters such as `transport`, `user`, `ttl`, `method`, and `maddr` affect equality when present; unrelated parameters such as `lr` do not.
+Parameters such as `transport`, `user`, `ttl`, `method`, and `maddr` affect equality when present;
+unrelated parameters such as `lr` do not.
 
-`SIPURI#to_h` and `SIPURI::SIPUser#to_h` return plain-Ruby hashes of all components, which is useful for serialization or building `to_h` snapshots:
+`SIPURI#to_h` and `SIPURI::SIPUser#to_h` return plain-Ruby hashes of all components, which is useful
+for serialization or building `to_h` snapshots:
 
 ```ruby
 uri.to_h
@@ -470,7 +510,8 @@ uri.to_h
 
 ### tel: URIs
 
-`Parser.parse_uri` returns an `RSIP::Message::TelURI` for a `tel:` scheme. It subclasses `SIPURI` and adds RFC 3966 accessors.
+`Parser.parse_uri` returns an `RSIP::Message::TelURI` for a `tel:` scheme. It subclasses `SIPURI`
+and adds RFC 3966 accessors.
 
 ```ruby
 tel = RSIP::Message::Parser.parse_uri("tel:+12125551212;phone-context=+1;isub=99")
@@ -484,7 +525,8 @@ tel.global?        # => true     # leading "+"
 tel.local?         # => false
 ```
 
-When the optional `phonelib` gem is present, validation and formatting are available too. Check first: without it, these return `nil` or `false`.
+When the optional `phonelib` gem is present, validation and formatting are available too. Check
+first: without it, these return `nil` or `false`.
 
 ```ruby
 RSIP::Message::TelURI.phonelib_available?  # => true
@@ -497,11 +539,14 @@ tel.national_format         # => "(212) 555-1212"
 tel.international_format    # => "+1 212-555-1212"
 ```
 
-Equality follows RFC 3966 Section 6, so two `tel:` URIs that denote the same number compare equal regardless of visual separators.
+Equality follows RFC 3966 Section 6, so two `tel:` URIs that denote the same number compare equal
+regardless of visual separators.
 
 ### Feature Tags
 
-`SIPURI` exposes RFC 3841 feature tags. `ContactHeader` merges the `+` tags that trail the angle brackets onto the parsed URI (RFC 3840 Section 9 carries them as Contact parameters, not URI parameters), so they are reachable either way.
+`SIPURI` exposes RFC 3841 feature tags. `ContactHeader` merges the `+` tags that trail the angle
+brackets onto the parsed URI (RFC 3840 Section 9 carries them as Contact parameters, not URI
+parameters), so they are reachable either way.
 
 ```ruby
 # Contact: <sip:alice@192.0.2.1>;+sip.instance="<urn:uuid:f81d4fae>"
@@ -512,11 +557,13 @@ contact.feature_tag?("sip.instance")   # => true   # leading "+" optional
 contact.feature_tag?("+sip.instance")  # => true
 ```
 
-Tag names come back as symbols that keep the `+` prefix. Non-feature Contact parameters such as `expires` and `q` are left alone.
+Tag names come back as symbols that keep the `+` prefix. Non-feature Contact parameters such as
+`expires` and `q` are left alone.
 
 ### GRUU
 
-RFC 5627 Globally Routable User Agent URIs are read off the same object. All four read Contact or URI parameters; none of them mint a GRUU.
+RFC 5627 Globally Routable User Agent URIs are read off the same object. All four read Contact or
+URI parameters; none of them mint a GRUU.
 
 ```ruby
 uri.gruu?      # => true when "gr", "pub-gruu", or "temp-gruu" is present
@@ -539,11 +586,13 @@ uri.pub_gruu   # => nil
 
 ## Request Helpers
 
-RSIP includes helper modules for generating secondary SIP requests from existing request or dialog state.
+RSIP includes helper modules for generating secondary SIP requests from existing request or dialog
+state.
 
 ### RSIP::Message::CancelHelper
 
-`CancelHelper` builds a CANCEL from an original INVITE and can verify that a CANCEL matches the INVITE it is intended to cancel.
+`CancelHelper` builds a CANCEL from an original INVITE and can verify that a CANCEL matches the
+INVITE it is intended to cancel.
 
 ```ruby
 invite = RSIP::Message.parse(raw_invite_string)
@@ -575,7 +624,7 @@ methods and headers that carrier and PBX traffic depends on. All of them load wi
 `require "rsip"`.
 
 | Module | RFC | What it does |
-|---|---|---|
+| --- | --- | --- |
 | `RSIP::Message::PrackHelper` | 3262 | Detect a reliable provisional and build the PRACK for it |
 | `RSIP::Message::ReferHelper` | 3515 | Build a REFER, read `Refer-To` |
 | `RSIP::Message::ReferSubHelper` | 4488 | Emit and detect `Refer-Sub: false` |
@@ -656,14 +705,13 @@ and `SDES_TYPES` as the name tables.
 
 `RSIP::Registration::Client`, `RSIP::RegistrationSet`, and `RSIP::Outbound` implement the REGISTER
 lifecycle (RFC 3261 Section 10) and client-initiated connections (RFC 5626) as pure objects. They
-load with `require "rsip"` and perform no I/O: each method returns a `Result` whose `actions`
-array you execute.
+load with `require "rsip"` and perform no I/O. Registration-client event methods return a
+`Result` whose actions you execute. Registration sets, flows, and keep-alive objects expose
+their own state and action APIs.
 
 ```ruby
 client = RSIP::Registration::Client.new(
-  :aor       => "sip:alice@example.com",
-  :registrar => "sip:example.com",
-  :contact   => "sip:alice@192.0.2.1:5060",
+  :register_uri => "sip:example.com",
   :username  => "alice",
   :password  => "secret"
 )
@@ -682,7 +730,8 @@ See **[docs/agent.md](docs/agent.md)** for the registration set, flow tokens, an
 
 ## MESSAGE Requests
 
-`RSIP::Message::MessageHelper` builds SIP MESSAGE requests (RFC 3428 Section 4). It is included in the default `require "rsip"` load.
+`RSIP::Message::MessageHelper` builds SIP MESSAGE requests (RFC 3428 Section 4). It is included in
+the default `require "rsip"` load.
 
 ```ruby
 request = RSIP::Message::MessageHelper.build_message(
@@ -703,7 +752,7 @@ request.body     # => "hello"
 **Parameters:**
 
 | Parameter | Type | Default | Description |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `target_uri` | String / SIPURI | required | Request-URI |
 | `:body` | String | required | Message body |
 | `:from` | String | required | From header value |
@@ -750,7 +799,8 @@ request = RSIP::Message::MessageHelper.build_message(
 
 ## Building Responses
 
-`SIPRequest#build_sip_response` copies the standard base headers (To, From, Call-ID, CSeq, Via, Max-Forwards) into a new `SIPResponse`.
+`SIPRequest#build_sip_response` copies the standard base headers (To, From, Call-ID, CSeq, Via,
+Max-Forwards) into a new `SIPResponse`.
 
 ```ruby
 response = invite.build_sip_response(200)
@@ -761,7 +811,8 @@ response = invite.build_sip_response(486, additional_headers, :reason => "Busy H
 
 ## Response Codes
 
-`RSIP::ResponseCode` wraps a SIP status code integer and exposes RFC 3261 category semantics and predicates.
+`RSIP::ResponseCode` wraps a SIP status code integer and exposes RFC 3261 category semantics and
+predicates.
 
 ```ruby
 rc = RSIP::ResponseCode.new(200)
@@ -792,7 +843,8 @@ The full static mapping of RFC 3261 codes to reason phrases is available at `RSI
 
 ## Dialog State Machine
 
-`RSIP::Dialog` implements the RFC 3261 Section 12 dialog lifecycle. Dialogs are created from factory methods rather than `new`.
+`RSIP::Dialog` implements the RFC 3261 Section 12 dialog lifecycle. Dialogs are created from factory
+methods rather than `new`.
 
 ```ruby
 # UAC side: create a dialog after sending an INVITE and receiving a response
@@ -825,7 +877,7 @@ routing[:route_set]    # => Array of SIPURI Route headers to prepend
 Attributes available on a dialog:
 
 | Attribute | Description |
-|---|---|
+| --- | --- |
 | `call_id` | Call-ID string |
 | `local_tag` | Tag from the local UA's From/To header |
 | `remote_tag` | Tag from the remote UA's To/From header |
@@ -869,7 +921,8 @@ results  = resolver.resolve_srv("_sip._tcp", "example.com")
 
 ### RSIP::Resolver::TransportSelector
 
-`RSIP::Resolver::TransportSelector` selects a transport and candidate server list for a URI per RFC 3263 Section 4.1.
+`RSIP::Resolver::TransportSelector` selects a transport and candidate server list for a URI per RFC
+3263 Section 4.1.
 
 ```ruby
 selector = RSIP::Resolver::TransportSelector.new
@@ -879,7 +932,8 @@ result   = selector.select_transport("sip:user@example.com", [:udp, :tcp])
 
 ### RSIP::Resolver::FailoverCache
 
-`RSIP::Resolver::FailoverCache` tracks failed servers and excludes them from selection for a configurable TTL (RFC 3263 Section 5).
+`RSIP::Resolver::FailoverCache` tracks failed servers and excludes them from selection for a
+configurable TTL (RFC 3263 Section 5).
 
 ```ruby
 cache = RSIP::Resolver::FailoverCache.new(:ttl => 30)
@@ -901,7 +955,8 @@ cache.available?("sip1.example.com:5060")  # => true
 
 ## Grammar Validation
 
-`RSIP::Grammar` provides a registry of named RFC 3261 / RFC 2234 ABNF rules backed by regular expressions.
+`RSIP::Grammar` provides a registry of named RFC 3261 / RFC 2234 ABNF rules backed by regular
+expressions.
 
 ```ruby
 # Validate a value against a named grammar rule
@@ -924,9 +979,13 @@ All registered rules are available in `RSIP::Grammar::RULES`.
 
 ## Digest Authentication
 
-`RSIP::Auth::DigestChallenge` generates server-side Digest challenges and validates nonces per RFC 3261 Section 22.2, RFC 7616, and RFC 8760. `RSIP::Auth::DigestResponse` computes client-side credentials.
+`RSIP::Auth::DigestChallenge` generates server-side Digest challenges and validates nonces per RFC
+3261 Section 22.2, RFC 7616, and RFC 8760. `RSIP::Auth::DigestResponse` computes client-side
+credentials.
 
-Supported algorithms: `MD5` and `MD5-sess` (RFC 7616), `SHA-256` / `SHA-256-sess` and `SHA-512-256` / `SHA-512-256-sess` (RFC 8760). `MD5` is the default because it is what most deployed proxies still challenge with; pass `algorithm:` to ask for better.
+Supported algorithms: `MD5` and `MD5-sess` (RFC 7616), `SHA-256` / `SHA-256-sess` and `SHA-512-256`
+/ `SHA-512-256-sess` (RFC 8760). `MD5` is the default because it is what most deployed proxies still
+challenge with; pass `algorithm:` to ask for better.
 
 ### Generating a Challenge (UAS / Proxy)
 
@@ -975,12 +1034,15 @@ header_value = RSIP::Auth::DigestResponse.build_header(params, proxy: true)
 
 ## SHAKEN/STIR
 
-RSIP provides production-grade STIR/SHAKEN identity management per RFC 8224/8225/8226/8588.
-The implementation is split into a **network-free core** and an optional **Agent tier** for credential retrieval.
+RSIP provides STIR/SHAKEN signing, verification, and certificate-validation helpers for
+RFC 8224/8225/8226/8588. Trust anchors, SPC authorization, and call disposition are application
+policy.
+The implementation is split into a **network-free core** and an optional **Agent tier** for
+credential retrieval.
 
 ### Core (`require "rsip"`)
 
-`RSIP::Auth::Identity::Passport` — build and verify PASSporT tokens:
+`RSIP::Auth::Identity::Passport` -- build and verify PASSporT tokens:
 
 ```ruby
 key = OpenSSL::PKey::EC.generate("prime256v1")
@@ -1006,7 +1068,11 @@ result.valid  # => true
 result.code   # => "verified"
 ```
 
-`RSIP::Auth::Identity::AuthenticationService` — sign SIP requests:
+This example verifies with a locally generated key; it does not establish a certificate trust
+chain. `Passport.decode` only decodes a token and must not be treated as authentication.
+`Passport.verify` requires a supported public key and checks the signature before accepting claims.
+
+`RSIP::Auth::Identity::AuthenticationService` -- sign SIP requests:
 
 ```ruby
 signed = RSIP::Auth::Identity::AuthenticationService.sign(
@@ -1020,21 +1086,21 @@ signed = RSIP::Auth::Identity::AuthenticationService.sign(
 # Returns a new SIPRequest with the Identity header
 ```
 
-`RSIP::Auth::Identity::VerificationService` — verify requests against a certificate chain:
+`RSIP::Auth::Identity::VerificationService` -- verify requests against a certificate chain:
 
 ```ruby
 result = RSIP::Auth::Identity::VerificationService.verify(
   request,
   certificate_chain_pem: pem_chain,
   trust_store: OpenSSL::X509::Store.new,
-  revocation: revocation_status  # nil → hard-fail (437 on unknown)
+  revocation: revocation_status  # nil -> hard-fail (437 on unknown)
 )
-result.valid?       # true/false
+result.valid        # true/false
 result.code         # machine-readable code
 result.status_code  # SIP response code (428/436/437/438)
 ```
 
-`RSIP::Auth::Identity::CertificateValidator` — validate X.509 chain, TNAuthList, and revocation:
+`RSIP::Auth::Identity::CertificateValidator` -- validate X.509 chain, TNAuthList, and revocation:
 
 ```ruby
 result = RSIP::Auth::Identity::CertificateValidator.validate(
@@ -1045,12 +1111,16 @@ result = RSIP::Auth::Identity::CertificateValidator.validate(
 )
 ```
 
-`RSIP::Auth::ShakenStir` — backward-compatible delegation to the new identity module (see
+The certificate examples require application-supplied PEM data, trust anchors, and revocation
+status. An empty trust store is not a trusted chain. Network retrieval in the agent examples
+also needs a reachable HTTPS endpoint; the example hostnames are placeholders.
+
+`RSIP::Auth::ShakenStir` -- backward-compatible delegation to the new identity module (see
 `RSIP::Auth::Identity::Passport` for new code).
 
 ### Agent Tier (`require "rsip/agent"`)
 
-`RSIP::Agent::Identity::CredentialFetcher` — retrieve certificate chains and revocation status
+`RSIP::Agent::Identity::CredentialFetcher` -- retrieve certificate chains and revocation status
 from x5u URLs with SSRF protection:
 
 ```ruby
@@ -1068,10 +1138,15 @@ bundle.certificate_chain_pem  # => PEM string
 bundle.revocation_status      # => RevocationStatus (good/revoked/unknown)
 ```
 
-`RSIP::Agent::Identity::VerificationService` — orchestrates fetch + verify:
+`RSIP::Agent::Identity::VerificationService` -- orchestrates fetch + verify:
 
 ```ruby
 config = RSIP::Agent::Configuration.build do |c|
+  c.sip do |sip|
+    sip.aor = "sip:alice@example.com"
+    sip.outbound_proxy = "sip:proxy.example.com"
+    sip.credentials = { "username" => "alice", "password" => "example-password" }
+  end
   c.identity do |id|
     id.allowed_private_hosts = ["certs.internal.example.com"]
     id.open_timeout = 3
@@ -1095,8 +1170,8 @@ result = verifier.verify(request)
 ### Result Codes
 
 | Code | Description | SIP Status |
-|------|-------------|------------|
-| `verified` | All checks passed | — |
+| ------ | ------------- | ------------ |
+| `verified` | All checks passed | -- |
 | `missing_identity` | No Identity header | 428 |
 | `bad_identity_info` | Credential/URL failure | 436 |
 | `unsupported_certificate` | Certificate chain/validation failure | 437 |
@@ -1104,13 +1179,14 @@ result = verifier.verify(request)
 
 Revocation defaults to `:hard_fail`. Set `revocation_policy: :soft_fail`
 or `:disabled` explicitly to change behavior. Downstream call disposition remains
-application policy — RSIP does not automatically reject or route calls.
+application policy -- RSIP does not automatically reject or route calls.
 
 ---
 
 ## OPTIONS Handling
 
-`RSIP::Message::OptionsHandler` builds RFC 3261 Section 11 capability responses for OPTIONS requests.
+`RSIP::Message::OptionsHandler` builds RFC 3261 Section 11 capability responses for OPTIONS
+requests.
 
 ```ruby
 options_request = RSIP::Message.parse(raw_options_string)
@@ -1131,7 +1207,8 @@ response.status_code  # => 200
 
 ## Registrar
 
-`RSIP::Registrar` provides an in-memory RFC 3261 Section 10 registrar suitable for tests, prototypes, and pure-logic call flows.
+`RSIP::Registrar` provides an in-memory RFC 3261 Section 10 registrar suitable for tests,
+prototypes, and pure-logic call flows.
 
 ```ruby
 registrar = RSIP::Registrar.new
@@ -1156,7 +1233,8 @@ It supports:
 
 ### RSIP::Proxy::ViaHelper
 
-RFC 3261 Section 16 Via header manipulation. All methods treat input as immutable and return new objects.
+RFC 3261 Section 16 Via header manipulation. All methods treat input as immutable and return new
+objects.
 
 ```ruby
 # Add a Via header to an outgoing request (RFC 3261 s.16.6 step 8)
@@ -1179,7 +1257,8 @@ new_value = RSIP::Proxy::ViaHelper.decrement_max_forwards(request)  # => Integer
 
 ### RSIP::Proxy::StatelessForwarder
 
-Stateless proxy request-forwarding per RFC 3261 Section 16.4 / 16.6. All operations return new objects; none mutate their input.
+Stateless proxy request-forwarding per RFC 3261 Section 16.4 / 16.6. All operations return new
+objects; none mutate their input.
 
 ```ruby
 # Prepare a request for forwarding: decrements Max-Forwards, adds Via, sets Request-URI
@@ -1229,11 +1308,14 @@ cancels = RSIP::Proxy::CancelGenerator.generate_cancels(
 
 ## Transaction State Machines
 
-RSIP provides pure RFC 3261 Section 17 transaction state machines. "Pure" means no threads, no I/O, and no timers are fired internally. Every state-transition method returns a `Result` struct carrying the new `:state` and an `:actions` array the caller must execute.
+RSIP provides pure RFC 3261 Section 17 transaction state machines. "Pure" means no threads, no I/O,
+and no timers are fired internally. Every state-transition method returns a `Result` struct carrying
+the new `:state` and an `:actions` array the caller must execute.
 
 ### RSIP::Transaction::Layer
 
-A registry that creates and looks up active transactions by their RFC 3261 transaction ID (Via branch + CSeq method).
+A registry that creates and looks up active transactions by their RFC 3261 transaction ID (Via
+branch + CSeq method).
 
 ```ruby
 layer = RSIP::Transaction::Layer.new
@@ -1352,14 +1434,18 @@ RSIP::Transaction::Timers::TIMER_H   # => 32000 ms  (wait for ACK)
 
 ## Agent Tier
 
-`require "rsip/agent"` activates the networking transport layer. It requires Ruby >= 3.3 and the async gem family.
+`require "rsip/agent"` activates the networking transport layer. It requires Ruby >= 3.3 and the
+async gem family.
 
 ```ruby
 require "rsip"
 require "rsip/agent"
 ```
 
-This loads `RSIP::Transport::Manager`, `RSIP::Transport::UDP`, `RSIP::Transport::TCP`, and `RSIP::Transport::WebSocket`. `RSIP::Transport::TLS` and `RSIP::Transport::SCTP` are not loaded by it; require those files directly. If any of the async gems (`async`, `async-websocket`) are absent, a descriptive `LoadError` is raised immediately.
+This loads `RSIP::Transport::Manager`, `RSIP::Transport::UDP`, `RSIP::Transport::TCP`, and
+`RSIP::Transport::WebSocket`. `RSIP::Transport::TLS` and `RSIP::Transport::SCTP` are not loaded by
+it; require those files directly. If any of the async gems (`async`, `async-websocket`) are absent,
+a descriptive `LoadError` is raised immediately.
 
 **Required gems for the agent tier:**
 
@@ -1369,19 +1455,28 @@ gem "async-websocket", "~> 0.26"
 gem "io-event",        "~> 1.0"
 ```
 
-`async-io` is deliberately not among them. It was folded into `async` 2.x, and `async-io` 1.43 still requires the `async/wrapper` file that `async` 2.x removed, so declaring both made `require "rsip/agent"` raise `LoadError`. Only `RSIP::Transport::WebSocket` touches async at all, through `Async::WebSocket::Client`.
+`async-io` is deliberately not among them. It was folded into `async` 2.x, and `async-io` 1.43 still
+requires the `async/wrapper` file that `async` 2.x removed, so declaring both made `require
+"rsip/agent"` raise `LoadError`. Only `RSIP::Transport::WebSocket` touches async at all, through
+`Async::WebSocket::Client`.
 
 ---
 
 ## Transport Layer
 
-The transport layer provides low-level send/receive primitives for UDP, TCP, TLS, SCTP, and WebSocket. `require "rsip/agent"` loads UDP, TCP, WebSocket, and Manager; TLS and SCTP need `require "rsip/transport/tls"` and `require "rsip/transport/sctp"`. They are plain Ruby objects with no threading or event loop dependency, so you supply the I/O runtime (Async, for example). Only WebSocket needs the async gems at all.
+The transport layer provides low-level send/receive primitives for UDP, TCP, TLS, SCTP, and
+WebSocket. `require "rsip/agent"` loads UDP, TCP, WebSocket, and Manager; TLS and SCTP need `require
+"rsip/transport/tls"` and `require "rsip/transport/sctp"`. They are plain Ruby objects with no
+threading or event loop dependency, so you supply the I/O runtime (Async, for example). Only
+WebSocket needs the async gems at all.
 
-See [docs/transport.md](docs/transport.md) for TLS contexts, SCTP fallback, connection pooling, and troubleshooting.
+See [docs/transport.md](docs/transport.md) for TLS contexts, SCTP fallback, connection pooling, and
+troubleshooting.
 
 ### RSIP::Transport::UDP
 
-Wraps a UDP socket. Raises `MessageTooLargeError` when the payload exceeds the configured MTU (default 1300 bytes).
+Wraps a UDP socket. Raises `MessageTooLargeError` when the payload exceeds the configured MTU
+(default 1300 bytes).
 
 ```ruby
 udp = RSIP::Transport::UDP.new("0.0.0.0", 5060)
@@ -1399,7 +1494,8 @@ udp.close
 
 ### RSIP::Transport::TCP
 
-Manages a pool of persistent TCP connections. Buffers incoming bytes and extracts complete SIP messages using `Content-Length` framing (RFC 3261 Section 18.4).
+Manages a pool of persistent TCP connections. Buffers incoming bytes and extracts complete SIP
+messages using `Content-Length` framing (RFC 3261 Section 18.4).
 
 ```ruby
 tcp = RSIP::Transport::TCP.new
@@ -1425,7 +1521,8 @@ tcp = RSIP::Transport::TCP.new(
 
 ### RSIP::Transport::WebSocket
 
-Wraps a WebSocket client connection. By default uses `Async::WebSocket::Client` from the `async-websocket` gem.
+Wraps a WebSocket client connection. By default uses `Async::WebSocket::Client` from the
+`async-websocket` gem.
 
 ```ruby
 ws = RSIP::Transport::WebSocket.new("wss://sip.example.com")
@@ -1446,7 +1543,9 @@ ws = RSIP::Transport::WebSocket.new(nil, :client_factory => ->(url) { FakeWSClie
 
 ### RSIP::Transport::Manager
 
-Selects the appropriate transport for an outgoing request, stamps a Via header via `RSIP::Proxy::ViaHelper`, dispatches the message, and optionally matches inbound messages to active transactions.
+Selects the appropriate transport for an outgoing request, stamps a Via header via
+`RSIP::Proxy::ViaHelper`, dispatches the message, and optionally matches inbound messages to active
+transactions.
 
 ```ruby
 require "rsip/agent"
@@ -1489,8 +1588,8 @@ bundle exec rspec spec/lib/rsip/message/sip_request_spec.rb
 # Run a single example by line number
 bundle exec rspec spec/lib/rsip/message/sip_request_spec.rb:42
 
-# Run performance benchmarks
-ruby perf/bm.rb
+# Run performance benchmarks (fixed workloads; see docs/benchmarking.md)
+bundle exec ruby perf/bm.rb
 
 # Build the gem
 gem build rsip.gemspec
@@ -1503,7 +1602,8 @@ bundle exec bin/console
 
 ## Interactive Console
 
-`bin/console` starts a Pry-based REPL (falls back to IRB if Pry is unavailable) with the gem pre-loaded and several sample messages and helper methods ready to use.
+`bin/console` starts a Pry-based REPL (falls back to IRB if Pry is unavailable) with the gem
+pre-loaded and several sample messages and helper methods ready to use.
 
 ```bash
 bundle exec bin/console
@@ -1512,7 +1612,7 @@ bundle exec bin/console
 **Pre-loaded variables:**
 
 | Variable | Type | Description |
-|---|---|---|
+| --- | --- | --- |
 | `invite` | `SIPRequest` | INVITE with SDP body and telecom params (rn, npdi, ani, dialcode) |
 | `compact` | `SIPRequest` | INVITE using compact header forms (f/t/v/m/i) |
 | `redirect` | `SIPResponse` | 300 Redirect response |
@@ -1523,7 +1623,7 @@ bundle exec bin/console
 **Console helper methods:**
 
 | Method | Description |
-|---|---|
+| --- | --- |
 | `parse(str, **opts)` | Shortcut for `RSIP::Message.parse` |
 | `sip_pp(msg)` | Pretty-print a `SIPRequest` or `SIPResponse` (headers, body, telecom fields) |
 | `resolve(uri, **opts)` | Shortcut for `RSIP::Message::Resolver.resolve` |
@@ -1562,21 +1662,22 @@ Deeper guides live in [docs/](docs/README.md), which also carries the documentat
 for this repo.
 
 | Document | Type | Description |
-|---|---|---|
+| --- | --- | --- |
 | [docs/README.md](docs/README.md) | Index | Document index, naming rules, and Diataxis conventions |
 | [docs/architecture_blueprint.md](docs/architecture_blueprint.md) | Reference | Module hierarchy, parse pipeline, layer dependencies, ADRs, extension patterns |
 | [docs/extensions.md](docs/extensions.md) | How-to | PRACK, REFER, Replaces, UPDATE, SUBSCRIBE/NOTIFY, session timers, Reason, Privacy |
 | [docs/agent.md](docs/agent.md) | How-to | Agent tier lifecycle, callbacks, YAML config, registration and outbound |
 | [docs/transport.md](docs/transport.md) | How-to | UDP, TCP, TLS, SCTP, WebSocket setup and transport selection |
-| [docs/security.md](docs/security.md) | Explanation | Agent tier threat model, credential handling, known limitations |
+| [docs/security.md](docs/security.md) | Explanation | Core and agent security boundaries, identity verification, application responsibilities |
+| [docs/infrastructure_companions.md](docs/infrastructure_companions.md) | Explanation | State ownership, persistence, timers, queues, and broker integration boundaries |
 | [docs/rfc_index.md](docs/rfc_index.md) | Reference | Every RFC's implementation status, source files, and known deviations |
-| [docs/benchmarking.md](docs/benchmarking.md) | Reference | Throughput across CRuby, YJIT, and JRuby; how to run `perf/bm.rb` |
+| [docs/benchmarking.md](docs/benchmarking.md) | How-to | Run the current benchmark, record reproducible results, and interpret historical figures |
 | [docs/rfc/](docs/rfc/) | Reference | 32 RFC text files for offline cross-checking. Never edit these. |
 
 Project-level files:
 
 | File | Description |
-|---|---|
+| --- | --- |
 | [AGENTS.md](AGENTS.md) | Source of truth for conventions, parse contract, Ruby style, and testing rules |
 | [CLAUDE.md](CLAUDE.md) | Pointer at `AGENTS.md`, so the two cannot disagree |
 | [CHANGELOG.md](CHANGELOG.md) | Version history and release notes |

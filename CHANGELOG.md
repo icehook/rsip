@@ -1,5 +1,17 @@
 # Overview
 
+## [0.9.5] - 2026-10-25
+
+### Changed
+
+* Synchronized the README and documentation with Ruby 2.7 core support, optional agent dependencies, URI encoding, and the current identity APIs; improved navigation, cross-links, and formatting
+* Reworked security and infrastructure explanations to distinguish implemented controls from application-owned transport, timer, persistence, and queue responsibilities
+* Documented the checked-in benchmark workloads and labeled retained runtime comparisons as historical measurements
+
+### Fixed
+
+* Corrected documentation examples for registration options, refresh timers, subscription transitions, callback error fields, Digest challenges, and PASSporT signing; made no runtime behavior or dependency changes
+
 ## [0.9.4] - 2026-10-25
 
 ### Patch
@@ -354,5 +366,6 @@
 * small performance updates
 * hashie updated to 2.0.5
 
+[0.9.5]: https://github.com/icehook/rsip/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/icehook/rsip/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/icehook/rsip/compare/42a027d...v0.9.3

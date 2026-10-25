@@ -1,11 +1,18 @@
 # RSIP Agent Guide
 
-This guide covers the optional agent tier (`require "rsip/agent"`) for lifecycle, callbacks, and MESSAGE sending.
+This how-to guide covers the optional agent tier (`require "rsip/agent"`) for lifecycle,
+callbacks, and MESSAGE sending. Core parsing and state machines remain available on Ruby >= 2.7.
 
 ## Requirements
 
 - Ruby `>= 3.3`
 - Gems: `async`, `async-websocket`, `io-event`
+
+Declare these optional dependencies in the consuming application's Gemfile. They are development
+dependencies in RSIP's gemspec, not dependencies installed automatically for every gem consumer.
+
+The agent is a command/event runtime with a pluggable sender. It does not automatically open
+sockets, register an AOR, drive registration timers, or connect a `Transport::Manager`.
 
 `require "rsip/agent"` is the entry point. It gates on the Ruby version, then loads the
 configuration, lifecycle, event loop, messaging, and transport files in one call:
@@ -50,10 +57,15 @@ agent.send(:set_transport_sender, lambda { |_request| true })
 
 agent.on(:message_sent) { |p| puts "sent #{p[:id]} to #{p[:to]}" }
 
+sent = Queue.new
+agent.on(:message_sent) { |payload| sent << payload }
 agent.start
-agent.send_message("sip:bob@example.com", "hello")
-sleep 0.1
-agent.stop
+begin
+  agent.send_message("sip:bob@example.com", "hello")
+  sent.pop  # The stub sender succeeds without network I/O.
+ensure
+  agent.stop
+end
 ```
 
 ## Full Agent Example
@@ -88,7 +100,7 @@ agent.send(:set_transport_sender, lambda { |_request| true })
 
 agent.start
 agent.emit_async(:transport_up)
-agent.send_message("sip:bob@example.com", "hello from full example", :content_type => "text/plain")
+agent.send_message("sip:bob@example.com", "hello from full example", content_type: "text/plain")
 sleep 0.1
 agent.emit_async(:transport_down)
 sleep 0.1
@@ -99,10 +111,14 @@ agent.stop
 
 Use `agent.on(:event_name) { |payload| ... }`.
 
+The runtime emits MESSAGE events during command processing. Registration and transport event
+names are available for application integration; the agent does not automatically drive those
+state machines or detect socket changes. The full example emits transport events explicitly.
+
 Supported events:
 
 | Event | Payload | Fired when |
-|-------|---------|------------|
+| ------- | --------- | ------------ |
 | `:registered` | Hash | Registration succeeds |
 | `:registration_failed` | Hash | Registration fails |
 | `:message` | `RSIP::Message::SIPRequest` | A MESSAGE request is constructed |
@@ -120,10 +136,14 @@ A handler that raises does not crash the run loop. The failure is captured inste
 
 ```ruby
 agent.handler_errors
-# => [{ :event => :message_sent, :class => "NoMethodError", :message => "...", :time => ... }]
+# => [{ :event => :message_sent, :error => "NoMethodError", :message => "...", :time => Time.now }]
 ```
 
 Check it after a run, or in a health probe. It is the only record that a callback failed.
+
+`emit` runs handlers immediately in the caller's thread. `emit_async` queues them for the
+agent's runner thread. Slow callbacks block whichever thread executes them; queued events and
+commands have no configured size limit.
 
 ## Lifecycle
 
@@ -137,20 +157,23 @@ Check it after a run, or in a health probe. It is the only record that a callbac
 `stop` returns once the timeout elapses even if the loop has not exited, so a stuck handler
 leaves the thread alive. Keep handlers non-blocking (see [security.md](security.md)).
 
+The caller owns transport shutdown and external timer cancellation. `stop` does not close
+those resources. Do not call it directly from a signal trap, because it uses a mutex; notify
+an application thread that can perform shutdown instead.
+
 ## Registration and Outbound
 
 `RSIP::Registration::Client`, `RSIP::RegistrationSet`, and `RSIP::Outbound` are pure objects with
 no I/O. They load with the **core** tier (`require "rsip"`), so they can be driven and tested
-without the agent tier at all. Like the transaction FSMs, every method returns a `Result` whose
-`actions` array the caller executes.
+without the agent tier at all. `Registration::Client` event methods return a `Result` whose
+`actions` array the caller executes. Registration-set and flow methods update their own state;
+they do not all return `Result` objects.
 
 ### Registration client (RFC 3261 Section 10)
 
 ```ruby
 client = RSIP::Registration::Client.new(
-  :aor       => "sip:alice@example.com",
-  :registrar => "sip:example.com",
-  :contact   => "sip:alice@192.0.2.1:5060",
+  :register_uri => "sip:example.com",
   :username  => "alice",
   :password  => "secret"
 )
@@ -168,12 +191,15 @@ result = client.receive_response(response)
 client.registered?         # => true after a 2xx
 client.outbound_supported? # => true when the registrar echoed the outbound option tag
 
-result = client.timer_fired(:refresh)   # re-REGISTER before expiry
+result = client.timer_fired(:refresh_timer) # re-REGISTER before expiry
 result = client.unregister              # Expires: 0
 ```
 
 Auth retries stop at `Registration::Client::DEFAULT_MAX_AUTH_RETRIES` (3). Expires is clamped to
 at least `MIN_EXPIRES` (60) and defaults to `DEFAULT_EXPIRES` (3600).
+
+The client returns REGISTER action data, not a complete request or a network send. The runner
+supplies the AOR, Contact, transport, and timer scheduling when turning actions into SIP traffic.
 
 ### Registration set (RFC 5626)
 
@@ -204,7 +230,6 @@ set.remove_flow(reg_id)
 
 ```ruby
 flow = RSIP::Outbound::Flow.new(
-  :local_host  => "192.0.2.1", :local_port  => 5060,
   :remote_host => "203.0.113.1", :remote_port => 5060,
   :transport   => :tcp
 )
@@ -227,7 +252,22 @@ keep_alive.safe_for_idle_timeout?  # => true when no transaction is outstanding
 
 ## YAML Configuration
 
-Load config from file:
+Create `config/rsip-agent.yml` with the required SIP fields:
+
+```yaml
+sip:
+  aor: "sip:alice@example.com"
+  outbound_proxy: "sip:proxy.example.com"
+  credentials:
+    username: "alice"
+    password: "example-password"
+transport:
+  protocols: [udp, tcp]
+  keep_alive: 25
+```
+
+The password above is an example value. Loading configuration does not connect to the proxy.
+Load the file:
 
 ```ruby
 config = RSIP::Agent.from_config("config/rsip-agent.yml")

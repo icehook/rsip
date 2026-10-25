@@ -26,7 +26,7 @@ No RFC in this repository is implemented end to end.
 | --- | --- |
 | **P1 Core** | Base protocol. Must be correct for the library to function at all. |
 | **P2 Interop** | Required for real-world carrier and PBX interoperability. |
-| **P3 Identity** | STIR/SHAKEN signing and verification. FCC-mandated for US carriers. |
+| **P3 Identity** | STIR/SHAKEN signing, verification, and certificate handling. |
 
 ---
 
@@ -51,6 +51,7 @@ No RFC in this repository is implemented end to end.
 | [3550](https://www.rfc-editor.org/rfc/rfc3550) | RTP: A Transport Protocol for Real-Time Applications | **Partial** | `lib/rsip/rtp.rb` | Fixed-header packet parse and serialize, plus RTCP packet structures. No media pipeline, jitter buffer, or session management. |
 | [3551](https://www.rfc-editor.org/rfc/rfc3551) | RTP Profile for Audio and Video Conferences (AVP) | **Partial** | `lib/rsip/rtp.rb`, `lib/rsip/sdp.rb` | Static payload type table (`RTP::PayloadType`) used by SDP codec extraction. |
 | [4168](https://www.rfc-editor.org/rfc/rfc4168) | SCTP as a Transport for SIP | **Partial** | `lib/rsip/transport/sctp.rb` | `SOCK_SEQPACKET` transport with a connection pool. Not loaded by `require "rsip/agent"`; require the file directly. |
+| [7118](https://www.rfc-editor.org/rfc/rfc7118) | WebSocket as a Transport for SIP | **Partial** | `lib/rsip/transport/websocket.rb` | Connection state and one SIP message per read/write through the async client. No complete browser UA or application negotiation policy. |
 | [4733](https://www.rfc-editor.org/rfc/rfc4733) | RTP Payload for DTMF Digits and Telephony Signals | **Not implemented** | | Payload type 101 is recognized in SDP but never encoded or decoded. |
 
 ---
@@ -109,10 +110,10 @@ These RFCs have a typed header class in `lib/rsip/message/headers/header.rb`, re
 
 | RFC | Title | Status | Source | Notes |
 | --- | --- | --- | --- | --- |
-| [8224](https://www.rfc-editor.org/rfc/rfc8224) | Authenticated Identity Management in SIP | **Substantial** | `lib/rsip/auth/shaken_stir.rb` | `Identity` header build and parse. Obsoletes RFC 4474. |
-| [8225](https://www.rfc-editor.org/rfc/rfc8225) | PASSporT: Personal Assertion Token | **Substantial** | `lib/rsip/auth/shaken_stir.rb` | ES256 JWT with `orig`, `dest`, `iat`, and attestation claims. |
-| [8588](https://www.rfc-editor.org/rfc/rfc8588) | PASSporT Extension for SHAKEN | **Substantial** | `lib/rsip/auth/shaken_stir.rb` | `shaken` PASSporT type, attestation levels A/B/C, `origid`. |
-| [8226](https://www.rfc-editor.org/rfc/rfc8226) | Secure Telephone Identity Credentials: Certificates | **Partial** | `lib/rsip/auth/shaken_stir.rb` | Certificate URL carried in the `info` parameter. No X.509 TNAuthList validation. |
+| [8224](https://www.rfc-editor.org/rfc/rfc8224) | Authenticated Identity Management in SIP | **Substantial** | `lib/rsip/auth/identity/`, `lib/rsip/agent/identity/` | Identity header signing and verification, SIP claim matching, and optional HTTPS credential retrieval. Call disposition is application policy. |
+| [8225](https://www.rfc-editor.org/rfc/rfc8225) | PASSporT: Personal Assertion Token | **Substantial** | `lib/rsip/auth/identity/passport.rb`, `canonicalizer.rb` | Canonical JSON, ES256 with JOSE R/S signatures, keyed verification, `orig`, `dest`, and `iat` checks. Decode alone does not authenticate. |
+| [8588](https://www.rfc-editor.org/rfc/rfc8588) | PASSporT Extension for SHAKEN | **Substantial** | `lib/rsip/auth/identity/passport.rb` | `shaken` profile, attestation levels A/B/C, and `origid` validation. |
+| [8226](https://www.rfc-editor.org/rfc/rfc8226) | Secure Telephone Identity Credentials: Certificates | **Partial** | `lib/rsip/auth/identity/certificate_validator.rb`, `lib/rsip/agent/identity/credential_fetcher.rb` | X.509 path and extension checks, TNAuthList matching, application SPC authorization, and OCSP/CRL retrieval. Trust anchors and policy are caller-supplied. |
 
 ---
 
@@ -131,20 +132,24 @@ Cited for grammar, history, or test material. Nothing implements them.
 | [4475](https://www.rfc-editor.org/rfc/rfc4475) | `spec/support/sipit/` | SIP torture test fixtures. Validation coverage, not an implementation. Coverage: oversized message with many Via headers -> RFC 4475 3.1.1.7; message with no Content-Length but body present -> RFC 3261 7.3; Content-Length exceeding actual body -> RFC 4475 3.1.2.2; header line with no colon -> RFC 3261 7.3; header with empty value -> RFC 3261 7.3; multiple header lines with the same key -> RFC 3261 7.3.1/20.42; unusual URI schemes in headers -> RFC 4475 3.3.4; very long header value -> RFC 4475 3.1.1.7; non-UTF-8 bytes in URI -> RFC 3261 7.2/19.1.2; tab-indented continuation lines -> RFC 3261 7.3.1 |
 | [2543](https://www.rfc-editor.org/rfc/rfc2543) | `lib/rsip/dialog.rb` | Historical context for strict vs. loose routing. |
 | [2617](https://www.rfc-editor.org/rfc/rfc2617) | | Obsoleted by RFC 7616. Present as a text file for cross-reference only. |
-| [7118](https://www.rfc-editor.org/rfc/rfc7118) | `lib/rsip/transport/websocket.rb` | WebSocket subprotocol for SIP. One frame per message, with a connection state machine. Agent tier. |
 
 ---
 
 ## Known Deviations
 
 - **RFC 3323 Section 4.2 (`Privacy`).** Reads accept `,` as well as the RFC's `;` separator,
-  because senders emit it. This is safe rather than ambiguous: Privacy is not a comma-separated
-  list header, so RFC 3261 Section 7.3.1 does not permit folding several Privacy headers onto one
-  comma-separated line, and a comma is therefore always a sender error rather than a legal list.
-  Writes always emit `;`.
-- **RFC 3261 strictness.** The default parse mode is lenient: unknown methods, statuses, and
-  transports are accepted and unrecognized input returns `nil` rather than raising. Pass
-  `:strict => true` for RFC list validation. See `AGENTS.md` for the full parse contract.
+because senders emit it. This is safe rather than ambiguous: Privacy is not a comma-separated
+list header, so RFC 3261 Section 7.3.1 does not permit folding several Privacy headers onto one
+comma-separated line, and a comma is therefore always a sender error rather than a legal list.
+Writes always emit `;`.
+- **RFC 3261 strictness.** The default mode accepts unknown methods, statuses, and transports.
+Low-level parser methods return `nil` for input they cannot recognize; `Message.parse` raises
+`SIPError` when it cannot classify a message. Pass `:strict => true` for the implemented RFC
+checks, not full RFC conformance.
+- **RFC 3261 Section 19.1.2 (URI escaping).** Serialization preserves historical generic URI
+escaping, including SIP delimiters, rather than applying a separate safe set per component.
+URI/user string helpers encode by default; positional `false` returns raw output. Parsing
+decodes percent escapes and preserves valid UTF-8. See [URI handling](../README.md#uri-handling).
 
 ---
 

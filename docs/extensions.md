@@ -10,8 +10,12 @@ Everything here loads with the core tier:
 require "rsip"
 ```
 
-No networking, no threads, no timers. Every helper is a module function that takes parsed
-messages or plain values and returns new objects. Nothing mutates its input except the builders
+The core supports Ruby >= 2.7. Examples that use `invite`, `from`, `to`, a dialog, or a response
+assume those values have already been parsed or supplied by the application. These fragments
+demonstrate individual operations; they are not complete call flows.
+
+No networking, no threads, and no timer scheduler. Helper modules take parsed
+messages or plain values and return new objects. Nothing mutates its input except the builders
 that explicitly take a `headers_array` to append to.
 
 For which RFC sections are actually covered, see [rfc_index.md](rfc_index.md).
@@ -37,6 +41,9 @@ For which RFC sections are actually covered, see [rfc_index.md](rfc_index.md).
 ## Shared conventions
 
 Request builders take the target URI first, then keyword arguments for dialog identity:
+
+The shared convention below applies to UPDATE, REFER, SUBSCRIBE, and NOTIFY. PRACK instead
+derives its target and RAck from an existing response and INVITE, as shown in its own section.
 
 ```ruby
 RSIP::Message::UpdateHelper.build_update(
@@ -307,9 +314,9 @@ from the typed `SubscriptionStateHeader` parsed value. `Event`, `Subscription-St
 
 ## Subscription state machines
 
-Two pure state machines track subscription lifetime. Neither performs I/O or runs timers: every
-event method returns a `Result` value object carrying the new `state` and an `actions` array the
-caller must execute, the same contract the transaction FSMs use.
+Two pure state machines track subscription lifetime. Neither performs I/O or runs timers.
+`Subscription` event methods return `Result` values with the new state and caller-executed
+actions. `ReferSubscription#accepted!` and `#done!` mutate state and return the receiver instead.
 
 ### RSIP::Subscription (event subscriptions)
 
@@ -335,11 +342,13 @@ result = sub.subscribe_request(:expires => 0)
 result.state    # => :terminated
 
 # Inbound NOTIFY drives the subscriber side
+sub = RSIP::Subscription.create(:event => "presence", :expires => 3600)
 result = sub.notify_request(:subscription_state => "terminated")
 result.actions  # => [{ :type => :forward_to_subscriber }]
 sub.terminated? # => true
 
 # Expiry timer fired
+sub = RSIP::Subscription.create(:event => "presence", :expires => 3600)
 result = sub.expire
 result.actions  # => [{ :type => :send_timeout_notify, :prev_state => :active }]
 ```
@@ -544,5 +553,5 @@ extension.
 - [../README.md](../README.md) for parsing, URIs, dialogs, transactions, and the base-method helpers
 - [rfc_index.md](rfc_index.md) for what each RFC's status actually is
 - [architecture_blueprint.md](architecture_blueprint.md) for where these modules sit in the layer
-  map
+map
 - [agent.md](agent.md) for the networking tier that drives these helpers over a socket

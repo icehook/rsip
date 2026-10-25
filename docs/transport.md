@@ -1,10 +1,12 @@
 # RSIP Transport Layer
 
-Transport is an optional component for SIP message transmission over UDP, TCP, TLS, SCTP, and
-WebSocket. It implements RFC 3261 Section 18 (Transport), RFC 4168 (SCTP), RFC 7118 (WebSocket), and
-RFC 3263 (Locating SIP Servers via DNS).
+This how-to guide covers optional SIP transports: UDP, TCP, TLS, SCTP, and WebSocket.
+For the implemented portions of RFC 3261 Section 18, RFC 4168, RFC 7118, and RFC 3263, see
+the [RFC index](rfc_index.md).
 
-**This component requires Ruby 3.3+** and is loaded via `require "rsip/agent"`, not via the core `require "rsip"`.
+The combined `require "rsip/agent"` entry point requires Ruby >= 3.3 and async dependencies.
+The core `require "rsip"` does not load transports. The stdlib socket classes can be required
+individually without loading the agent runtime, as shown below.
 
 ## Overview
 
@@ -14,7 +16,7 @@ The Transport layer provides:
 - **TCP**: Stream transport with connection pooling and Content-Length framing
 - **TLS**: TCP subclass that wraps each socket in OpenSSL, inheriting pooling and framing
 - **SCTP**: `SOCK_SEQPACKET` transport with message boundaries, so no Content-Length framing is
-  needed
+needed
 - **WebSocket**: WSS (WebSocket Secure) transport via async-websocket
 - **Manager**: Orchestrator for automatic transport selection, Via stamping, and message dispatch
 
@@ -29,6 +31,9 @@ require "rsip/agent"
 require "rsip/transport/tls"     # subclasses TCP, so rsip/transport/tcp must be loaded first
 require "rsip/transport/sctp"
 ```
+
+Loading classes does not start listeners or drive an agent sender. The application creates
+transports, receives socket data, schedules transaction timers, and closes resources.
 
 Both implement the same `send_message` / `receive_message` / `close_connection` / `close_all`
 interface as `TCP`, so they can be handed to `Manager` alongside the others once required.
@@ -52,6 +57,7 @@ require "rsip/transport/sctp"    # optional
 ### Setting Up a Manager
 
 ```ruby
+require "rsip"
 require "rsip/agent"
 
 udp = RSIP::Transport::UDP.new("192.168.1.10", 5060, :mtu => 1300)
@@ -100,7 +106,7 @@ end
 By default, the Manager selects transport based on message size:
 
 ```ruby
-# Small message (< max_udp_bytes) uses UDP
+# Small message (<= max_udp_bytes) uses UDP
 small_invite = RSIP::Message.parse("INVITE sip:alice@example.com SIP/2.0\r\nContent-Length: 0\r\n\r\n")
 transport = manager.select_transport(small_invite)  # => :udp
 
@@ -112,10 +118,12 @@ transport = manager.select_transport(invite, :transport => :tcp)  # => :tcp (for
 
 ### RFC 3261 - SIP: Session Initiation Protocol
 
-- **Section 8.1.1.1** (Via Header): The Manager automatically stamps the Via header with sent-by address and branch parameter using `Proxy::ViaHelper.add_via`.
-- **Section 18.1.1** (UDP): The UDP class implements datagram transmission with MTU guard (1300 bytes default).
+- **Section 8.1.1.1** (Via Header): The Manager automatically stamps the Via header with sent-by
+  address and branch parameter using `Proxy::ViaHelper.add_via`.
+- **Section 18.1.1** (UDP): The UDP class implements datagram transmission with MTU guard (1300
+  bytes default).
 - **Section 18.1.2** (TCP): The TCP class implements persistent, framed messaging via
-  Content-Length. The TLS class inherits that behavior over an OpenSSL socket.
+Content-Length. The TLS class inherits that behavior over an OpenSSL socket.
 
 ### RFC 4168 - SCTP as a Transport for SIP
 
@@ -126,11 +134,14 @@ so callers can fall back to TCP.
 
 ### RFC 3263 - Locating SIP Servers via DNS
 
-The Manager uses message size as a transport selection heuristic: messages larger than `max_udp_bytes` use TCP. For full RFC 3263 (NAPTR/SRV) support, use `RSIP::Message::Resolver` (in the core tier).
+The Manager uses message size as a transport selection heuristic: messages larger than
+`max_udp_bytes` use TCP. For full RFC 3263 (NAPTR/SRV) support, use `RSIP::Message::Resolver` (in
+the core tier).
 
 ### RFC 3581 - An Extension to SIP for Symmetric Response Routing
 
-The Manager automatically normalizes inbound requests by adding `received` and `rport` parameters to the top Via header. This enables the sender to detect and traverse NAT:
+The Manager automatically normalizes inbound requests by adding `received` and `rport` parameters to
+the top Via header. This enables the sender to detect and traverse NAT:
 
 ```text
 # Before receive_inbound
@@ -142,7 +153,8 @@ Via: SIP/2.0/UDP proxy.example.com:5060;branch=z9hG4bK776asdhds;received=203.0.1
 
 ### RFC 7118 - The WebSocket Protocol as a Transport for the Session Initiation Protocol (SIP)
 
-The WebSocket class implements one-frame-per-message semantics: each `write` sends one SIP message as a single frame, and each `read` receives one frame as a complete message.
+The WebSocket class implements one-frame-per-message semantics: each `write` sends one SIP message
+as a single frame, and each `read` receives one frame as a complete message.
 
 ## Connection Management
 
@@ -171,7 +183,8 @@ tcp.close_connection("proxy.example.com", 5061)
 tcp.close_all
 ```
 
-TCP detects complete messages using the `Content-Length` header. Partial reads are buffered per-socket automatically.
+TCP detects complete messages using the `Content-Length` header. Partial reads are buffered
+per-socket automatically.
 
 ### TLS
 
@@ -188,10 +201,12 @@ tls = RSIP::Transport::TLS.new
 tls.send_message(raw_sip_string, "proxy.example.com", 5061)
 ```
 
-Supply your own context for a private CA, a client certificate, or a relaxed verify mode:
+Supply your own context for a private CA or a client certificate. A supplied context is used
+as-is, so enable peer verification explicitly:
 
 ```ruby
 ctx = OpenSSL::SSL::SSLContext.new
+ctx.verify_mode = OpenSSL::SSL::VERIFY_PEER
 ctx.cert     = OpenSSL::X509::Certificate.new(File.read("client.crt"))
 ctx.key      = OpenSSL::PKey::RSA.new(File.read("client.key"))
 ctx.ca_file  = "ca-bundle.pem"
@@ -269,7 +284,9 @@ end
 
 ### TCP: Connection Pooling Issues
 
-If a connection unexpectedly closes, the pool returns a closed socket. The TCP class checks `respond_to?(:closed?)` for compatibility with test doubles; real sockets raise errors on write to closed sockets. Handle with:
+`connect` replaces a cached socket when `closed?` reports that it is closed. A peer reset may
+still appear only when a read or write fails. Remove that connection from the pool before
+deciding whether the SIP operation can be retried:
 
 ```ruby
 begin
@@ -282,7 +299,12 @@ end
 
 ### TCP: Partial Reads and Buffering
 
-If the socket receives partial messages, the `receive_message` loop buffers automatically until a complete message (headers + Content-Length body) is available. No special handling is required.
+If the socket receives partial messages, the `receive_message` loop buffers automatically until a
+complete message (headers + Content-Length body) is available. No special handling is required.
+
+Incomplete buffered frames are capped by `TCP::MAX_BUFFER_SIZE` (1 MiB). A framing overflow
+raises `RSIP::SIPError`; close that connection. The guard is not a global memory or connection
+limit. The application must also handle end-of-stream and malformed Content-Length errors.
 
 ### WebSocket: Async-WebSocket Not Available
 
@@ -302,12 +324,14 @@ bundle add async-websocket
 ## Performance Notes
 
 - **UDP**: Suitable for low-latency messaging (<1300 bytes). No connection setup overhead.
-- **TCP**: Suitable for large messages and reliable delivery. Connection setup and teardown overhead amortized across multiple messages via pooling.
+- **TCP**: Suitable for large messages and reliable delivery. Connection setup and teardown overhead
+  amortized across multiple messages via pooling.
 - **TLS**: TCP's cost plus a handshake per new connection. Pooling makes that a per-peer cost, not a
-  per-message one. The default port is 5061.
+per-message one. The default port is 5061.
 - **SCTP**: No Content-Length scan on receive, since the socket delivers whole messages. Requires
-  kernel SCTP support, which many hosts and most container images lack.
-- **WebSocket**: Suitable for browser-based SIP (WebRTC). Adds frame overhead, but benefits from HTTP proxies and firewalls that allow port 443.
+kernel SCTP support, which many hosts and most container images lack.
+- **WebSocket**: Suitable for browser-based SIP (WebRTC). Adds frame overhead, but benefits from
+  HTTP proxies and firewalls that allow port 443.
 
 Default MTU threshold (1300 bytes) is tuned for SIP compatibility across NAT.
 
