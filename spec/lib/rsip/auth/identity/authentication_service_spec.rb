@@ -29,11 +29,11 @@ RSpec.describe RSIP::Auth::Identity::AuthenticationService do
   end
 
   def decode_header(token)
-    MultiJson.load(decode_segment(token.split(".").fetch(0)))
+    JSON.parse(decode_segment(token.split(".").fetch(0)))
   end
 
   def decode_payload(token)
-    MultiJson.load(decode_segment(token.split(".").fetch(1)))
+    JSON.parse(decode_segment(token.split(".").fetch(1)))
   end
 
   it "signs an INVITE with the SHAKEN profile" do

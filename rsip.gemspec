@@ -41,13 +41,6 @@ Gem::Specification.new do |gem|
   gem.add_runtime_dependency "activesupport", ">= 4.0.0"
   gem.add_runtime_dependency "hashie", "~> 5.1.0"
   gem.add_runtime_dependency "i18n", ">= 0.6.9"
-  # multi_json 1.21 (kwargs-style JSON.parse) needs Ruby >= 3.2; 1.15 is the last
-  # 2.7-compatible line but passes options positionally to json >= 3.1.
-  if Gem::Version.new(RUBY_VERSION) >= Gem::Version.new("3.2")
-    gem.add_runtime_dependency "multi_json", "~> 1.21.2"
-  else
-    gem.add_runtime_dependency "multi_json", "~> 1.15.0"
-  end
   gem.add_runtime_dependency "phonelib", ">= 0.6"
 
   # Tier compatibility metadata:

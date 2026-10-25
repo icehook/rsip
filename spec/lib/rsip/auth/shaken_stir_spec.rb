@@ -87,9 +87,9 @@ RSpec.describe RSIP::Auth::ShakenStir do
       )
 
       parts = passport.split(".")
-      payload = MultiJson.load(Base64.urlsafe_decode64(parts[1] + ("=" * ((4 - parts[1].length % 4) % 4))))
+      payload = JSON.parse(Base64.urlsafe_decode64(parts[1] + ("=" * ((4 - parts[1].length % 4) % 4))))
       payload["attest"] = "A"
-      tampered_payload = Base64.urlsafe_encode64(MultiJson.dump(payload)).delete("=")
+      tampered_payload = Base64.urlsafe_encode64(JSON.generate(payload)).delete("=")
       tampered = [parts[0], tampered_payload, parts[2]].join(".")
 
       result = described_class.verify_passport(

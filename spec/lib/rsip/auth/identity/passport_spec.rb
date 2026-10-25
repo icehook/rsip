@@ -30,9 +30,9 @@ RSpec.describe RSIP::Auth::Identity::Passport do
 
   def token_with_header(token)
     parts = token.split(".")
-    header = MultiJson.load(decode_segment(parts.fetch(0)))
+    header = JSON.parse(decode_segment(parts.fetch(0)))
     yield header
-    parts[0] = encode_segment(MultiJson.dump(header))
+    parts[0] = encode_segment(JSON.generate(header))
     parts.join(".")
   end
 

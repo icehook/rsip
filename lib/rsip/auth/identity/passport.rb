@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 require "openssl"
+require "json"
+require_relative "canonicalizer"
+require_relative "verification_result"
 
 module RSIP
   module Auth
@@ -387,7 +390,7 @@ module RSIP
         end
 
         def self._canonical_json(hash)
-          Canonicalizer.call(hash)
+          Identity::Canonicalizer.call(hash)
         end
 
         def self._normalize_orig(orig, is_shaken)
@@ -480,11 +483,11 @@ module RSIP
         end
 
         def self._parse_json_object(raw, _label)
-          obj = MultiJson.load(raw)
+          obj = JSON.parse(raw)
           return nil unless obj.is_a?(Hash)
 
           obj
-        rescue MultiJson::ParseError, ArgumentError
+        rescue JSON::ParserError, ArgumentError
           nil
         end
 

@@ -4,17 +4,21 @@
 
 ### Added
 
-* Ruby 2.7.0 support for the core tier (parsing, building, auth, proxy, transaction). `required_ruby_version` is lowered from `>= 3.0` to `>= 2.7`; the agent tier still requires Ruby >= 3.3 and keeps its `LoadError` guard. The full core suite (2715 examples) passes under Ruby 2.7.0p0 and Ruby 4.0.9 with the same shared lockfile.
-* Runtime dependency ceilings pinned to the last Ruby 2.7-compatible lines: `activesupport ~> 7.0.8` (7.1+ requires Ruby >= 3.1), `hashie ~> 5.1.0`, `i18n ~> 1.14.8`, `multi_json ~> 1.15.0` (1.20+ requires Ruby >= 3.2), and development `rspec ~> 3.13`. `phonelib >= 0.6` was already compatible.
+* Ruby 2.7.0 support for the core tier (parsing, building, auth, proxy, transaction). `required_ruby_version` is lowered from `>= 3.0` to `>= 2.7`; the agent tier still requires Ruby >= 3.3 and keeps its `LoadError` guard. The full suite passes under Ruby 2.7.0p0 (2728 examples) and Ruby 4.0.9 (2824 examples, agent tier included).
+
+### Changed
+
+* `multi_json` is no longer a runtime dependency; PASSporT JSON parsing now uses the Ruby stdlib `json` library directly (`JSON.parse` in `Passport._parse_json_object`). This removes a dependency that is broken for any version usable on Ruby 2.7 when consumers also have `json >= 3.1` (the `json_gem` adapter passes `create_additions`/`quirks_mode` as keywords that `json >= 3.1` rejects), and eliminates adapter-selection fragility. Specs that inspected token segments were converted from `MultiJson.load/dump` to `JSON.parse/JSON.generate`.
 
 ### Fixed
 
+* `RSIP::Auth::Identity::Passport` failed to load when required directly: it referenced `Canonicalizer`, `MultiJson`, and `VerificationResult` without requiring them (it only worked when another part of the application had loaded them first). It now requires `openssl`, `json`, `canonicalizer`, and `verification_result` itself.
 * `spec/lib/rsip/transport/sctp_spec.rb`'s SCTP-availability test silently skipped its assertion on hosts where kernel SCTP is available (the test relied on a live `connect(2)` failing). It now stubs `Socket.new` to raise `SocketError` deterministically and asserts the descriptive "SCTP not supported on this system" message, restoring `Socket.new` afterwards. Production behavior is unchanged: `Errno::ECONNREFUSED` remains a real connection failure, not "SCTP unavailable".
 * `spec/lib/rsip/transport/tls_spec.rb`'s fresh-require check shelled out to a bare `ruby`, which could resolve to a different interpreter than the one running the suite and capture unrelated warnings into the comparison. It now invokes `RbConfig.ruby` and discards stderr.
 
 ### Infrastructure
 
-* `Gemfile.lock` regenerated under Ruby 2.7 with Bundler 2.4.22. The shared lockfile works for both Ruby 2.7 and 4.0 because the agent-tier `async` development dependencies are gated on `RUBY_VERSION >= 3.3` in the gemspec; regenerate the lockfile under the oldest supported Ruby if friction appears.
+* Runtime dependencies verified by installing one 4.0-built `rsip-0.9.2.gem` into clean `GEM_HOME`s on both Ruby 2.7 and Ruby 4.0: both install (with 2.7-appropriate versions of `activesupport`, `i18n`, `hashie`, `phonelib`) and load — core tier on 2.7, core + agent tier on 4.0.
 
 ## 0.9.1
 
