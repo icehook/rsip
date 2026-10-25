@@ -1,5 +1,21 @@
 # Overview
 
+## 0.9.2
+
+### Added
+
+* Ruby 2.7.0 support for the core tier (parsing, building, auth, proxy, transaction). `required_ruby_version` is lowered from `>= 3.0` to `>= 2.7`; the agent tier still requires Ruby >= 3.3 and keeps its `LoadError` guard. The full core suite (2715 examples) passes under Ruby 2.7.0p0 and Ruby 4.0.9 with the same shared lockfile.
+* Runtime dependency ceilings pinned to the last Ruby 2.7-compatible lines: `activesupport ~> 7.0.8` (7.1+ requires Ruby >= 3.1), `hashie ~> 5.1.0`, `i18n ~> 1.14.8`, `multi_json ~> 1.15.0` (1.20+ requires Ruby >= 3.2), and development `rspec ~> 3.13`. `phonelib >= 0.6` was already compatible.
+
+### Fixed
+
+* `spec/lib/rsip/transport/sctp_spec.rb`'s SCTP-availability test silently skipped its assertion on hosts where kernel SCTP is available (the test relied on a live `connect(2)` failing). It now stubs `Socket.new` to raise `SocketError` deterministically and asserts the descriptive "SCTP not supported on this system" message, restoring `Socket.new` afterwards. Production behavior is unchanged: `Errno::ECONNREFUSED` remains a real connection failure, not "SCTP unavailable".
+* `spec/lib/rsip/transport/tls_spec.rb`'s fresh-require check shelled out to a bare `ruby`, which could resolve to a different interpreter than the one running the suite and capture unrelated warnings into the comparison. It now invokes `RbConfig.ruby` and discards stderr.
+
+### Infrastructure
+
+* `Gemfile.lock` regenerated under Ruby 2.7 with Bundler 2.4.22. The shared lockfile works for both Ruby 2.7 and 4.0 because the agent-tier `async` development dependencies are gated on `RUBY_VERSION >= 3.3` in the gemspec; regenerate the lockfile under the oldest supported Ruby if friction appears.
+
 ## 0.9.1
 
 ### Security

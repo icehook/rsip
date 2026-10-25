@@ -145,11 +145,18 @@ describe RSIP::Transport::SCTP do
   describe "SCTP availability" do
     it "raises SocketError with descriptive message when SCTP is unavailable" do
       transport = RSIP::Transport::SCTP.new
+      original_new = Socket.method(:new)
+      # Deterministic: force Socket.new to fail regardless of kernel SCTP support.
+      Socket.define_singleton_method(:new) do |*_args|
+        raise SocketError, "SCTP not supported on this system"
+      end
       begin
         transport.connect("127.0.0.1", 5060)
-        # If we get here, SCTP is available; skip the assertion
+        flunk("expected SocketError")
       rescue SocketError => e
         e.message.should match(/SCTP/)
+      ensure
+        Socket.define_singleton_method(:new, original_new)
       end
     end
 

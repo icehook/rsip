@@ -1,3 +1,14 @@
+# The agent tier itself raises LoadError below Ruby 3.3 (see lib/rsip/agent.rb),
+# so these specs only run where the tier is available.
+if RUBY_VERSION < "3.3"
+  RSpec.describe "RSIP agent tier" do
+    it "requires Ruby >= 3.3" do
+      skip "RSIP agent tier requires Ruby >= 3.3"
+    end
+  end
+  return
+end
+
 require "spec_helper"
 
 # The rest of spec/agent/ requires lib/rsip/agent/*.rb directly, which bypasses
@@ -6,7 +17,7 @@ require "spec_helper"
 # subprocess so the already-loaded constants in this process cannot mask a failure.
 RSpec.describe "require \"rsip/agent\"" do
   def fresh_require(body)
-    `ruby -Ilib -e "require 'rsip'; require 'rsip/agent'; #{body}" 2>&1`.strip
+    `#{RbConfig.ruby} -Ilib -e "require 'rsip'; require 'rsip/agent'; #{body}" 2>/dev/null`.strip
   end
 
   it "loads the agent tier without raising" do

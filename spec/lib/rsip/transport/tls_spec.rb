@@ -127,7 +127,7 @@ describe RSIP::Transport::TLS do
   end
 
   it "loads without NameError from a fresh require" do
-    result = `ruby -Ilib -e "require 'rsip'; require 'rsip/transport'; require 'rsip/transport/tcp'; require 'rsip/transport/tls'; puts RSIP::Transport::TLS.new.class" 2>&1`
+    result = `#{RbConfig.ruby} -Ilib -e "require 'rsip'; require 'rsip/transport'; require 'rsip/transport/tcp'; require 'rsip/transport/tls'; puts RSIP::Transport::TLS.new.class" 2>/dev/null`
     result.strip.should == "RSIP::Transport::TLS"
   end
   it "raises SSLError when hostname does not match the certificate" do

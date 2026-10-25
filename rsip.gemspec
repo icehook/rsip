@@ -15,13 +15,13 @@ Gem::Specification.new do |gem|
   gem.executables   = gem.files.grep(%r{^bin/}).map { |f| File.basename(f) }
   gem.test_files    = gem.files.grep(%r{^(test|spec|features)/})
   gem.require_paths = ["lib"]
-  gem.required_ruby_version = ">= 3.0"
+  gem.required_ruby_version = ">= 2.7"
 
   # Core development dependencies
   gem.add_development_dependency "bundler", ">= 1.8.4"
   gem.add_development_dependency "ffaker", ">= 1.13.0"
   gem.add_development_dependency "pry", ">= 0.9.12.0"
-  gem.add_development_dependency "rspec", ">= 3.0"
+  gem.add_development_dependency "rspec", "~> 3.13"
   gem.add_development_dependency "rubocop", ">= 0.80.0"
   gem.add_development_dependency "ruby-lsp", ">= 0.1.29"
 
@@ -38,15 +38,21 @@ Gem::Specification.new do |gem|
   end
 
   # Runtime dependencies
-  gem.add_runtime_dependency "activesupport", ">= 4.0"
-  gem.add_runtime_dependency "hashie", ">= 2.1.1"
-  gem.add_runtime_dependency "i18n", ">= 0.6.1"
-  gem.add_runtime_dependency "multi_json", ">= 1.1"
+  gem.add_runtime_dependency "activesupport", ">= 4.0.0"
+  gem.add_runtime_dependency "hashie", "~> 5.1.0"
+  gem.add_runtime_dependency "i18n", ">= 0.6.9"
+  # multi_json 1.21 (kwargs-style JSON.parse) needs Ruby >= 3.2; 1.15 is the last
+  # 2.7-compatible line but passes options positionally to json >= 3.1.
+  if Gem::Version.new(RUBY_VERSION) >= Gem::Version.new("3.2")
+    gem.add_runtime_dependency "multi_json", "~> 1.21.2"
+  else
+    gem.add_runtime_dependency "multi_json", "~> 1.15.0"
+  end
   gem.add_runtime_dependency "phonelib", ">= 0.6"
 
   # Tier compatibility metadata:
-  # - Core tier (require "rsip"): Ruby >= 3.0
+  # - Core tier (require "rsip"): Ruby >= 2.7
   # - Agent tier (require "rsip/agent"): Ruby >= 3.3
-  gem.metadata["rsip.core_ruby"] = ">= 3.0"
+  gem.metadata["rsip.core_ruby"] = ">= 2.7"
   gem.metadata["rsip.agent_ruby"] = ">= 3.3"
 end
