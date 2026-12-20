@@ -1,5 +1,42 @@
 # Overview
 
+## [Unreleased]
+
+## [0.10.0] - 2026-12-21
+
+### Added
+
+* RFC 2976 INFO request builder and UAS response policy (`Message::InfoHelper`, `Message::InfoHandler`)
+* RFC 3066 Content-Language tag validation (`Message::ContentLanguageHelper`)
+* RFC 3323 privacy service that applies the header privacy function (`Message::PrivacyService`)
+* RFC 3325 asserted-identity helpers with trust-domain gates (`Message::TrustedIdentityHelper`)
+* RFC 3327 Path vector storage and echo in the registrar (`Registrar`)
+* RFC 3329 security mechanism agreement helpers (`Message::SecurityAgreementHelper`)
+* RFC 3608 Service-Route storage on the registration client (`Registration::Client#service_route`)
+* RFC 3840/3841 caller-preference matching (`Message::CallerPreferences`)
+* RFC 3903 event state publication state machine (`Publication`)
+* RFC 4412 resource-priority validation and 417 policy (`Message::ResourcePriorityHelper`)
+* RFC 4733 named telephone-event payload codec (`RTP::TelephoneEvent`)
+* RFC 5009 P-Early-Media parsing and direction mapping (`Message::EarlyMediaHelper`, `Message::Header::PEarlyMediaHeader`)
+* RFC 5806 Diversion header reading and building (`Message::DiversionHelper`)
+* RFC 7044 History-Info entry parsing (`Message::HistoryInfoHelper`)
+* RFC 8496 P-Charge-Info helpers with role gates (`Message::ChargeInfoHelper`)
+
+### Changed
+
+* `Message::SessionTimerHelper.refresher?` returns nil instead of true for a UAS when Session-Expires carries no refresher parameter, so the choice stays open instead of naming the UAS
+* `Message::PrivacyService.apply` takes a SIP message and returns `"message"`, a rebuilt sanitized copy, instead of mutating a header array; the input is never modified and the sanitized object is the one that serializes
+
+### Fixed
+
+* `Publication` returns to a retryable state after a refused PUBLISH and keeps the stored entity-tag when a refresh response omits SIP-ETag
+* `RTP::TelephoneEvent` field writers enforce the payload ranges, so an out-of-range value can no longer spill into a neighbouring field
+* `Message::PrivacyService` keeps the first Via when no replacement is supplied, and no longer lets a malformed `none` list bypass the critical check
+* `Message::InfoHelper` rejects header values carrying a line break
+* `Message::ResourcePriorityHelper` treats an absent header field as valid and checks Proxy-Require for the option tag
+* `Message::CallerPreferences.reject_match?` discards a reject predicate whose tags the contact does not all carry
+* `Message::DiversionHelper.add_diversion` refuses a counter or limit outside the 1*2DIGIT range
+
 ## [0.9.5] - 2026-10-25
 
 ### Changed
@@ -366,6 +403,7 @@
 * small performance updates
 * hashie updated to 2.0.5
 
+[0.10.0]: https://github.com/icehook/rsip/compare/v0.9.5...v0.10.0
 [0.9.5]: https://github.com/icehook/rsip/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/icehook/rsip/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/icehook/rsip/compare/42a027d...v0.9.3

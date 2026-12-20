@@ -6,7 +6,7 @@ real-world telecom use cases.
 RSIP intentionally does not aim for full RFC compliance. It targets common carrier-grade needs:
 number portability (NPDI/RN), ANI extraction, dial code parsing, and routing-number lookups.
 
-**Version:** 0.9.5 | **Author:** <klarrimore@icehook.com> | **Repo:**
+**Version:** 0.10.0 | **Author:** <klarrimore@icehook.com> | **Repo:**
 [github.com/icehook/rsip](https://github.com/icehook/rsip)
 
 ---
@@ -634,6 +634,19 @@ methods and headers that carrier and PBX traffic depends on. All of them load wi
 | `RSIP::Message::SessionTimerHelper` | 4028 | `Session-Expires` and `Min-SE` headers, refresher election |
 | `RSIP::Message::ReasonHelper` | 3326 | Q.850 and SIP cause codes on BYE and CANCEL |
 | `RSIP::Message::PrivacyHelper` | 3323 | Read and write `Privacy` tokens |
+| `RSIP::Message::PrivacyService` | 3323 | Apply the privacy functions and return the sanitized message |
+| `RSIP::Message::InfoHelper` | 2976 | Build INFO with an optional body |
+| `RSIP::Message::InfoHandler` | 2976 | 200, 415, or 481 for an inbound INFO |
+| `RSIP::Message::DiversionHelper` | 5806 | Read and append `Diversion` entries |
+| `RSIP::Message::HistoryInfoHelper` | 7044 | Read `History-Info` entries and their index parameters |
+| `RSIP::Message::EarlyMediaHelper` | 5009 | `P-Early-Media` directions, gating, and media-line mapping |
+| `RSIP::Message::ChargeInfoHelper` | 8496 | `P-Charge-Info` URI plus the gateway and application-server gates |
+| `RSIP::Message::SecurityAgreementHelper` | 3329 | `Security-Client`, `Security-Server`, and `Security-Verify` negotiation |
+| `RSIP::Message::TrustedIdentityHelper` | 3325 | `P-Asserted-Identity` validation and trust gates |
+| `RSIP::Message::ResourcePriorityHelper` | 4412 | Namespace validation and the mandatory 417 |
+| `RSIP::Message::CallerPreferences` | 3840, 3841 | `Accept-Contact` and `Reject-Contact` matching and scoring |
+| `RSIP::Message::ContentLanguageHelper` | 3066 | `Content-Language` tag validation |
+| `RSIP::Publication` | 3903 | Pure PUBLISH state machine with entity-tag tracking |
 | `RSIP::Subscription` | 6665 | Pure event subscription state machine |
 | `RSIP::ReferSubscription` | 3515, 4488 | Pure implicit REFER subscription lifecycle |
 
@@ -698,6 +711,20 @@ invite.sdp.extract_codecs.map { |pt| RSIP::RTP::PayloadType.lookup(pt) }
 
 RTCP packets parse through `RSIP::RTP::RTCP::Packet.parse`, with `RSIP::RTP::RTCP::PACKET_TYPES`
 and `SDES_TYPES` as the name tables.
+
+`RSIP::RTP::TelephoneEvent` handles the four-byte RFC 4733 payload carried inside a packet
+(DTMF digits and other named tones). The field writers enforce each range, because the second
+byte shares the E bit with the volume, so an out-of-range value would spill into its neighbour.
+
+```ruby
+event = RSIP::RTP::TelephoneEvent.new(:event => 5, :duration => 1600, :end_bit => true)
+
+event.serialize.unpack1("H*")                    # => "05800640"
+
+codec = RSIP::RTP::TelephoneEvent.parse(event.serialize)
+codec.end?                                       # => true
+codec.duration                                   # => 1600
+```
 
 ---
 

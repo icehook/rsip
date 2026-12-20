@@ -1319,6 +1319,31 @@ module RSIP
         end
       end
 
+      # Header for the P-Early-Media field.
+      # RFC 5009 Section 9: early media authorization parameters.
+      class PEarlyMediaHeader < GenericHeader
+        # RFC 5009 Section 9:
+        #   P-Early-Media = "P-Early-Media" HCOLON [ em-param *(COMMA em-param) ]
+        #   em-param = "sendrecv" / "sendonly" / "recvonly" / "inactive"
+        #              / "gated" / "supported" / token
+        #
+        # Tokens are lowercased and kept in order. Unrecognized parameters stay in
+        # the list; Message::EarlyMediaHelper discards them per RFC 5009 Section 8.
+        #
+        # @param v [String, nil] raw header value (e.g., "sendonly,recvonly")
+        # @return [ParsedValue] wrapping an Array of lowercase parameter tokens, or nil
+        def self.parse_value(v, _options = {})
+          return if v.nil?
+
+          ParsedValue.new(Header.tokenize_comma_separated(v).map(&:downcase))
+        end
+
+        # @return [String] "P-Early-Media"
+        def default_name
+          "P-Early-Media"
+        end
+      end
+
       # Header for the Refer-Sub field.
       # RFC 4488 Section 2: suppresses the implicit NOTIFY subscription on REFER when false.
       class ReferSubHeader < GenericHeader
@@ -1629,6 +1654,7 @@ module RSIP
         "call-id" => CallIDHeader,
         "p-asserted-identity" => PAssertedIdentityHeader,
         "p-charge-info" => PChargeInfoHeader,
+        "p-early-media" => PEarlyMediaHeader,
         "p-preferred-identity" => PPreferredIdentityHeader,
         "max-forwards" => MaxForwardsHeader,
         "content-length" => ContentLengthHeader,

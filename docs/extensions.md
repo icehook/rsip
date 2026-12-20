@@ -34,6 +34,7 @@ For which RFC sections are actually covered, see [rfc_index.md](rfc_index.md).
 - [Session timers (RFC 4028)](#session-timers-rfc-4028)
 - [Reason (RFC 3326)](#reason-rfc-3326)
 - [Privacy (RFC 3323)](#privacy-rfc-3323)
+- [Header policy and payload helpers (RFC 2976 to 8496)](#header-policy-and-payload-helpers-rfc-2976-to-8496)
 - [Helper reference table](#helper-reference-table)
 
 ---
@@ -526,6 +527,112 @@ invite.headers_by_key("privacy").first.parsed_value.object  # => ["id", "header"
 
 ---
 
+## Header policy and payload helpers (RFC 2976 to 8496)
+
+These modules arrived with the 0.10.0 extension wave. Each reads or writes one header field, or
+one payload layout, and hands every policy decision to the caller: trust, routing, admission,
+and the response code are arguments, not assumptions inside the library.
+
+The builders also enforce the parse contract in reverse: they refuse to emit a value that the
+parser would reject, so a message built here round-trips.
+
+### INFO (RFC 2976)
+
+INFO carries application data inside an existing dialog. The body format belongs to the
+application, so the handler is told which media types it understands.
+
+```ruby
+info = RSIP::Message::InfoHelper.build_info(
+  "sip:bob@example.com",
+  :from         => "<sip:alice@example.com>;tag=a1",
+  :to           => "<sip:bob@example.com>",
+  :call_id      => "i1@example.com",
+  :cseq         => 1,
+  :body         => "Signal=5",
+  :content_type => "application/dtmf-relay"
+)
+
+RSIP::Message::InfoHandler.build_response(
+  info, :call_exists => true, :supported_content_types => ["application/dtmf-relay"]
+).status_code   # => 200
+
+RSIP::Message::InfoHandler.build_response(info, :call_exists => false).status_code  # => 481
+```
+
+Passing no `:supported_content_types` means no body format is understood, so any INFO that
+carries a body is answered 415.
+
+### Applying privacy (RFC 3323)
+
+`PrivacyHelper` reads and writes the header. `PrivacyService` performs the intermediary's work on
+the header array it is handed.
+
+```ruby
+result = RSIP::Message::PrivacyService.apply(
+  invite, :contact_uri => "sip:proxy.example.com"
+)
+
+result["applied"]                 # => ["header"]
+result["failed"]                  # => false
+result["message"].serialize       # the sanitized message, ready to send
+invite.serialize                  # unchanged: the input is never modified
+```
+
+`apply` returns a rebuilt message because `serialize` replays the bytes captured at parse time.
+Send `result["message"]`, never the request that went in.
+
+### Resource priority (RFC 4412)
+
+```ruby
+request = RSIP::Message.parse(raw_invite_string)
+
+RSIP::Message::ResourcePriorityHelper.rejection_required?(request, ["wps"])
+# => true: the request asks for dsn and this proxy only supports wps
+
+response = request.build_sip_response(417)
+header = RSIP::Message::ResourcePriorityHelper.add_accept_priorities(
+  response.headers, ["wps.emergency"]
+)
+header.value   # => "wps.emergency"
+```
+
+Without the `resource-priority` option tag in Require or Proxy-Require nothing is rejected: the
+request is processed at default priority and the header passes through untouched.
+
+### Publishing event state (RFC 3903)
+
+`RSIP::Publication` is a pure state machine like the transaction FSMs. Each method returns a
+`Result` whose `actions` array the caller executes and whose `state` and `etag` it stores.
+
+```ruby
+publication = RSIP::Publication.new(:event => "presence")
+result = publication.publish("<presence/>")
+
+result.state                 # => :publishing
+result.actions.first[:type]  # => :send_publish
+
+publication.receive_response(:status => 200, :etag => "etag-1")
+publication.state            # => :published
+```
+
+A refused PUBLISH returns to `:published` when an entity-tag is held and to `:initial` when none
+is, so the object is never stuck mid-publish.
+
+### telephone-event payloads (RFC 4733)
+
+```ruby
+event = RSIP::RTP::TelephoneEvent.new(:event => 5, :duration => 1600, :end_bit => true)
+
+event.serialize.unpack1("H*")                 # => "05800640"
+
+RSIP::RTP::TelephoneEvent.parse(event.serialize).end?   # => true
+```
+
+Encoding rejects a zero duration because RFC 4733 reserves it for state reports; decoding
+accepts it because receivers meet those reports on the wire.
+
+---
+
 ## Helper reference table
 
 | Module | RFC | Entry points |
@@ -539,6 +646,20 @@ invite.headers_by_key("privacy").first.parsed_value.object  # => ["id", "header"
 | `RSIP::Message::SessionTimerHelper` | 4028 | `session_timer_headers`, `session_timer_params`, `refresh_required?`, `refresher?` |
 | `RSIP::Message::ReasonHelper` | 3326 | `reason_causes`, `q850_cause`, `sip_cause`, `reason_text`, `add_reason` |
 | `RSIP::Message::PrivacyHelper` | 3323 | `privacy_types`, `private?`, `id_privacy?`, `add_privacy` |
+| `RSIP::Message::PrivacyService` | 3323 | `apply` |
+| `RSIP::Message::InfoHelper` | 2976 | `build_info` |
+| `RSIP::Message::InfoHandler` | 2976 | `build_response` |
+| `RSIP::Message::DiversionHelper` | 5806 | `entries`, `add_diversion` |
+| `RSIP::Message::HistoryInfoHelper` | 7044 | `entries` |
+| `RSIP::Message::EarlyMediaHelper` | 5009 | `directions`, `directions_for`, `gated?`, `authorization_request?`, `add_early_media` |
+| `RSIP::Message::ChargeInfoHelper` | 8496 | `charge_uri`, `forwardable?`, `insertable?`, `strip` |
+| `RSIP::Message::SecurityAgreementHelper` | 3329 | `mechanisms`, `select`, `verified?`, `add_client_headers`, `add_security_server`, `strip_sec_agree` |
+| `RSIP::Message::TrustedIdentityHelper` | 3325 | `asserted_identities`, `asserted_identity`, `preferred_identity`, `valid_identity?`, `sanitize_untrusted`, `keep_asserted?`, `strip_asserted`, `strip_preferred` |
+| `RSIP::Message::ResourcePriorityHelper` | 4412 | `values`, `namespaces`, `valid?`, `understood?`, `rejection_required?`, `add_accept_priorities` |
+| `RSIP::Message::CallerPreferences` | 3840, 3841 | `matches?`, `score`, `reject_match?`, `candidate?` |
+| `RSIP::Message::ContentLanguageHelper` | 3066 | `tags`, `valid_tags`, `invalid_tags` |
+| `RSIP::Publication` | 3903 | `publish`, `refresh`, `modify`, `remove`, `receive_response`, `to_h`, `from_h` |
+| `RSIP::RTP::TelephoneEvent` | 4733 | `parse`, `serialize`, `end?` |
 | `RSIP::Subscription` | 6665 | `create`, `create_pending`, `subscribe_request`, `notify_request`, `expire` |
 | `RSIP::ReferSubscription` | 3515, 4488 | `create`, `accepted!`, `done!`, `notify_data`, `subscription_state_header`, `.suppressed?` |
 

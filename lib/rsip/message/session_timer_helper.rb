@@ -124,14 +124,23 @@ module RSIP
       # RFC 4028 Section 7.4:
       # - If refresher=uac, the UAC must refresh.
       # - If refresher=uas, the UAS must refresh.
-      # - If absent, the entity that sent the Session-Expires is responsible.
+      #
+      # When the parameter is absent the answer depends on the role. RFC 4028
+      # Section 7.2: a UAC that requested the timer and got a 2xx without a
+      # Session-Expires header follows the Section 7.2 procedures as if the
+      # parameter were "uac", so it refreshes. RFC 4028 Section 7.3 Table 2: the
+      # UAS always sets the parameter in its own 2xx, and with no parameter in
+      # the request it picks "uas" or "uac", so a nil parameter at a UAS decides
+      # nothing.
       #
       # @param role [Symbol] +:uac+ or +:uas+
       # @param refresher [String, nil] "uac", "uas", or nil
-      # @return [Boolean]
+      # @return [Boolean, nil] true when this role refreshes, false when the peer
+      #   refreshes, nil when the choice is still open
       def refresher?(role, refresher)
         return false unless %i[uac uas].include?(role)
-        return true if refresher.nil?
+        return true if refresher.nil? && role == :uac
+        return nil if refresher.nil?
 
         refresher.to_s.downcase == role.to_s
       end

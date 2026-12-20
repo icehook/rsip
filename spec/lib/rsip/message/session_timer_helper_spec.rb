@@ -144,9 +144,13 @@ describe RSIP::Message::SessionTimerHelper do
       SessionTimerHelper.refresher?(:uac, "uas").should == false
     end
 
-    it "returns true when refresher is nil (caller defaults to refresher)" do
+    # RFC 4028 Section 7.2: a UAC that asked for the timer treats a 2xx without a
+    # Session-Expires header as refresher=uac, so it refreshes. RFC 4028 Section
+    # 7.3 Table 2: the UAS sets the parameter in its own 2xx, so a nil parameter
+    # at a UAS leaves the choice open rather than making the UAS the refresher.
+    it "returns true for the UAC and nil for the UAS when refresher is nil" do
       SessionTimerHelper.refresher?(:uac, nil).should == true
-      SessionTimerHelper.refresher?(:uas, nil).should == true
+      SessionTimerHelper.refresher?(:uas, nil).should be_nil
     end
 
     it "returns false for unrecognized role" do

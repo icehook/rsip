@@ -247,4 +247,48 @@ RSpec.describe RSIP::Registrar do
       expect(registrar.lookup(alice_aor)).to be_empty
     end
   end
+
+  # RFC 3327 Section 5.3: the registrar builds an ordered path vector from the
+  # Path header field values, stores it with the binding, and copies those
+  # values into a Path header field in the successful response.
+  describe "Path handling" do
+    let(:register_with_path_msg) do
+      [
+        "REGISTER sip:atlanta.com SIP/2.0",
+        "Via: SIP/2.0/UDP pc33.atlanta.com;branch=z9hG4bKnashds9",
+        "Max-Forwards: 70",
+        "To: Alice <sip:alice@atlanta.com>",
+        "From: Alice <sip:alice@atlanta.com>;tag=1928301774",
+        "Call-ID: path-register@example.com",
+        "CSeq: 1828 REGISTER",
+        "Contact: <sip:alice@pc33.atlanta.com>",
+        "Supported: path",
+        "Path: <sip:p1.example.com;lr>, <sip:p2.example.com;lr>",
+        "Expires: 3600",
+        "Content-Length: 0",
+        "",
+        ""
+      ].join("\r\n")
+    end
+
+    it "stores the path vector on the binding in header order" do
+      registrar.process_register(parse(register_with_path_msg))
+      binding = registrar.lookup(alice_aor).first
+
+      expect(binding[:path]).to eq(["sip:p1.example.com;lr", "sip:p2.example.com;lr"])
+    end
+
+    it "reflects the path vector in the 200 response" do
+      response = registrar.process_register(parse(register_with_path_msg))
+      path_header = response.headers_by_key("path").first
+
+      expect(path_header.value).to eq("<sip:p1.example.com;lr>, <sip:p2.example.com;lr>")
+    end
+
+    it "sends no Path header when the request carries none" do
+      response = registrar.process_register(parse(register_msg))
+
+      expect(response.headers_by_key("path")).to be_empty
+    end
+  end
 end

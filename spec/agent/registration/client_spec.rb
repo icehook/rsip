@@ -198,6 +198,64 @@ describe RSIP::Registration::Client do
     client.unregistering?.should == true
   end
 
+  describe "#service_route" do
+    # RFC 3608 Section 6.1: the UA may store the Service-Route header field from
+    # the 200 class response to REGISTER. The order MUST be preserved when there
+    # is more than one header field or header field value.
+    it "stores the Service-Route values in the order the response carried them" do
+      client.register
+      client.receive_response(response(200, "expires" => "120",
+                                            "service-route" => "<sip:edge1.example.com;lr>, <sip:edge2.example.com;lr>"))
+
+      client.service_route.should == ["sip:edge1.example.com;lr", "sip:edge2.example.com;lr"]
+    end
+
+    # RFC 3608 Section 6.1: if the latest 200 class response has no Service-Route
+    # header field, the UA clears the stored service route.
+    it "clears the service route when the latest 200 response carries none" do
+      client.register
+      client.receive_response(response(200, "expires" => "120",
+                                            "service-route" => "<sip:edge.example.com;lr>"))
+      client.register
+      client.receive_response(response(200, "expires" => "120"))
+
+      client.service_route.should == []
+    end
+
+    # RFC 3608 Section 6.1: if the re-registration request is refused, the UA
+    # SHOULD discard any stored service route.
+    it "discards the service route when a re-registration is refused" do
+      client.register
+      client.receive_response(response(200, "expires" => "120",
+                                            "service-route" => "<sip:edge.example.com;lr>"))
+      client.register
+      client.receive_response(response(403))
+
+      client.service_route.should == []
+    end
+
+    # RFC 3608 Section 6.1: a UA that chooses not to re-register SHOULD discard
+    # any stored service route; removing the registration is that case.
+    it "discards the service route when the registration is removed" do
+      client.register
+      client.receive_response(response(200, "expires" => "120",
+                                            "service-route" => "<sip:edge.example.com;lr>"))
+      client.unregister
+      client.receive_response(response(200))
+
+      client.service_route.should == []
+    end
+
+    it "round-trips the service route through to_h and from_h" do
+      client.register
+      client.receive_response(response(200, "expires" => "120",
+                                            "service-route" => "<sip:edge.example.com;lr>"))
+      restored = described_class.from_h(client.to_h)
+
+      restored.service_route.should == ["sip:edge.example.com;lr"]
+    end
+  end
+
   describe "#to_h" do
     subject(:hash) { client.to_h }
 

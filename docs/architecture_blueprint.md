@@ -1,14 +1,18 @@
 # RSIP Project Architecture Blueprint
 
-> Updated: 2026-12-21
-> Version: 0.9.5
+> Updated: 2026-12-21 (0.10.0)
+> Version: 0.10.0
 > Language: Ruby (gem)
-> RFC basis: RFC 3261 (SIP core), RFC 3263 (DNS/SRV), RFC 3264 (offer/answer), RFC 3262 (PRACK),
-> RFC 3323 (privacy), RFC 3326 (Reason), RFC 3428 (MESSAGE), RFC 3515 (REFER), RFC 3581 (rport),
-> RFC 3891 (Replaces), RFC 3966 (tel URI), RFC 4028 (session timers), RFC 4488 (Refer-Sub),
-> RFC 4566/8866 (SDP), RFC 5626 (outbound), RFC 6026 (INVITE client), RFC 6665 (SUBSCRIBE/NOTIFY),
-> RFC 7118 (WebSocket), RFC 7616 (digest), RFC 8224/8225/8588 (SHAKEN/STIR),
-> RFC 3311 (UPDATE), RFC 6665 (subscriptions)
+> RFC basis: RFC 3261 (SIP core), RFC 3262 (PRACK), RFC 3263 (DNS/SRV), RFC 3264 (offer/answer),
+> RFC 3266 (IPv6 literals), RFC 3311 (UPDATE), RFC 3323 (privacy), RFC 3325 (asserted identity),
+> RFC 3326 (Reason), RFC 3327 (Path), RFC 3329 (security agreement), RFC 3428 (MESSAGE),
+> RFC 3515 (REFER), RFC 3550/3551 (RTP/RTCP), RFC 3581 (rport), RFC 3608 (Service-Route),
+> RFC 3840/3841 (callee capabilities), RFC 3891 (Replaces), RFC 3903 (PUBLISH), RFC 3966 (tel URI),
+> RFC 4028 (session timers), RFC 4412 (resource priority), RFC 4488 (Refer-Sub), RFC 4566/8866 (SDP),
+> RFC 4733 (telephone-event), RFC 5009 (P-Early-Media), RFC 5626 (outbound), RFC 5806 (Diversion),
+> RFC 6026 (INVITE client), RFC 6665 (SUBSCRIBE/NOTIFY), RFC 7044 (History-Info),
+> RFC 7118 (WebSocket), RFC 7616 (digest), RFC 8122 (SDP fingerprints),
+> RFC 8224/8225/8588 (SHAKEN/STIR), RFC 8496 (P-Charge-Info)
 
 ---
 
@@ -39,7 +43,7 @@ authentication, DNS resolution). It intentionally does not aim for full RFC 3261
 instead it prioritises real-world telecom correctness: carrier-grade routing fields (ANI, RN, NPDI,
 dial codes), tolerant parsing of malformed or non-UTF-8 input, and compact-header support.
 
-**Current version:** 0.9.5 | **Author:** klarrimore@icehook.com
+**Current version:** 0.10.0 | **Author:** klarrimore@icehook.com
 
 ### Guiding Principles
 
@@ -48,6 +52,14 @@ forces eager parsing; `lazy_parse` signals intent to touch few values. The parse
 per-header, not per-message.
 - **Immutability on mutation.** URI and user modification returns a new object via `regenerate`.
 The original is never mutated. Proxy helpers likewise treat inputs as immutable.
+- **Parse and build stay inverse.** A builder refuses to emit a value its own parser cannot read
+back: `DiversionHelper#add_diversion` rejects a counter or limit outside `1*2DIGIT`, the
+telephone-event writers reject out-of-range fields, and `ResourcePriorityHelper.valid?` checks the
+grammar it will later meet. Emitting something the library cannot re-parse is a bug, not caller
+error.
+- **Deployment facts are parameters, not guesses.** Trust boundaries, roles, and admission
+decisions arrive as arguments (`trusted_source:`, `recipient_role:`, `supported:`), because the
+RFCs leave them to local policy. Nothing in the library pretends to know who is trusted.
 - **Pure state machines.** Transaction FSMs perform no I/O, spawn no threads, and communicate
 entirely through `Result` value objects containing an ordered `:actions` array.
 - **Lenient / strict duality.** Every public parse boundary accepts an `:strict` option.
@@ -869,6 +881,22 @@ its inputs, following the same contract as the proxy helpers in 3.11.
 | `PrivacyHelper` | 3323 | Privacy header token list |
 | `ReasonHelper` | 3326 | Reason header; `Message` autoloads it, but `lib/rsip.rb` requires it eagerly |
 | `UpdateHelper` | 3311 | Build UPDATE, with or without an SDP body |
+| `InfoHelper` | 2976 | Build INFO; body and Content-Type chosen independently |
+| `InfoHandler` | 2976 | UAS policy: 481 with no matching call leg, 415 for an unsupported body, else 200 |
+| `DiversionHelper` | 5806 | Read and append Diversion entries; counter and limit stay `1*2DIGIT` |
+| `HistoryInfoHelper` | 7044 | Read History-Info entries and their index parameters |
+| `EarlyMediaHelper` | 5009 | P-Early-Media directions, the gated flag, direction-to-media-line mapping |
+| `ChargeInfoHelper` | 8496 | P-Charge-Info URI plus the gateway and application-server role gates |
+| `SecurityAgreementHelper` | 3329 | Security-Client/Server/Verify negotiation (3.34) |
+| `TrustedIdentityHelper` | 3325 | P-Asserted-Identity validation and trust gates (3.34) |
+| `ResourcePriorityHelper` | 4412 | r-value namespaces, validation, mandatory 417 policy |
+| `CallerPreferences` | 3840/3841 | Accept-Contact and Reject-Contact matching and scoring (3.33) |
+| `ContentLanguageHelper` | 3066 | Content-Language tag validation |
+| `PrivacyService` | 3323 | Applies the privacy functions instead of only reading the header (3.30) |
+
+All of these are stateless and perform no I/O; the two decision helpers (`InfoHandler`,
+`PrivacyService`) return their verdict as Hash keys rather than raising, so the caller owns the
+response code.
 
 Worked examples for every extension module above: [extensions.md](extensions.md).
 
@@ -899,6 +927,21 @@ are simple mutations (`@state = :terminated`). Both classes are pure (no I/O), b
 Manages up to `max_flows` reg-ids per AOR. Each flow is keyed by its own reg-id while one
 `+sip.instance` value identifies the UA across the set, so one dead connection does not cost
 reachability. Core-tier state only; establishing the connections is the caller's job.
+
+`RSIP::Registration::Client` is the single-flow sibling: it carries `+sip.instance` and `reg-id`
+on Contact, holds the Service-Route vector from a 2xx REGISTER (RFC 3608 Section 6.1), discards it
+when a re-registration is refused (Section 6.1), and tracks contact expiry against the refresh
+timer. Both classes export `to_h` / `from_h` for persistence (ADR-0011).
+
+Two modules carry the response work so the state machine stays a state machine:
+
+| Module | Responsibility |
+| --- | --- |
+| `RSIP::Registration::ResponseReader` | `raw_headers`, `challenge`, `service_route`, `expires`, `expires_hint`; duck-types the response through `headers_by_key`, so any stand-in works |
+| `RSIP::Registration::DigestHandshake` | `params` and `authorization`: parses a WWW-Authenticate or Proxy-Authenticate challenge and builds the Authorization value |
+
+Splitting them keeps `Client` under the class-length budget and keeps the digest work of RFC 7616
+Section 3.4 out of the state transitions.
 
 ### 3.27 `RSIP::Resolver::*`  --  Transport Selection and Failover
 
@@ -953,6 +996,122 @@ file users actually require; keep at least one example that does.
 `rsip/message/message_helper`. Both are core-tier. The supported sequence is `require "rsip"` then
 `require "rsip/agent"`, which is what `spec/agent/entry_point_spec.rb` does.
 
+### 3.30 `RSIP::Message::PrivacyService` -- Applying the RFC 3323 Functions
+
+**File:** `lib/rsip/message/privacy_service.rb` | **RFC:** 3323 Sections 4.2, 5, 5.1
+
+`PrivacyHelper` (3.24) reads and writes the header. `PrivacyService` performs the network
+intermediary's obligations over a header array:
+
+```ruby
+result = RSIP::Message::PrivacyService.apply(
+  request, contact_uri: "sip:proxy.example.com"
+)
+result["message"]     # rebuilt message with the sanitized headers
+result["applied"]     # => ["header"] when the header privacy function ran
+result["unsupported"] # => ["id"] when a critical level cannot be honoured
+result["failed"]      # => true when the caller must answer 500
+request.serialize     # unchanged: the input is never modified
+```
+
+`apply` returns the sanitized copy rather than mutating the input, because
+`SIPRequest#serialize` replays the raw `@data` captured at parse time. A caller that edited
+headers and sent the original object would leak the real Via, Record-Route, and Contact values
+that Section 5.1 exists to hide; returning a rebuilt message removes that possibility. On
+`failed`, `"message"` is the input message, unchanged, so the caller can answer 500.
+
+| Clause | Behaviour |
+| --- | --- |
+| 5 | `none` alone short-circuits; `none` combined with another priv-value is malformed and cannot bypass the critical check |
+| 5 | `critical` plus an unsupported level returns `failed` with the offender listed, headers untouched for the 500 |
+| 5.1 | header privacy replaces the first Via with the service's Via (kept when none is supplied), drops later Vias and Record-Route, replaces Contact with a URI that must dereference to it |
+| 5 | each performed level leaves the Privacy header; when only `critical` remains the header is removed and the `privacy` Proxy-Require tag stripped |
+
+`request: false` skips Via rewriting for responses. Restoring the stripped values on later
+in-dialog messages needs per-dialog state and stays with the caller (3.9).
+
+### 3.31 `RSIP::Publication` -- RFC 3903 Event State Publication
+
+**File:** `lib/rsip/publication.rb` | **RFC:** 3903 Sections 4.2-4.5, 5
+
+The fifth pure state machine, alongside the four transaction FSMs (3.10), with its own result
+shape: `Result = Struct.new(:state, :actions, :etag)`, because the entity-tag travels with every
+transition.
+
+```text
+:initial --publish--> :publishing --2xx + SIP-ETag--> :published
+:published --refresh / modify / remove--> :publishing
+:publishing --2xx to a removal--> :removed
+:publishing --412--> :initial        (entity-tag discarded)
+:publishing --other failure--> :published when a tag is held, else :initial
+```
+
+| Method | RFC clause enforced by the API shape |
+| --- | --- |
+| `publish(body)` | 4.2: no SIP-If-Match, body required |
+| `refresh` | 4.3: SIP-If-Match set, no body argument exists |
+| `modify(body)` | 4.4: SIP-If-Match and body both required |
+| `remove` | 4.5: SIP-If-Match plus `Expires: 0`, no body argument |
+| `receive_response(status:, etag:)` | 4.3: a 2xx stores the new tag, and a 2xx without SIP-ETag keeps the stored one |
+
+A refusal returns to a retryable state, so the object is never stuck in `:publishing`. `to_h` /
+`from_h` carry the version key and a `"removing"` flag, so a removal awaiting its response still
+ends `:removed` after a round trip (ADR-0011).
+
+### 3.32 `RSIP::RTP::TelephoneEvent` -- RFC 4733 Named Events
+
+**File:** `lib/rsip/rtp/telephone_event.rb` | **RFC:** 4733 Sections 2.3.1-2.3.5
+
+Four-byte DTMF and tone payload codec: `event` (0-255), the E bit, `volume` (0-63 dBm0),
+`duration` (timestamp units). `parse(data)` decodes, `serialize` re-encodes, `end?` reports the E
+bit. RTP framing itself is `RSIP::RTP::Packet` (RFC 3550); RTCP lives beside it.
+
+The writers enforce each field range because the packed second byte shares the E bit with the
+volume, so an out-of-range value would spill into its neighbour. Encoding rejects a zero
+duration, which Section 2.3.5 reserves for state reports; decoding accepts it, because receivers
+meet such reports on the wire.
+
+### 3.33 `RSIP::Message::CallerPreferences` -- RFC 3841 Matching
+
+**File:** `lib/rsip/message/caller_preferences.rb` | **RFCs:** 3841 Section 7.2, 3840 feature tags
+
+| Method | Behaviour |
+| --- | --- |
+| `matches?(contact, accept_value)` | Every predicate term matches |
+| `score(contact, accept_value)` | Fraction of terms satisfied, for q-value ordering |
+| `reject_match?(contact, reject_value)` | The whole predicate fails when any named tag is absent from the contact |
+| `candidate?(contact, accept_value, rejects:)` | Accepted and not rejected |
+
+Numbers compare mathematically with the RFC's operators, `<...>` strings compare case
+sensitively, bare strings case-insensitively. Feature extraction from a registration store and
+the implicit-preference sweep of Section 7.2.2 stay with the location service; the module takes
+the contact's feature hash as given.
+
+### 3.34 Security Mechanism Agreement and Asserted Identity
+
+**Files:** `lib/rsip/message/security_agreement_helper.rb`,
+`lib/rsip/message/trusted_identity_helper.rb`
+**RFCs:** 3329 Sections 2.2, 2.3.1; 3325 Sections 5, 6, 7, 8, 9.1
+
+Both modules take the deployment fact the RFC leaves to local policy, the trust boundary, as a
+parameter instead of guessing it.
+
+`SecurityAgreementHelper` (3329): `select` picks the client's preferred mechanism from the
+server's list by q-value; `verified?` checks Security-Verify against Security-Server;
+`add_client_headers` emits Security-Client plus `sec-agree` in Require and Proxy-Require;
+`add_security_server` builds the 494 response; `strip_sec_agree` removes the tag once verified.
+
+`TrustedIdentityHelper` (3325): `valid_identity?` enforces the one- or two-value form (sip or
+sips, plus optional tel, in either order); `asserted_identity(message, trusted_source:)` returns
+nil for an untrusted source (Section 8); `sanitize_untrusted` removes asserted values that
+arrived from an untrusted element and then appends the authenticated identity, or leaves them
+removed when authentication produced none (Section 5); `keep_asserted?` applies the Section 7
+`id` / `none` privacy gate; `strip_preferred` implements the Section 6 forwarding-proxy MUST.
+
+The related `ResourcePriorityHelper.rejection_required?` returns true only when Require or
+Proxy-Require carries `resource-priority` and no namespace is shared, which is the Section 4.6.2
+mandatory 417; admission control itself stays with the caller.
+
 ---
 
 ## 4. Architectural Layers and Dependencies
@@ -988,9 +1147,13 @@ Layer 3 -  Protocol modules
   RSIP::Grammar                    (no runtime deps on SIP objects; uses Regexp)
   RSIP::SDP                        (standalone SDP parser/offer-answer; RFC 8122
                                     #fingerprints / #fingerprint?)
-  RSIP::Message::*Helper           (12 pure builders: CANCEL, BYE, MESSAGE, PRACK, REFER,
-                                    Refer-Sub, Replaces, session timers, SUBSCRIBE/NOTIFY,
-                                    privacy, Reason, UPDATE; plus OptionsHandler)
+  RSIP::Message::*Helper           (23 pure builders and decision helpers: CANCEL, BYE, MESSAGE,
+                                    PRACK, REFER, Refer-Sub, Replaces, session timers,
+                                    SUBSCRIBE/NOTIFY, privacy, Reason, UPDATE, INFO, Diversion,
+                                    History-Info, P-Early-Media, P-Charge-Info,
+                                    Security-Client/Server/Verify, P-Asserted-Identity,
+                                    Resource-Priority, Caller-Preferences, Content-Language;
+                                    plus OptionsHandler)
   RSIP::Subscription               (RFC 6665 subscription FSM)
   RSIP::ReferSubscription          (RFC 3515 implicit refer subscription)
   RSIP::RegistrationSet            (RFC 5626 client outbound flows)
@@ -999,7 +1162,14 @@ Layer 3 -  Protocol modules
                                     KeepAlive#tick emits the double-CRLF ping)
   RSIP::Registration::Client       (REGISTER lifecycle; pure, no transport; Contact
                                     carries +sip.instance and reg-id, not ob)
-  RSIP::RTP                        (RFC 3550/3551 packet and RTCP structures)
+  RSIP::Registration::ResponseReader / DigestHandshake
+                                   (response header reads and challenge answers;
+                                    duck-typed, no message class requirement)
+  RSIP::RTP                        (RFC 3550/3551 packet and RTCP structures; RFC 4733
+                                    TelephoneEvent payload codec)
+  RSIP::Publication                (RFC 3903 event state FSM: :initial -> :publishing ->
+                                    :published -> :removed; pure, Result{state, actions, etag})
+  RSIP::Message::PrivacyService    (RFC 3323 privacy functions applied to a header array; pure)
 
 Layer 4 -  Infrastructure
   RSIP::Message::Resolver          (depends on Parser, SIPURI, DNS backends)
@@ -1039,8 +1209,8 @@ There is no `require` cycle. `Parser` includes `Header`, and `Header.parse_value
 
 | Mechanism | Where Used |
 | --- | --- |
-| `GenericHeader` base class + typed subclasses | All 73 header types |
-| `Result` Struct (value object) | All 4 transaction FSMs |
+| `GenericHeader` base class + typed subclasses | 72 typed header classes over 89 standard and 14 compact names |
+| `Result` Struct (value object) | 4 transaction FSMs; `Publication` carries its own 3-field result (`state`, `actions`, `etag`) |
 | `Timer` value object | Transaction module |
 | `ParsedValue` wrapper | Lazy parse return type |
 | `Resolver::Backend` abstract interface | `Backends::ResolvBackend` / `Backends::DNSResolverBackend` |
@@ -1518,7 +1688,8 @@ equivalent. Verification with a local key is not a certificate trust-chain decis
 
 ### 10.1 Test Suite Organization
 
-Generated from the tree; regenerate rather than hand-editing when specs are added.
+Generated from the tree; regenerate rather than hand-editing when specs are added. As of
+2026-12-21 the suite is 110 spec files and 2951 examples.
 
 ```text
 spec/
@@ -1566,9 +1737,16 @@ spec/
         body_spec.rb
         builder_spec.rb
         bye_helper_spec.rb
+        caller_preferences_spec.rb
         cancel_helper_spec.rb
+        charge_info_helper_spec.rb
+        content_language_helper_spec.rb
+        diversion_helper_spec.rb
+        early_media_helper_spec.rb
         framing_spec.rb
         headers_spec.rb
+        history_info_helper_spec.rb
+        info_helper_spec.rb
         line_ending_normalization_spec.rb
         message_helper_spec.rb
         message_spec.rb
@@ -1580,11 +1758,14 @@ spec/
         performance_optimizations_spec.rb
         prack_helper_spec.rb
         privacy_replaces_refersub_spec.rb
+        privacy_service_spec.rb
         reason_helper_spec.rb
         refer_helper_spec.rb
         resolver_backends_spec.rb
         resolver_spec.rb
+        resource_priority_helper_spec.rb
         rfc4475_torture_spec.rb
+        security_agreement_helper_spec.rb
         session_timer_helper_spec.rb
         sip_request_spec.rb
         sip_uri_comparison_spec.rb
@@ -1593,7 +1774,11 @@ spec/
         subscribe_notify_helper_spec.rb
         tel_uri_spec.rb
         torture_test_spec.rb
+        trusted_identity_helper_spec.rb
         update_helper_spec.rb
+      outbound/
+        flow_spec.rb
+        keep_alive_spec.rb
       proxy/
         cancel_generator_spec.rb
         response_context_spec.rb
@@ -1604,6 +1789,8 @@ spec/
         failover_cache_spec.rb
         srv_resolver_spec.rb
         transport_selector_spec.rb
+      rtp/
+        telephone_event_spec.rb
       transaction/
         invite_client_spec.rb
         invite_server_spec.rb
@@ -1623,6 +1810,7 @@ spec/
       dialog_spec.rb
       edge_cases_spec.rb
       grammar_spec.rb
+      publication_spec.rb
       refer_subscription_spec.rb
       registrar_spec.rb
       registration_set_spec.rb
@@ -1665,6 +1853,13 @@ mapping (or a mis-map) fails the suite.
 - **Transaction FSM tests** assert on `Result.actions` array contents; no I/O.
 - **Dialog tests** use `from_uac` / `from_uas` factory methods.
 - **Randomized order** always active (`config.order = 'random'`). Tests must be order-independent.
+- **One example group per normative clause** in extension specs: the group name names the RFC
+  section and the MUST or SHOULD it pins, so a failing example identifies the clause that broke.
+- **Builders are tested on inline literals**, not fixture files: the extension helpers take
+  argument lists and return strings or header arrays, so there is no wire fixture to load.
+- **Guard specs pin the parse-build inverse**: `TelephoneEvent` range writers, `DiversionHelper`
+  counter and limit validation, and `ResourcePriorityHelper` namespace agreement each have an
+  example that would fail if the builder started emitting a value its parser rejects.
 
 ### 10.3 Test Boundaries
 
@@ -1884,12 +2079,15 @@ on round-trip.
 | RFC-enforcement guard (SIPit) | `fixture_manifest.yml` completeness + per-fixture strict-mode outcome assertions in `torture_test_spec.rb` (test12/test19 are documented validation gaps asserting acceptance) |
 | RFC 4475 coverage pin | `docs/rfc_index.md` 4475 row case -> section mapping, cross-checked against `rfc4475_torture_spec.rb` anchors by spec |
 | Faker-free test data | Realistic SIP fixtures in `blueprints.rb`, no random test data generators |
+| Parse-build inverse | Builders validate the shapes they emit (`DiversionHelper`, `RTP::TelephoneEvent`, `ResourcePriorityHelper`), so a serialized value always re-parses |
+| Deployment facts as parameters | `trusted_source:`, `recipient_role:`, `supported:`, `via:` - the library never assumes who is trusted or what a UA is allowed to send |
+| RFC status single source | `docs/rfc_index.md`; every implemented row names the sections covered and each deliberate deviation |
 
 ### 12.2 Automated Checks
 
 | Tool | Coverage | Trigger |
 | --- | --- | --- |
-| RSpec | Core modules; agent examples run on supported Rubies | `bundle exec rspec` |
+| RSpec | Core modules; agent examples run on supported Rubies. 110 spec files, 2951 examples (2026-12-21) | `bundle exec rspec` |
 | RSpec (RFC-enforcement guards) | SIPit manifest completeness, per-fixture strict-mode outcomes (test12/test19 acceptance-gap assertions), RFC 4475 index/spec anchor pinning | `bundle exec rspec spec/lib/rsip/message/torture_test_spec.rb` |
 | YARD doc coverage | All public methods | `yard stats --list-undoc` (`yard` is not bundled) |
 | RuboCop (configured) | Style/lint | `bundle exec rubocop` |
@@ -1902,6 +2100,10 @@ docstring (`# RFC 3261 Section 17.2.3: transaction ID = branch + method.`).
 `docs/` (deep guides). Diataxis document type system (tutorial / how-to / reference / explanation).
 - **File naming:** lowercase snake_case for all `.md` files under `docs/`.
 - **Architecture blueprint** regenerated after significant changes.
+- **Ruby floor claims:** `rsip.gemspec` (`required_ruby_version`, metadata `rsip.core_ruby`) and
+`docs/README.md` say the core tier supports Ruby >= 2.7; the architecture table in `AGENTS.md`
+says >= 3.0. The gemspec is authoritative. Fix whichever is wrong when the tier gate is next
+touched instead of copying either number forward.
 
 ### 12.4 Review Processes Evident in the Codebase
 
@@ -1984,6 +2186,27 @@ No formal deprecation mechanism exists yet. To deprecate a public method, add a 
 tag and a `Kernel.warn` call. Future versions may introduce `RSIP.deprecator`
 (ActiveSupport::Deprecation).
 
+### 13.9 Adding a New RFC Extension Helper
+
+The 0.10.0 extension wave settled on one shape. Follow it:
+
+1. Put the module at `lib/rsip/message/<name>_helper.rb`, or at `lib/rsip/<name>.rb` when it
+   carries state (as `Publication` does). Use `extend self`, cite the RFC section on every public
+   method, and keep the file ASCII-only.
+2. Read accepted, write refused. A builder that can emit a value its own parser rejects is a bug:
+   validate in the builder (`DiversionHelper#add_diversion`, the `TelephoneEvent` writers).
+3. Go through `headers_by_key` and flatten both comma-separated values and repeated header lines;
+   never poke at `@headers` internals.
+4. Write the spec first and keep the failing run. One example group per normative clause, named
+   for the section. When a valid example goes green on the first run, break the implementation on
+   purpose once to prove the example can fail, then restore it.
+5. Record the RFC in `docs/rfc_index.md` (status, source file, sections covered, deviations) and
+   add a line under `## [Unreleased]` in `CHANGELOG.md`.
+6. Wire the file into `lib/rsip.rb`. Lazy loading is the exception (`ReasonHelper` is the only
+   one) and needs a measured load-time reason, not a habit.
+7. When the RFC leaves a decision to local policy, expose it as a required keyword argument
+   instead of picking a default; document the allowed values on the parameter.
+
 ---
 
 ## 14. Blueprint for New Development
@@ -2065,6 +2288,7 @@ end
 | Registering a compact name in `STANDARD_FORMAT` | Single-char compact names go in `COMPACT_FORMAT` only |
 | Adding a dev tool to gemspec runtime deps | `add_development_dependency` or `Gemfile :development` |
 | Calling `force_parse!` then modifying `@headers` | `@headers_map` is not rebuilt; add headers before construction |
+| Rewriting `request.headers` and expecting `serialize` to change | `serialize` returns the raw `@data`; rebuild with `SIPRequest.build` (3.30's `PrivacyService` already does this for you) |
 | SIPIT fixture selection by hardcoded index | Use `sipit/fixture_manifest.yml` |
 | Adding a new FSM that calls I/O | Return `Result` with actions; let the caller perform I/O |
 | Writing tests dependent on order | Always order-independent (RSpec random order) |
@@ -2087,14 +2311,20 @@ testing section consistent.
 - A new runtime dependency is added to `rsip.gemspec`.
 - A file under `lib/` is wired into `lib/rsip.rb` or `lib/rsip/agent.rb`, or stops being wired.
 - The agent tier gains new event types, transport protocols, or configuration options.
+- A state machine's `Result` shape or state names change (`Publication` states and the etag field
+  are part of its contract).
+- A decision helper's returned Hash keys change, because callers branch on them instead of on
+  exceptions.
 
 Recommended update trigger: on every minor or major version bump.
 
 Run `bundle exec rspec` and `yard doc` after any change to `lib/` before committing.
 
-Generated 2026-12-21 from the code at version 0.9.5. Refresh it by re-reading the files named in
-each section rather than trusting the prose: nearly every count, path, and signature here has
-drifted at least once.
+Generated 2026-12-21 from the code at version 0.10.0, which folded in the extension wave of 15
+RFCs (2976, 3066, 3323 service, 3325, 3327, 3329, 3608, 3840/3841, 3903, 4412, 4733, 5009, 5806,
+7044, 8496). Refresh it by re-reading the files named in each
+section rather than trusting the prose: nearly every count, path, and signature here has drifted
+at least once.
 
 ## See Also
 

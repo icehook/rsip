@@ -109,6 +109,7 @@ module RSIP
       @bindings[aor] ||= []
 
       contact_headers = request.headers_by_key("contact")
+      path_vector = path_vector_from(request)
 
       contact_headers.each do |ch|
         raw_segments = ch.value.to_s.split(/\s*,\s*/)
@@ -130,22 +131,61 @@ module RSIP
 
           if contact_expires == 0
             @bindings[aor].delete(existing) if existing
-          elsif existing
-            existing[:expires_at] = Time.now + contact_expires
-            existing[:call_id]    = call_id
-            existing[:cseq]       = cseq_seq
           else
-            @bindings[aor] << {
-              :contact    => contact_uri,
-              :expires_at => Time.now + contact_expires,
-              :call_id    => call_id,
-              :cseq       => cseq_seq
-            }
+            store_binding(
+              :aor => aor,
+              :contact_uri => contact_uri,
+              :contact_expires => contact_expires,
+              :call_id => call_id,
+              :cseq => cseq_seq,
+              :path_vector => path_vector,
+              :existing => existing
+            )
           end
         end
       end
 
-      build_200_with_bindings(request, aor)
+      build_200_with_bindings(request, aor, path_vector)
+    end
+
+    # Creates or refreshes the binding for a contact.
+    #
+    # RFC 3327 Section 5.3: the path vector is stored with the binding.
+    #
+    # @param aor [String] address-of-record
+    # @param contact_uri [String] contact URI string
+    # @param contact_expires [Integer] binding lifetime in seconds
+    # @param call_id [String] Call-ID of the REGISTER request
+    # @param cseq [Integer] CSeq sequence number of the REGISTER request
+    # @param path_vector [Array<String>] path URIs in header order
+    # @param existing [Hash, nil] the binding to refresh, when one exists
+    # @return [void]
+    def store_binding(aor:, contact_uri:, contact_expires:, call_id:, cseq:, path_vector:, existing:)
+      if existing
+        existing[:expires_at] = Time.now + contact_expires
+        existing[:call_id]    = call_id
+        existing[:cseq]       = cseq
+        existing[:path]       = path_vector
+      else
+        @bindings[aor] << {
+          :contact    => contact_uri,
+          :expires_at => Time.now + contact_expires,
+          :call_id    => call_id,
+          :cseq       => cseq,
+          :path       => path_vector
+        }
+      end
+    end
+
+    # Builds the ordered path vector from the Path header field values.
+    #
+    # RFC 3327 Section 5.3: the registrar builds the vector from the Path header
+    # field values and preserves their order.
+    #
+    # @param request [RSIP::Message::SIPRequest]
+    # @return [Array<String>] path URIs in header order, empty when absent
+    def path_vector_from(request)
+      request.headers_by_key("path").flat_map { |header| Array(header.parsed_value&.object) }
     end
 
     # Extracts the per-contact expires value from a raw contact segment string.
@@ -193,8 +233,10 @@ module RSIP
     #
     # @param request [RSIP::Message::SIPRequest]
     # @param aor [String]
+    # @param path_vector [Array<String>, nil] a vector already built for this
+    #   request, when the caller has one
     # @return [RSIP::Message::SIPResponse]
-    def build_200_with_bindings(request, aor)
+    def build_200_with_bindings(request, aor, path_vector = nil)
       prune_expired(aor)
       active   = @bindings[aor] || []
       now      = Time.now
@@ -202,6 +244,14 @@ module RSIP
       contact_headers = active.map do |b|
         remaining = [((b[:expires_at] - now)).to_i, 0].max
         Message::Header.parse_line("Contact: <#{b[:contact]}>;expires=#{remaining}")
+      end
+
+      # RFC 3327 Section 5.3: the registrar copies the Path header field values
+      # into a Path header field in the successful response.
+      path_vector ||= path_vector_from(request)
+      unless path_vector.empty?
+        path_value = path_vector.map { |uri| "<#{uri}>" }.join(", ")
+        contact_headers << Message::Header.parse_line("Path: #{path_value}")
       end
 
       request.build_sip_response(200, contact_headers)

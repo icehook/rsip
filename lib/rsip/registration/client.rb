@@ -1,4 +1,5 @@
-require "rsip/auth/digest_response"
+require "rsip/registration/digest_handshake"
+require "rsip/registration/response_reader"
 require "securerandom"
 
 module RSIP
@@ -21,6 +22,18 @@ module RSIP
 
       attr_reader :state
 
+      # Returns the Service-Route values from the most recent 200 class response
+      # to REGISTER, in the order that response carried them.
+      #
+      # RFC 3608 Section 6.1: the UA stores the Service-Route header field in
+      # association with the registration, updates it from the latest 200 class
+      # response, clears it when that response carries no such header field, and
+      # preserves the order of multiple header fields or values.
+      #
+      # @return [Array<String>] route URI strings, empty when no service route is
+      #   known for the current registration
+      attr_reader :service_route
+
       def initialize(options = {})
         options = (options || {}).with_indifferent_access
         @state = :unregistered
@@ -39,6 +52,7 @@ module RSIP
         @call_id = "reg-#{SecureRandom.hex(8)}@rsip"
         @last_clamped = false
         @outbound_supported = false
+        @service_route = []
       end
 
       def outbound_supported?
@@ -99,6 +113,10 @@ module RSIP
 
         return handle_success(response) if code >= 200 && code <= 299
 
+        # RFC 3608 Section 6.1: a refused re-registration discards the stored
+        # service route. 401 and 407 are challenges, handled above, not refusals.
+        @service_route = [] if code >= 300
+
         Result.new(@state, [])
       end
 
@@ -108,23 +126,24 @@ module RSIP
       # @return [Hash<String, Object>]
       def to_h
         {
-          "version"          => 1,
-          "state"            => @state.to_s,
-          "default_expires"  => @default_expires,
+          "version" => 1,
+          "state" => @state.to_s,
+          "default_expires" => @default_expires,
           "max_auth_retries" => @max_auth_retries,
-          "username"         => @username,
-          "password"         => @password,
-          "register_uri"     => @register_uri,
-          "sip_instance"     => @sip_instance,
-          "reg_id"           => @reg_id,
-          "auth_retries"     => @auth_retries,
-          "last_expires"     => @last_expires,
-          "refresh_queued"   => @refresh_queued,
-          "cseq"             => @cseq,
-          "authorization"    => @authorization,
-          "call_id"          => @call_id,
-          "last_clamped"     => @last_clamped,
-          "outbound_supported" => @outbound_supported
+          "username" => @username,
+          "password" => @password,
+          "register_uri" => @register_uri,
+          "sip_instance" => @sip_instance,
+          "reg_id" => @reg_id,
+          "auth_retries" => @auth_retries,
+          "last_expires" => @last_expires,
+          "refresh_queued" => @refresh_queued,
+          "cseq" => @cseq,
+          "authorization" => @authorization,
+          "call_id" => @call_id,
+          "last_clamped" => @last_clamped,
+          "outbound_supported" => @outbound_supported,
+          "service_route" => @service_route
         }
       end
 
@@ -133,13 +152,13 @@ module RSIP
       # @return [Client]
       def self.from_h(h)
         obj = new(
-          :default_expires  => h["default_expires"],
+          :default_expires => h["default_expires"],
           :max_auth_retries => h["max_auth_retries"],
-          :username         => h["username"],
-          :password         => h["password"],
-          :register_uri     => h["register_uri"],
-          :sip_instance     => h["sip_instance"],
-          :reg_id           => h["reg_id"]
+          :username => h["username"],
+          :password => h["password"],
+          :register_uri => h["register_uri"],
+          :sip_instance => h["sip_instance"],
+          :reg_id => h["reg_id"]
         )
         # Restore state the constructor hardcodes or auto-generates.
         obj.instance_variable_set(:@state,            h["state"].to_sym)
@@ -151,6 +170,7 @@ module RSIP
         obj.instance_variable_set(:@call_id,          h["call_id"])
         obj.instance_variable_set(:@last_clamped,     h["last_clamped"] || false)
         obj.instance_variable_set(:@outbound_supported, h["outbound_supported"] || false)
+        obj.instance_variable_set(:@service_route, h["service_route"] || [])
         obj
       end
 
@@ -165,8 +185,14 @@ module RSIP
           return Result.new(@state, [{ :type => :registration_failed }])
         end
 
-        challenge = extract_challenge(response)
-        @authorization = build_authorization(challenge)
+        challenge = ResponseReader.challenge(response)
+        @authorization = DigestHandshake.authorization(
+          challenge,
+          :username => @username,
+          :password => @password,
+          :uri => @register_uri,
+          :method => REGISTER_METHOD
+        )
 
         send_action = send_register_action(@last_expires)
         send_action[:authorization] = @authorization if @authorization
@@ -183,26 +209,25 @@ module RSIP
       def handle_success(response)
         case @state
         when :registering, :refreshing
-          expires = extract_expires(response)
+          hint = ResponseReader.expires(
+            response, :default => @default_expires, :minimum => MIN_EXPIRES
+          )
+          @last_clamped = hint.clamped
+          expires = hint.value
           if expires == 0
             @state = :unregistered
             @auth_retries = 0
+            @service_route = []
             return Result.new(@state, [{ :type => :unregistered }])
           end
 
+          @service_route = ResponseReader.service_route(response)
           @last_expires = expires
           @auth_retries = 0
           @state = :registered
           actions = [start_refresh_timer_action(expires)]
           actions << outbound_negotiation_action(response)
-          if @last_clamped
-            actions << {
-              :type => :registration_warning,
-              :message => "expiry_clamped",
-              :original_expires => response_expires_hint(response),
-              :effective_expires => expires
-            }
-          end
+          actions << registration_warning(response, expires) if @last_clamped
 
           if @refresh_queued
             @refresh_queued = false
@@ -214,43 +239,28 @@ module RSIP
         when :unregistering
           @state = :unregistered
           @auth_retries = 0
+          @service_route = []
           Result.new(@state, [{ :type => :unregistered }])
         else
           Result.new(@state, [])
         end
       end
 
-      def extract_challenge(response)
-        www = read_headers_by_key(response, "www-authenticate")
-        proxy = read_headers_by_key(response, "proxy-authenticate")
-        header = www.first || proxy.first
-        header ? header.value.to_s : ""
-      end
-
-      def extract_expires(response)
-        contact_headers = read_headers_by_key(response, "contact")
-        contact_headers.each do |header|
-          m = header.value.to_s.match(/;\s*expires\s*=\s*(\d+)/i)
-          return clamp_expires(m[1].to_i) if m
-        end
-
-        expires_headers = read_headers_by_key(response, "expires")
-        if expires_headers.first
-          return clamp_expires(expires_headers.first.value.to_i)
-        end
-
-        clamp_expires(@default_expires)
-      end
-
-      def clamp_expires(expires)
-        @last_clamped = false
-        return 0 if expires <= 0
-        if expires < MIN_EXPIRES
-          @last_clamped = true
-          return MIN_EXPIRES
-        end
-
-        expires
+      # Reports that the granted lifetime was raised to the client's minimum.
+      #
+      # RFC 3261 Section 10.2: the registrar states the granted lifetime, so the
+      # client can warn when the value is below what it asked for.
+      #
+      # @param response [Object] the 2xx response carrying the granted lifetime
+      # @param expires [Integer] the effective lifetime after clamping
+      # @return [Hash] registration_warning action
+      def registration_warning(response, expires)
+        {
+          :type => :registration_warning,
+          :message => "expiry_clamped",
+          :original_expires => ResponseReader.expires_hint(response, @last_expires),
+          :effective_expires => expires
+        }
       end
 
       def send_register_action(expires)
@@ -290,58 +300,6 @@ module RSIP
         }
       end
 
-      def read_headers_by_key(response, key)
-        return [] unless response.respond_to?(:headers_by_key)
-
-        method_obj = response.method(:headers_by_key)
-        return response.headers_by_key(key) unless method_obj.arity == 0
-
-        headers = response.headers_by_key
-        return headers.call(key) if headers.respond_to?(:call)
-
-        response.headers_by_key(key)
-      rescue StandardError
-        []
-      end
-
-      def build_authorization(challenge_value)
-        return nil if challenge_value.to_s.strip.empty?
-        return nil if @username.to_s.empty? || @password.to_s.empty?
-
-        challenge = parse_digest_challenge(challenge_value)
-        return nil if challenge["realm"].to_s.empty? || challenge["nonce"].to_s.empty?
-
-        params = RSIP::Auth::DigestResponse.compute(
-          :challenge => challenge,
-          :username => @username,
-          :password => @password,
-          :method => REGISTER_METHOD,
-          :uri => @register_uri
-        )
-
-        RSIP::Auth::DigestResponse.build_header(params)
-      rescue StandardError
-        nil
-      end
-
-      def parse_digest_challenge(challenge_value)
-        raw = challenge_value.to_s.sub(/\ADigest\s+/i, "")
-        parsed = {}
-
-        raw.scan(/([A-Za-z][A-Za-z0-9_-]*)\s*=\s*(?:"([^"]*)"|([^,\s]+))/) do |k, quoted, token|
-          parsed[k.downcase] = quoted || token
-        end
-
-        parsed
-      end
-
-      def response_expires_hint(response)
-        expires_headers = read_headers_by_key(response, "expires")
-        return expires_headers.first.value.to_i if expires_headers.first
-
-        @last_expires
-      end
-
       def next_via_branch
         "z9hG4bK#{SecureRandom.hex(8)}"
       end
@@ -357,8 +315,8 @@ module RSIP
       end
 
       def outbound_negotiation_action(response)
-        supported = read_headers_by_key(response, "supported").first
-        required = read_headers_by_key(response, "require").first
+        supported = ResponseReader.raw_headers(response, "supported").first
+        required = ResponseReader.raw_headers(response, "require").first
 
         supports_outbound = token_present?(supported, "outbound") || token_present?(required, "outbound")
         @outbound_supported = supports_outbound
