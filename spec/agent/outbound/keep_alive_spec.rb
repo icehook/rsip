@@ -24,7 +24,7 @@ describe RSIP::Outbound::KeepAlive do
 
     actions.length.should == 1
     actions.first[:type].should == :send_keep_alive
-    actions.first[:payload].should == "\r\n"
+    actions.first[:payload].should == "\r\n\r\n"
   end
 
   it "is disabled for UDP" do

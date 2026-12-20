@@ -3,6 +3,9 @@ module RSIP
     class KeepAlive
       DEFAULT_INTERVAL_S = 25
 
+      # RFC 5626 Section 3.5.1: double-CRLF = CR LF CR LF.
+      DOUBLE_CRLF = "\r\n\r\n"
+
       attr_reader :transport, :interval_s, :idle_threshold_s, :pending_transactions
 
       def initialize(options = {})
@@ -46,7 +49,8 @@ module RSIP
         [
           {
             :type => :send_keep_alive,
-            :payload => "\r\n",
+            # RFC 5626 Section 3.5.1: the client ping is a double-CRLF sequence.
+            :payload => DOUBLE_CRLF,
             :transport => @transport
           }
         ]
