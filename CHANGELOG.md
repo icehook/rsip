@@ -20,12 +20,16 @@
 * RFC 5009 P-Early-Media parsing and direction mapping (`Message::EarlyMediaHelper`, `Message::Header::PEarlyMediaHeader`)
 * RFC 5806 Diversion header reading and building (`Message::DiversionHelper`)
 * RFC 7044 History-Info entry parsing (`Message::HistoryInfoHelper`)
+* RFC 8122 certificate fingerprint parsing in SDP (`SDP#fingerprints`, `SDP#fingerprint?`)
 * RFC 8496 P-Charge-Info helpers with role gates (`Message::ChargeInfoHelper`)
 
 ### Changed
 
 * `Message::SessionTimerHelper.refresher?` returns nil instead of true for a UAS when Session-Expires carries no refresher parameter, so the choice stays open instead of naming the UAS
 * `Message::PrivacyService.apply` takes a SIP message and returns `"message"`, a rebuilt sanitized copy, instead of mutating a header array; the input is never modified and the sanitized object is the one that serializes
+* Vendored the RFC 8866 text locally and updated the local RFC count in the README and documentation index
+* Added the `CONTEXT.md` domain glossary and the `CLAUDE.md` agent configuration
+* Refreshed the architecture blueprint against the current code
 
 ### Fixed
 
@@ -36,6 +40,7 @@
 * `Message::ResourcePriorityHelper` treats an absent header field as valid and checks Proxy-Require for the option tag
 * `Message::CallerPreferences.reject_match?` discards a reject predicate whose tags the contact does not all carry
 * `Message::DiversionHelper.add_diversion` refuses a counter or limit outside the 1*2DIGIT range
+* Outbound keep-alive sends the RFC 5626 Section 3.5.1 double-CRLF ping, so a compliant peer answers with a pong (Fixes #56)
 
 ## [0.9.5] - 2026-10-25
 
