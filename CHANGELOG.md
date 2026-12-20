@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-21
+
 ### Changed
 
 * **BREAKING:** Registration client snapshots now use version 2 and omit the password and
@@ -13,17 +15,21 @@
   `"deferred"` key, so `"applied"` and `"unsupported"` no longer leave such a level unaccounted for
 * `Registration::ResponseReader.challenge` takes `status:` and prefers the header the status
   defines, instead of always reading `WWW-Authenticate` first
+* Reorganized the README, added a dedicated API reference, and synchronized the Agent and architecture guides
 
 ### Fixed
 
 * `Registration::Client.from_h` and `Publication.from_h` reject a payload whose state is missing
   or unknown instead of restoring a state the machine never enters
-* Registration lifetime parsing ignores malformed Contact expiry parameters and Expires fields
-  instead of treating them as a zero lifetime. Clamp warnings report the same lifetime the
-  client accepted before clamping
+* Registration lifetime parsing uses only valid outer Contact expiry parameters or valid Expires fields, and clamp warnings report the original accepted lifetime
+* Preserved the request URI when rebuilding a request to apply header privacy
 * `Registration::ResponseReader.raw_headers` propagates exceptions from supported adapters
   rather than reporting them as missing headers. `Registration::DigestHandshake.authorization`
   handles unsupported algorithms without swallowing unrelated exception classes
+
+### Infrastructure
+
+* Limited the gem package to library code and release documents, and removed vendored gems from Git ([#59](https://github.com/icehook/rsip/pull/59))
 
 ## [0.10.0] - 2026-12-21
 
@@ -431,6 +437,8 @@
 * small performance updates
 * hashie updated to 2.0.5
 
+[Unreleased]: https://github.com/icehook/rsip/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/icehook/rsip/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/icehook/rsip/compare/v0.9.5...v0.10.0
 [0.9.5]: https://github.com/icehook/rsip/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/icehook/rsip/compare/v0.9.3...v0.9.4
