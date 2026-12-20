@@ -85,11 +85,11 @@ puts "Via header: #{result[:request].headers_by_key("via").first.value}"
 ### Handling Inbound Messages
 
 ```ruby
-# Receive a datagram (e.g., from UDP socket)
-data = udp_socket.recvfrom(65535)[0]
+# Receive a datagram; receive_datagram returns the payload and the sender's address
+datagram = udp.receive_datagram(65535)
 
 # Process the message
-result = manager.receive_inbound(data, :source_host => "203.0.113.5", :source_port => 62345)
+result = manager.receive_inbound(datagram[:data], :source_host => datagram[:host], :source_port => datagram[:port])
 message = result[:message]
 transaction = result[:transaction]
 

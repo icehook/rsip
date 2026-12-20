@@ -3,7 +3,7 @@
 Architecture reference for maintainers and applications embedding RSIP. Use the
 [RFC index](rfc_index.md) for standards coverage and deliberate deviations.
 
-> Refreshed: 2026-12-21 against the 0.10.0 working tree.
+This reference describes committed library behavior, not pending working-tree changes.
 
 ---
 
@@ -73,10 +73,14 @@ opt-in with a Ruby version gate, ensuring `require "rsip"` never pulls in the `a
 | **Core** | `>= 2.7` | `require "rsip"` | Parsing, building, transactions, dialogs, proxy, auth, registrar, grammar, resolver, SDP, tree, request helpers, subscriptions |
 | **Agent** | `>= 3.3` | After Core, `require "rsip/agent"` | Agent lifecycle, callbacks, messaging, transport, and identity verification integration |
 
-The Ruby floors above are the declarations in [the gemspec](../rsip.gemspec), not the CI
-matrix. The application declares `async`, `async-websocket`, and `io-event` when it uses Agent.
-Only `Transport::WebSocket` uses Async for transport I/O; the Agent runner is thread-based.
-`async-io` is not a dependency. See [load paths](#329-load-path-gaps).
+These are the declared floors in [the gemspec](../rsip.gemspec). The
+[CI workflow](../.github/workflows/ci.yml) runs the default suite on Ruby 3.0, 3.2, 3.3, and 3.4;
+version-gated Agent specs skip below 3.3. The dedicated Agent job runs `spec/agent` only on 3.3.
+Ruby 2.7 is declared, not covered by this matrix.
+
+The application declares `async`, `async-websocket`, and `io-event` when it uses the Agent entry
+point. Only `Transport::WebSocket` uses Async for transport I/O; the Agent runner is thread-based.
+`async-io` is not a dependency. See [load paths](#329-load-paths).
 
 ### Technology Stack
 
@@ -145,7 +149,7 @@ sequenceDiagram
     App->>Agent: send_message(to, body)
     Agent-->>App: message ID (queued)
     Agent->>Sender: deliver built SIPRequest
-    Sender-->>Agent: send outcome
+    Sender-->>Agent: return normally or raise
     Agent-->>App: message_sent or message_failed callback
     App->>Manager: receive_inbound(bytes or message, source options)
     Manager->>Core: parse bytes if needed and match transaction if configured
@@ -153,9 +157,12 @@ sequenceDiagram
     Manager-->>App: message and transaction
 ```
 
-The sender and manager are independent integration seams. The application may connect them;
-`Agent#run` does not create a transport manager, accept inbound traffic, or drive transaction
-timers. See [Agent integration](agent.md) and [transport integration](transport.md).
+The sender and manager are independent integration seams. The default sender does no I/O, so a
+`:message_sent` callback alone does not prove a packet was sent or received. An installed sender
+must raise to report failure; its return value is ignored. Request construction happens before
+the sender's exception handler. `Agent#run` does not create a transport manager, accept inbound
+traffic, or drive registration or transaction timers. See [Agent integration](agent.md) and
+[transport integration](transport.md).
 
 ### 2.4 Parse-Time Data Flow
 
@@ -181,8 +188,8 @@ stateDiagram-v2
     calling --> proceeding: 1xx, cancel A and notify TU
     proceeding --> proceeding: 1xx, notify TU
     calling --> calling: A fires, request retransmit
-    calling --> accepted: 2xx, notify TU and start M
-    proceeding --> accepted: 2xx, notify TU and start M
+    calling --> accepted: 2xx, cancel A and B, notify TU and start M
+    proceeding --> accepted: 2xx, cancel B, notify TU and start M
     calling --> completed: 3xx-6xx, request ACK and start D
     proceeding --> completed: 3xx-6xx, request ACK and start D
     calling --> terminated: B fires, report timeout
@@ -214,14 +221,14 @@ collection, message instantiation, and optional strict/grammar validation.
 | Method | Description |
 | --- | --- |
 | `.parse(data, options)` | Main entry point; returns SIPRequest or SIPResponse |
-| `.lazy_parse(data, options)` | Alias for `.parse`; signals caller expects few header accesses |
+| `.lazy_parse(data, options)` | Delegates to `.parse`; signals caller expects few header accesses |
 | `.deep_parse(data, options)` | Parses then calls `force_parse!` on the result |
 
 **Pipeline stages (private methods map 1:1):**
 
 | Method | Responsibility |
 | --- | --- |
-| `_normalize_line_endings` | bare LF -> CRLF |
+| `_normalize_line_endings` | Replace bare LF with CRLF only if no CRLF is present |
 | `_extract_heading` | first line -> request or response hash |
 | `_collect_headers` | remaining lines -> Header array (with unfolding + Via expansion) |
 | `_unfold_header_lines` | RFC 7.3.1 folding |
@@ -271,7 +278,7 @@ helpers. No other module includes `Parser`.
 | --- | --- | --- |
 | `parse_request_line(data, options)` | Heading hash with `:method`, `:uri`, `:version` | Strict mode validates against `STRICT_REQUEST_METHODS` |
 | `parse_response_line(data, options)` | Heading hash with `:version`, `:status`, `:reason` | Strict mode validates 100-699 range |
-| `parse_uri(s, options)` | `SIPURI` or nil | Fast path for clean ASCII |
+| `parse_uri(s, options)` | `SIPURI`, `TelURI`, or `nil` | Fast path for clean ASCII |
 | `parse_user(data)` | `SIPURI::SIPUser` or nil | Extracts user + params |
 | `parse_address_of_record(data)` | `SIPURI` from AOR | Handles `<uri>` and bare uri |
 | `value_to_sip_uri(value)` | `SIPURI` or nil | Accepts nil / SIPURI / Hash / String |
@@ -542,7 +549,7 @@ Result = Struct.new(:state, :actions)
 | `create_client(request, transport:)` | Creates InviteClient or NonInviteClient |
 | `create_server(request, transport:)` | Creates InviteServer or NonInviteServer |
 | `match_client(response)` | Find client FSM by top Via branch + CSeq method |
-| `match_server(request)` | Find server FSM by top Via branch |
+| `match_server(request)` | Find server FSM by top Via branch and request method; ACK can match INVITE |
 | `remove(transaction_id)` | Manual teardown |
 | `active_count` | Number of active transactions |
 
@@ -550,7 +557,7 @@ Result = Struct.new(:state, :actions)
 
 ```text
 :calling   -> initial; Timer A (retransmit), Timer B
-:proceeding -> provisional received; Timer A/B cancelled
+:proceeding -> provisional received; Timer A cancelled
 :accepted   -> 2xx received (NEW in RFC 6026); Timer M runs
 :completed  -> 300-699 received; Timer D runs
 :terminated -> terminal
@@ -568,7 +575,8 @@ Result = Struct.new(:state, :actions)
 | `TargetResolver` | 16.5 | Select next-hop URI from route set |
 | `CancelGenerator` | 9.1 | Build CANCEL matching an INVITE |
 
-**All methods treat inputs as immutable** -- they return new SIPRequest/SIPResponse objects:
+Proxy helpers that rewrite wire fields return rebuilt messages rather than mutating their
+inputs. Lookup and validation helpers return decisions or routing data:
 
 ```ruby
 # ViaHelper.add_via returns a NEW request:
@@ -588,7 +596,7 @@ forwarded = RSIP::Proxy::ViaHelper.add_via(
 | Class | RFC | Responsibility |
 | --- | --- | --- |
 | `DigestChallenge` | 3261 s.22.2 + RFC 7616 | Build 401/407 challenges |
-| `DigestResponse` | 3261 s.22.2 + RFC 7616 | Validate or generate Authorization headers |
+| `DigestResponse` | 3261 s.22.2 + RFC 7616 | Compute a client response and format an Authorization value |
 | `Identity::Passport` | 8225/8588 | Canonical JSON, ES256 signing, keyed verification |
 | `Identity::AuthenticationService` | 8224 | Sign a SIP request without mutating it |
 | `Identity::VerificationService` | 8224 | Verify using caller-supplied certificate and trust inputs |
@@ -737,7 +745,8 @@ Wraps integer status code with category predicates (`provisional?`, `success?`, 
 
 **Files:** `lib/rsip/agent/`
 
-Loaded only via `require "rsip/agent"` with a Ruby >= 3.3 version gate.
+The supported entry point is `require "rsip/agent"` after `require "rsip"`. The entry point
+enforces the Ruby >= 3.3 floor and loads the runtime and its optional dependencies.
 
 **`RSIP::Agent::Configuration`** -- block DSL and YAML configuration, both validated eagerly
 (`Configuration.build` for the block DSL, `Agent.from_config(path)` for YAML):
@@ -760,8 +769,9 @@ end
 
 | Method | Purpose |
 | --- | --- |
-| `run` | Start run loop (blocking); returns on `stop` |
-| `stop` | Request graceful shutdown |
+| `run` | Run the loop on the calling thread until stopped |
+| `start` | Start the loop in a background thread and return that thread |
+| `stop(timeout = nil)` | Signal shutdown; join a background runner unless called by that runner |
 | `on(event, &block)` | Register callback (`:registered`, `:message`, `:message_sent`, etc.) |
 | `send_message(to, body, content_type:)` | Queue a MESSAGE for delivery |
 | `running?` | Predicate |
@@ -775,15 +785,16 @@ end
 
 **`RSIP::Agent::Identity::CredentialFetcher`** and
 **`RSIP::Agent::Identity::VerificationService`** load with the tier
-(`lib/rsip/agent/identity.rb`): they fetch and cache STIR/SHAKEN certificates and wrap core
-verification for agent callbacks.
+(`lib/rsip/agent/identity.rb`). When called by the application, they retrieve and cache
+STIR/SHAKEN credentials and perform verification using the core verifier. Loading the tier
+does not install an identity callback or enable verification on incoming requests.
 
 ### 3.22 RSIP Transport Layer
 
 **Files:** `lib/rsip/transport/`
 
 UDP, TCP, WebSocket, and Manager load with `require "rsip/agent"`. TLS and SCTP require
-explicit loading by the application. See **3.29 Load-Path Gaps**.
+explicit loading by the application. See [load paths](#329-load-paths).
 
 | Class | RFC | Purpose |
 | --- | --- | --- |
@@ -796,10 +807,13 @@ explicit loading by the application. See **3.29 Load-Path Gaps**.
 
 **`Transport::Manager`** responsibilities:
 
-1. **Transport selection** (RFC 3263): payload under `max_udp_bytes` -> UDP; larger -> TCP.
-2. **Via stamping** (RFC 3261 s.8.1.1.1): prepends Via with sent_by + auto-generated branch.
-3. **Inbound dispatch**: routes to `Transaction::Layer` for matching; adds `received`/`rport` (RFC
-   3581).
+1. **Transport selection:** Explicit transport wins; otherwise a pre-Via payload up to and
+   including `max_udp_bytes` uses UDP, and a larger payload uses TCP. DNS candidate selection
+   and failover are separate.
+2. **Via stamping** (RFC 3261 Section 8.1.1.1): prepends Via with `sent_by` and a generated branch.
+3. **Inbound handling:** Parses raw strings in the default mode or accepts a pre-parsed message.
+   With source host and port, it stamps the top Via of a request. It returns any match from an
+   injected `Transaction::Layer`; it does not feed events into the matched FSM.
 
 ---
 
@@ -885,15 +899,16 @@ on Contact, holds the Service-Route vector from a 2xx REGISTER (RFC 3608 Section
 when a re-registration is refused (Section 6.1), and tracks contact expiry against the refresh
 timer. Both classes export `to_h` / `from_h` for persistence (ADR-0011).
 
-Two modules carry the response work so the state machine stays a state machine:
+The response reader, digest handshake, and snapshot validator are separate from the transitions:
 
 | Module | Responsibility |
 | --- | --- |
-| `RSIP::Registration::ResponseReader` | `raw_headers`, `challenge`, `service_route`, `expires`, `expires_hint`; duck-types the response through `headers_by_key`, so any stand-in works |
-| `RSIP::Registration::DigestHandshake` | `params` and `authorization`: parses a WWW-Authenticate or Proxy-Authenticate challenge and builds the Authorization value |
+| `RSIP::Registration::ResponseReader` | Reads challenge, Service-Route, and expiry fields through `headers_by_key` |
+| `RSIP::Registration::DigestHandshake` | Parses the selected challenge and builds the credential value |
+| `RSIP::Registration::Snapshot` | Checks snapshot version, state, and requirements for migrating version 1 |
 
-Splitting them keeps `Client` under the class-length budget and keeps the digest work of RFC 7616
-Section 3.4 out of the state transitions.
+The caller builds REGISTER from the returned action, sends it, and schedules refreshes.
+See [registration migration](infrastructure_companions.md#registration-snapshot-migration).
 
 ### 3.27 `RSIP::Resolver::*`  --  Transport Selection and Failover
 
@@ -916,10 +931,10 @@ Stores active transaction FSMs keyed by a transaction ID derived from the Via br
 the CSeq method. `Transport::Manager` (3.22) matches inbound messages against it. The layer holds
 the registry; the FSMs in 3.10 hold the state.
 
-### 3.29 Load-Path Gaps
+### 3.29 Load Paths
 
-`RSIP::RTP`, `RSIP::Message::UpdateHelper`, `RSIP::Outbound`, and `RSIP::Registration` were
-previously unreachable; all four are now required from `lib/rsip.rb` and load with the core tier.
+`RSIP::RTP`, `RSIP::Message::UpdateHelper`, `RSIP::Outbound`, and `RSIP::Registration` are loaded
+by the Core entry point.
 
 TLS and SCTP are optional explicit imports:
 
@@ -2108,9 +2123,9 @@ docstring (`# RFC 3261 Section 17.2.3: transaction ID = branch + method.`).
 - **File naming:** lowercase snake_case for all `.md` files under `docs/`.
 - **Architecture blueprint** regenerated after significant changes.
 - **Ruby floor claims:** `rsip.gemspec` (`required_ruby_version`, metadata `rsip.core_ruby`) and
-`docs/README.md` say the core tier supports Ruby >= 2.7; the architecture table in `AGENTS.md`
-says >= 3.0. The gemspec is authoritative. Fix whichever is wrong when the tier gate is next
-touched instead of copying either number forward.
+`docs/README.md` say the core tier supports Ruby >= 2.7. `AGENTS.md`'s architecture table says
+>= 3.0, which conflicts with the gemspec. The gemspec is authoritative until `AGENTS.md` is
+corrected; that file is outside this documentation pass.
 
 ### 12.4 Review Processes Evident in the Codebase
 

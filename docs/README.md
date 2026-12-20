@@ -1,26 +1,18 @@
 # RSIP Documentation
 
-This directory contains detailed documentation for the RSIP gem that goes beyond the
-project-level overview in the root `README.md`. Each document covers a specific subsystem,
-architectural concern, or usage pattern in depth.
-
-If you are new to the project, start with the root [README.md](../README.md) for installation,
-quick start, and a full API overview, then return here for deeper reference material.
-
-The core supports Ruby >= 2.7. The optional agent entry point requires Ruby >= 3.3 and the
-async dependencies declared by the consuming application. Loading the agent does not start
-network I/O; the application supplies transport integration and timer execution.
+Use this index to find the RSIP guide or reference for your task. If you are new to RSIP,
+start with [installation and the quick start](../README.md), then choose a path below.
 
 ## Choose a Reading Path
 
 | Goal | Start with | Continue with |
 | --- | --- | --- |
-| Parse or build a SIP message | [Quick start](../README.md#quick-start) | [Parsing modes](../README.md#parsing-modes), [URI handling](../README.md#uri-handling) |
-| Add a SIP extension | [Extension guide](extensions.md) | [RFC coverage](rfc_index.md) |
-| Connect a user agent | [Agent guide](agent.md) | [Transport guide](transport.md), [security boundaries](security.md) |
-| Extend the library | [Architecture reference](architecture_blueprint.md) | [Contribution workflow](../README.md#contributing) |
-| Operate several workers | [Infrastructure explanation](infrastructure_companions.md) | [Security model](security.md) |
-| Measure a change | [Benchmark guide](benchmarking.md) | [Development commands](../README.md#development) |
+| Parse or build your first SIP message | [Quick start](../README.md#quick-start) | [Parsing modes](api_reference.md#parsing-modes), [URI handling](api_reference.md#uri-handling) |
+| Choose Core or Agent | [Two-tier architecture](architecture_blueprint.md#two-tier-architecture) | [Agent setup](agent.md#requirements) |
+| Integrate a sender or receive SIP traffic | [Agent guide](agent.md) | [Transport guide](transport.md), [security boundaries](security.md) |
+| Drive REGISTER or restore a snapshot | [Registration client](agent.md#registration-client-rfc-3261-section-10) | [Persistence and runtime ownership](infrastructure_companions.md) |
+| Use a SIP extension | [Extension guide](extensions.md) | [RFC coverage](rfc_index.md) |
+| Extend or validate the gem | [Architecture reference](architecture_blueprint.md) | [Contribution workflow](../README.md#contributing), [benchmarks](benchmarking.md) |
 
 ---
 
@@ -28,7 +20,8 @@ network I/O; the application supplies transport integration and timer execution.
 
 | File | Type | Description |
 | --- | --- | --- |
-| [architecture_blueprint.md](architecture_blueprint.md) | Reference | Complete architectural reference: module hierarchy, parsing pipeline, data structures, layer dependencies, ADRs, and extension patterns |
+| [api_reference.md](api_reference.md) | Reference | Message parsing, building, and SIP protocol helper APIs, with examples |
+| [architecture_blueprint.md](architecture_blueprint.md) | Reference | Module hierarchy, parse pipeline, dependency boundaries, and architectural decisions |
 | [extensions.md](extensions.md) | How-to | Build and read PRACK, REFER, Replaces, UPDATE, SUBSCRIBE/NOTIFY, session timers, Reason, and Privacy; drive subscription state |
 | [infrastructure_companions.md](infrastructure_companions.md) | Explanation | Application-owned state, persistence, timers, queues, and message distribution |
 | [agent.md](agent.md) | How-to | Configure lifecycle, callbacks, sender integration, registration, and outbound flows |
@@ -50,10 +43,14 @@ network I/O; the application supplies transport integration and timer execution.
 
 All documentation for RSIP lives in one of two places:
 
-- **`/README.md`** (root) -- installation, quick start, and a comprehensive API reference for
-end users of the gem. Keep it example-driven and scannable.
-- **`/docs/`** (this directory) -- deeper guides, architectural explanations, security models,
-and reference material that would make the root README unwieldy.
+- **`/README.md`** (root): project orientation, installation, runnable quick start, and
+  links to task guides and reference material.
+- **`/docs/`** (this directory): how-to guides, detailed API and architecture references,
+  and explanations of security and deployment boundaries.
+
+Keep feature and deviation status in [the RFC index](rfc_index.md). Link to the
+[architecture reference](architecture_blueprint.md) for tier and load-path details rather
+than maintaining another compatibility matrix.
 
 `AGENTS.md` and `.agents/` are guidance for AI coding assistants and are not end-user documentation.
 

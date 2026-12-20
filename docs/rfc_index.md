@@ -47,7 +47,7 @@ No RFC in this repository is implemented end to end.
 | [3581](https://www.rfc-editor.org/rfc/rfc3581) | Symmetric Response Routing (rport) | **Substantial** | `lib/rsip/proxy/via_helper.rb` | `add_via(rport: true)`, `stamp_received_rport`, `response_target`. |
 | [5626](https://www.rfc-editor.org/rfc/rfc5626) | Managing Client-Initiated Connections (Outbound) | **Substantial** | `lib/rsip/outbound/`, `lib/rsip/registration_set.rb`, `lib/rsip/registration/client.rb` | Flow tokens, CRLF keep-alive, reg-id allocation, multi-flow reachability, `Supported`/`Require: outbound` negotiation. Keep-alive ping is the Section 3.5.1 double-CRLF. The `ob` parameter is not added: RFC 5626 puts it on dialog-forming Contacts and on the Path value an edge proxy inserts, never on the REGISTER Contact (#57). |
 | [5627](https://www.rfc-editor.org/rfc/rfc5627) | Globally Routable User Agent URIs (GRUU) | **Partial** | `lib/rsip/message/sip_uri.rb` | `gruu?`, `pub_gruu`, `temp_gruu`, `gruu_type`, and the `+sip.instance` Contact parameter. No registrar-side GRUU minting. |
-| [8760](https://www.rfc-editor.org/rfc/rfc8760) | SIP Digest Access Authentication | **Partial** | `lib/rsip/auth/digest_challenge.rb`, `lib/rsip/auth/digest_response.rb` | SHA-256 and SHA-512-256 algorithms with SHA-512/256 truncation. No multi-challenge negotiation: `Registration::Client` picks the first `WWW-Authenticate`/`Proxy-Authenticate` header (`lib/rsip/registration/client.rb:226`). |
+| [8760](https://www.rfc-editor.org/rfc/rfc8760) | SIP Digest Access Authentication | **Partial** | `lib/rsip/auth/digest_challenge.rb`, `lib/rsip/auth/digest_response.rb` | SHA-256 and SHA-512-256 algorithms with SHA-512/256 truncation. No multi-challenge negotiation: `Registration::ResponseReader.challenge` takes one value per response, preferring the header the status defines (`WWW-Authenticate` for 401, `Proxy-Authenticate` for 407) and falling back to the other. |
 | [7616](https://www.rfc-editor.org/rfc/rfc7616) | HTTP Digest Access Authentication | **Partial** | `lib/rsip/auth/` | MD5 and MD5-sess challenge and response helpers. Narrow, not a full stack. |
 | [3550](https://www.rfc-editor.org/rfc/rfc3550) | RTP: A Transport Protocol for Real-Time Applications | **Partial** | `lib/rsip/rtp.rb` | Fixed-header packet parse and serialize, plus RTCP packet structures. No media pipeline, jitter buffer, or session management. |
 | [3551](https://www.rfc-editor.org/rfc/rfc3551) | RTP Profile for Audio and Video Conferences (AVP) | **Partial** | `lib/rsip/rtp.rb` | Static payload type table (`RTP::PayloadType`), covering audio types 0-18 and video 26/31/32/34 from Table 5. SDP returns raw fmt integers and does not consult the table. |
@@ -137,13 +137,13 @@ checks, not full RFC conformance.
 - **RFC 3261 Section 19.1.2 (URI escaping).** Serialization preserves historical generic URI
 escaping, including SIP delimiters, rather than applying a separate safe set per component.
 URI/user string helpers encode by default; positional `false` returns raw output. Parsing
-decodes percent escapes and preserves valid UTF-8. See [URI handling](../README.md#uri-handling).
+decodes percent escapes and preserves valid UTF-8. See [URI handling](api_reference.md#uri-handling).
 - **RFC 3261 Section 7.1 (bare LF input).** A message whose line endings are bare LF is
 normalized to CRLF before parsing (`_normalize_line_endings` in `lib/rsip/message.rb`); devices,
 log pipelines, and copy-paste workflows strip CR. Messages that already contain CRLF are passed
 through unchanged, so CRLF is preserved byte-for-byte.
 - **RFC 2782 Section 2 (SRV weight).** `Message::Resolver` orders SRV records deterministically
-by priority then descending weight (`lib/rsip/message/resolver.rb:263`) instead of the RFC's
+by priority then descending weight (`lib/rsip/message/resolver.rb:264`) instead of the RFC's
 weighted random selection, so resolution is reproducible in tests and carrier diagnostics.
 `Resolver::SrvResolver` performs the weighted pick, so callers that need RFC behaviour use it.
 

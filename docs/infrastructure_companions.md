@@ -47,7 +47,10 @@ and audit data. Using one store for both is an application choice, not an RSIP r
 
 ### Structured snapshots and wire messages
 
-Use `to_h` for structured state and `to_sip_string` for a SIP wire message:
+Use `to_h` for structured state and `to_sip_string` for a SIP wire message. The example URI
+contains no password. A general URI export can contain credentials in both `password` and
+`full`; choose what to persist explicitly, and use an allowlist for structured logs. See
+[message export](api_reference.md#to_h) for other fields the export can retain.
 
 ```ruby
 require "rsip"
@@ -63,8 +66,8 @@ Check the reconstruction API for the specific class. `Dialog.from_h` and
 `Registration::Client.from_h` accept their exported state. Version 2 registration snapshots
 omit the password and computed authorization. See the
 [registration migration instructions](agent.md#registration-client-rfc-3261-section-10).
-A constructor accepting keyword
-arguments is not necessarily a snapshot loader. Do not assume every class accepts
+A constructor accepting keyword arguments is not necessarily a snapshot loader.
+Do not assume every class accepts
 `new(**snapshot)`, particularly after JSON has converted keys to strings.
 
 Transaction `Result` objects use Ruby Struct's symbol-keyed `to_h`. Their action arrays may
@@ -74,6 +77,21 @@ passing an arbitrary result directly to JSON is not a portable persistence contr
 Preserve a snapshot's version field when present. Add a version to an application-owned envelope
 when coordinating state migrations across releases. Exclude sockets, handlers, mutexes, and
 condition variables from stored domain state.
+
+### Registration snapshot migration
+
+`Registration::Client#to_h` writes version 2. The export omits the password and the computed
+authorization value, so a store does not hold a credential after a registration expires. Restore
+with the password from the application's credential store:
+
+```ruby
+restored = RSIP::Registration::Client.from_h(snapshot, password: registration_password)
+replacement_snapshot = restored.to_h
+```
+
+Version 1 snapshots are accepted. A version 1 snapshot that carries a password requires an
+explicit `password:` argument, and an unknown state or unsupported version raises `ArgumentError`.
+Restore never reuses a stored authorization value, so the next challenge is answered anew.
 
 ### Ownership and concurrent updates
 

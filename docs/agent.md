@@ -1,7 +1,15 @@
 # RSIP Agent Guide
 
-This how-to guide covers the optional agent tier (`require "rsip/agent"`) for lifecycle,
-callbacks, and MESSAGE sending. Core parsing and state machines remain available on Ruby >= 2.7.
+Use the optional agent tier to queue SIP MESSAGE requests and run callbacks. To manage
+REGISTER, outbound flows, or keep-alives, drive the corresponding Core state machines
+from your application; they do not require the agent.
+
+- [Load the agent](#requirements) and [try a MESSAGE without opening a socket](#minimal-agent-example).
+- [Connect a network sender](#connect-a-network-sender), [handle callbacks](#callback-reference),
+  and [shut down](#lifecycle).
+- [Drive REGISTER](#registration-client-rfc-3261-section-10) or
+  [restore a registration snapshot](#restore-or-migrate-a-registration-snapshot).
+- [Configure the agent from YAML](#yaml-configuration) or [diagnose setup errors](#troubleshooting).
 
 ## Requirements
 
@@ -26,15 +34,13 @@ Only `RSIP::Transport::WebSocket` actually needs the async gems, through
 `Async::WebSocket::Client`. `RSIP::Transport::TLS` and `RSIP::Transport::SCTP` are not loaded
 here; require those files yourself (see [transport.md](transport.md)).
 
-The `async-io` gem is deliberately not a dependency. It was folded into `async` 2.x, and
-`async-io` 1.43 still requires the `async/wrapper` file that `async` 2.x removed, so declaring
-both made this entry point raise `LoadError`. Nothing under `lib/` references `Async::IO`.
-`spec/agent/entry_point_spec.rb` loads this file in a subprocess to keep it that way.
+Do not add `async-io`: RSIP does not use it. Older releases of that gem require the
+`async/wrapper` file that `async` 2.x removed.
 
 ## Minimal Agent Example
 
-Build a configuration inline, register a single callback, start the agent, send one message,
-and stop cleanly.
+Build a configuration inline and check that the runner processes one MESSAGE. The default
+sender does not perform I/O, so this checks the command loop, not SIP delivery.
 
 ```ruby
 require "rsip"
@@ -51,86 +57,55 @@ end
 
 agent = RSIP::Agent.new(config)
 
-# Wire up a transport sender. Replace the stub lambda with a real send call
-# (e.g., Manager#send_request) in production.
-agent.send(:set_transport_sender, lambda { |_request| true })
-
-agent.on(:message_sent) { |p| puts "sent #{p[:id]} to #{p[:to]}" }
-
 sent = Queue.new
 agent.on(:message_sent) { |payload| sent << payload }
 agent.start
 begin
-  agent.send_message("sip:bob@example.com", "hello")
-  sent.pop  # The stub sender succeeds without network I/O.
+  id = agent.send_message("sip:bob@example.com", "hello")
+  payload = sent.pop
+  puts payload[:id] == id && payload[:to] == "sip:bob@example.com"  # => true
 ensure
   agent.stop
 end
 ```
 
-## Full Agent Example
+## Connect a Network Sender
 
-Load configuration from a YAML file with a programmatic override, register all lifecycle and
-messaging callbacks, send a MESSAGE, and handle transport events.
+To send over the network, [create a transport manager](transport.md#setting-up-a-manager)
+and attach it to the agent before starting the runner. This uses the private
+`set_transport_sender` integration hook; configuration alone does not install a sender.
 
 ```ruby
-require "rsip"
-require "rsip/agent"
-
-# Load from YAML and override keep_alive without editing the file.
-config = RSIP::Agent.from_config("config/rsip-agent.yml") do |c|
-  c.transport do |t|
-    t.keep_alive = 40
-  end
-end
-
-agent = RSIP::Agent.new(config)
-
-# Register lifecycle callbacks.
-agent.on(:transport_up)   { puts "transport up" }
-agent.on(:transport_down) { puts "transport down" }
-
-# Register messaging callbacks.
-agent.on(:message)        { |req| puts "MESSAGE built call-id=#{req.call_id}" }
-agent.on(:message_sent)   { |p|   puts "sent #{p[:id]} to #{p[:to]}" }
-agent.on(:message_failed) { |p|   puts "failed #{p[:id]} error=#{p[:error]}" }
-
-# Replace with real transport integration in production.
-agent.send(:set_transport_sender, lambda { |_request| true })
-
-agent.start
-agent.emit_async(:transport_up)
-agent.send_message("sip:bob@example.com", "hello from full example", content_type: "text/plain")
-sleep 0.1
-agent.emit_async(:transport_down)
-sleep 0.1
-agent.stop
+agent.send(:set_transport_sender, lambda do |request|
+  manager.send_request(request, :host => "proxy.example.com", :port => 5060)
+end)
 ```
+
+Set the destination and transport to match your deployment; the manager does not read the
+agent's `outbound_proxy` setting. The sender runs on the runner thread. Returning normally
+triggers `:message_sent` even if the return value is `false`; raise an exception to report a
+send failure. `:message_sent` does not mean a peer received the request or replied to it.
+
+Read responses through your own [receive loop](transport.md#handling-inbound-messages).
+Emit `:transport_up` and `:transport_down` when your integration observes a transport change;
+the agent does not detect either on its own.
 
 ## Callback Reference
 
 Use `agent.on(:event_name) { |payload| ... }`.
 
-The runtime emits MESSAGE events during command processing. Registration and transport event
-names are available for application integration; the agent does not automatically drive those
-state machines or detect socket changes. The full example emits transport events explicitly.
+The runtime emits these events while processing an outbound MESSAGE:
 
-Supported events:
+| Event | Payload | When it fires |
+| --- | --- | --- |
+| `:message` | `RSIP::Message::SIPRequest` | After building the request, before calling the sender |
+| `:message_sent` | `{:id => String, :to => String}` | The sender returns normally |
+| `:message_failed` | `{:id => String, :to => String, :error => String}` | The sender raises a `StandardError` |
 
-| Event | Payload | Fired when |
-| ------- | --------- | ------------ |
-| `:registered` | Hash | Registration succeeds |
-| `:registration_failed` | Hash | Registration fails |
-| `:message` | `RSIP::Message::SIPRequest` | A MESSAGE request is constructed |
-| `:message_sent` | `{:id => String, :to => String}` | Send path reports success |
-| `:message_failed` | `{:id => String, :to => String, :error => String}` | Send path reports failure |
-| `:unregistered` | Hash | Unregistration succeeds |
-| `:transport_up` | Hash | Transport or flow becomes active |
-| `:transport_down` | Hash | Transport or flow fails |
-
-`RSIP::Agent::SUPPORTED_EVENTS` is the authoritative list; `on` raises `RSIP::SIPError` for any
-name outside it. Payload shapes other than the two documented above are implementation-specific
-hashes and may expand over time.
+Your integration may emit `:registered`, `:registration_failed`, `:unregistered`,
+`:transport_up`, and `:transport_down` with arguments it defines. For example,
+`agent.emit_async(:transport_up, { :transport => :tcp })` queues the application-defined
+payload. `on` raises `RSIP::SIPError` for names outside `RSIP::Agent::SUPPORTED_EVENTS`.
 
 A handler that raises does not crash the run loop. The failure is captured instead:
 
@@ -139,7 +114,8 @@ agent.handler_errors
 # => [{ :event => :message_sent, :error => "NoMethodError", :message => "...", :time => Time.now }]
 ```
 
-Check it after a run, or in a health probe. It is the only record that a callback failed.
+Check it after a run or in a health probe. For sender failures, check `last_message_error`
+or handle `:message_failed`. Redact exception details before exporting diagnostics.
 
 `emit` runs handlers immediately in the caller's thread. `emit_async` queues them for the
 agent's runner thread. Slow callbacks block whichever thread executes them; queued events and
@@ -147,12 +123,12 @@ commands have no configured size limit.
 
 ## Lifecycle
 
-| Method | Blocking | Behavior |
-| --- | --- | --- |
-| `agent.run` | yes | Runs the loop in the calling thread; returns when `stop` is signalled |
-| `agent.start` | no | Starts the loop in a background thread and returns |
-| `agent.stop(timeout = nil)` | yes | Thread-safe stop signal, then joins the loop thread |
-| `agent.running?` | no | True between a successful `start`/`run` and the loop exiting |
+- Use `agent.start` for a background runner. It waits for the loop to enter its running
+  state, then returns the runner thread.
+- Use `agent.run` instead to run the loop in the calling thread until someone signals `stop`.
+- Use `agent.running?` to check whether the loop is active.
+- Use `agent.stop` to signal the loop and join the background runner if called from
+  another thread. If you used `run` directly, `stop` signals it but does not join that thread.
 
 `stop` returns once the timeout elapses even if the loop has not exited, so a stuck handler
 leaves the thread alive. Keep handlers non-blocking (see [security.md](security.md)).
@@ -184,39 +160,55 @@ result.actions  # => [{ :type => :send_register, :expires => 3600, :cseq => 1,
                 #       :authorization => nil, :call_id => "reg-...", :via_branch => "z9hG4bK...",
                 #       :contact_params => { "+sip.instance" => "...", "reg-id" => "1" } }]
 
-# Feed the registrar's answer back in. When a 401/407 can be answered,
-# the next :send_register action carries :authorization_header and :authorization.
+# After sending the REGISTER, pass the matching response to the state machine.
 result = client.receive_response(response)
-
-client.registered?         # => true after a 2xx
-client.outbound_supported? # => true when the registrar echoed the outbound option tag
-
-result = client.timer_fired(:refresh_timer) # re-REGISTER before expiry
-result = client.unregister              # Expires: 0
 ```
 
-Auth retries stop at `Registration::Client::DEFAULT_MAX_AUTH_RETRIES` (3). Expires is clamped to
-at least `MIN_EXPIRES` (60) and defaults to `DEFAULT_EXPIRES` (3600).
+1. For a `:send_register` action, assemble a REGISTER using the action's CSeq, Call-ID,
+   Via branch, expiry, and Contact parameters. Your application supplies the AOR, Contact
+   URI, transport, and transaction matching.
+2. After a 401 or 407, the next send action carries authorization when the challenge can
+   be answered. Use `:authorization_header` as the field name (`Authorization` for 401,
+   `Proxy-Authorization` for 407) and `:authorization` as the value. Omit the authorization
+   field if there is no value. The default retry limit is 3.
+3. On a successful registration, schedule the `:start_timer` action's `:refresh_timer` at
+   its `:interval_s` (half the effective expiry, rounded down). When it fires, execute the
+   actions from `client.timer_fired(:refresh_timer)`. Check `client.outbound_supported?`
+   before using outbound flows.
+4. To remove the registration, execute the `:send_unregister` action returned by
+   `client.unregister`. It has `:expires => 0`. Feed the response back to the client.
 
-Use `:authorization_header` as the wire header name and `:authorization` as its value:
-`Authorization` for a 401 and `Proxy-Authorization` for a 407. If there is no authorization
-value, send neither header.
+### Choose the refresh interval from the REGISTER response
 
-Version 2 snapshots omit the password and the computed authorization value. To migrate a
-version 1 snapshot, restore it with the password from your application's credential store and
-persist the new `to_h` output in place of the old snapshot:
+For a successful REGISTER, the client uses the first valid outer `expires` parameter in
+the Contact values. For example, `<sip:alice@ua.example.com>;expires=120` wins over
+`Expires: 300`. A value inside `<...>` or a quoted display name is not a Contact expiry.
+This reader does not match the returned Contacts against your original binding.
+
+If no valid Contact parameter exists, the client tries the `Expires` header, then the
+configured default (3600 seconds unless overridden). A grant of `0` means unregistered;
+there is no refresh timer. A positive grant below 60 seconds is clamped to 60, and the
+`:registration_warning` action reports both `:original_expires` and `:effective_expires`.
+That local floor does not extend the registrar's lease; use the warning when deciding how
+to schedule for a short grant.
+
+### Restore or migrate a registration snapshot
+
+Version 2 snapshots omit both the password and computed authorization. Load the password
+from your application's credential store and pass it explicitly when restoring a client
+that needs to answer challenges. To migrate a version 1 snapshot, replace the stored
+record with the new `to_h` output:
 
 ```ruby
 restored = RSIP::Registration::Client.from_h(snapshot, password: registration_password)
 replacement_snapshot = restored.to_h
 ```
 
-Restore never reuses an authorization value saved in an older snapshot. A password-bearing
-version 1 snapshot requires an explicit `password:`. Missing or unknown states and unsupported
-snapshot versions are rejected.
-
-The client returns REGISTER action data, not a complete request or a network send. The runner
-supplies the AOR, Contact, transport, and timer scheduling when turning actions into SIP traffic.
+`from_h` accepts versions 1 and 2 and raises `ArgumentError` for an unsupported version,
+a missing or unknown state, or a version 1 snapshot with a stored password but no explicit
+`password:`. It never restores saved authorization. A successful restore reconstructs
+only state: reconnect the transport and reconcile the registrar's lease and any timers
+before resuming. See [persistence and runtime ownership](infrastructure_companions.md).
 
 ### Registration set (RFC 5626)
 
@@ -283,8 +275,9 @@ transport:
   keep_alive: 25
 ```
 
-The password above is an example value. Loading configuration does not connect to the proxy.
-Load the file:
+The password above is an example value. Keep production credentials out of committed
+configuration. Loading configuration validates it; it does not create transports or
+connect to the proxy. Load the file:
 
 ```ruby
 config = RSIP::Agent.from_config("config/rsip-agent.yml")
@@ -312,12 +305,12 @@ end
 - `Invalid agent configuration: ...`
   - Fix all listed validation errors; validation is eager and aggregated.
 - Messages not sent
-  - Verify transport integration is wired in your runtime and inspect `:message_failed` payloads.
+  - Verify a real sender is installed. The default sender reports `:message_sent` without
+    sending any bytes. Inspect `:message_failed` and `last_message_error` for sender errors.
 
 ## See Also
 
-- [transport.md](transport.md) for transport layer setup, TLS, SCTP, and RFC compliance notes
-- [security.md](security.md) for the agent tier threat model and production recommendations
-- [extensions.md](extensions.md) for the SIP extension helpers the agent drives
-- [rfc_index.md](rfc_index.md) for RFC coverage and status
-- [architecture_blueprint.md](architecture_blueprint.md) for the full gem architecture reference
+- [Transport setup](transport.md) for socket configuration and inbound message dispatch.
+- [Security model](security.md) for application responsibilities in production.
+- [SIP extensions](extensions.md) for Core builders and state machines your application can drive.
+- [RFC coverage](rfc_index.md) for implementation status.
