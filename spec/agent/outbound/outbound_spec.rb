@@ -35,12 +35,14 @@ describe "Outbound negotiation" do
     end.new(status)
   end
 
-  it "includes +sip.instance and reg-id in register contact params" do
+  it "includes +sip.instance and reg-id but no ob in register contact params" do
     action = client.register.actions.first
     params = action[:contact_params]
 
     params["+sip.instance"].should == "\"<urn:uuid:11111111-2222-3333-4444-555555555555>\""
     params["reg-id"].should == "7"
+    # RFC 5626 Section 4.1: ob belongs on dialog-forming Contacts, not REGISTER.
+    params.should_not have_key("ob")
   end
 
   it "detects outbound support from Supported header" do

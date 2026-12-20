@@ -346,6 +346,9 @@ module RSIP
         "z9hG4bK#{SecureRandom.hex(8)}"
       end
 
+      # RFC 5626 Section 4.1: a REGISTER Contact carries the instance-id and reg-id.
+      # The "ob" parameter belongs on dialog-forming Contacts and on the Path value
+      # an edge proxy inserts; it is not part of the REGISTER Contact.
       def contact_params
         {
           "+sip.instance" => "\"<#{@sip_instance}>\"",

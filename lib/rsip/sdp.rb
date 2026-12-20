@@ -26,6 +26,10 @@ module RSIP
     # @return [Array<String>]
     DIRECTIONS = %w[sendrecv sendonly recvonly inactive].freeze
 
+    # RFC 8122 Section 5: a=fingerprint:<hash-func> <hex octets, colon-separated>.
+    # RFC 5916 defines the a and ta hash functions.
+    FINGERPRINT_REGEXP = /\A([\w-]+)\s+([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2})*)\z/
+
     # @param body [String] raw SDP body string (CRLF or LF line endings)
     def initialize(body)
       @body = body.to_s
@@ -101,6 +105,28 @@ module RSIP
     def direction
       session_attrs = session_level_attributes
       DIRECTIONS.find { |d| session_attrs.include?(d) } || "sendrecv"
+    end
+
+    # Returns the certificate fingerprints advertised in the session, session-level
+    # first, then each media section's own.
+    # RFC 8122 Section 5: a=fingerprint:<hash-func> <hex octets>. RFC 8866 Section
+    # 6.15 leaves attribute payloads opaque; the syntax is RFC 8122's.
+    #
+    # @return [Array<Hash>] each hash has :hash_func and :fingerprint (hex octets,
+    #   colon-separated, e.g. "AB:CD:EF")
+    def fingerprints
+      @fingerprints ||= attribute_values("fingerprint").each_with_object([]) do |attr, prints|
+        m = FINGERPRINT_REGEXP.match(attr)
+        prints << { :hash_func => m[1], :fingerprint => m[2] } if m
+      end
+    end
+
+    # Returns true when the session advertises a certificate fingerprint.
+    # RFC 8122 Section 5: endpoints MUST provide a fingerprint for TLS media.
+    #
+    # @return [Boolean]
+    def fingerprint?
+      !fingerprints.empty?
     end
 
     # Returns all a= attribute lines in the session-level (before the first m=).
@@ -307,6 +333,19 @@ module RSIP
     end
 
     private
+
+    # Returns attribute values with the given name across session and media levels.
+    # RFC 8866 Section 5.13: an attribute's value is everything after the name
+    # and the separating colon.
+    #
+    # @param name [String] attribute name (e.g., "fingerprint")
+    # @return [Array<String>] attribute values in document order
+    def attribute_values(name)
+      prefix = "#{name}:"
+      (session_level_attributes + media_sections.flat_map { |section| section[:attributes] }).
+        select { |attr| attr.start_with?(prefix) }.
+        map { |attr| attr[prefix.length..-1] }
+    end
 
     # Parses a single m= line into a media section Hash.
     # RFC 8866 Section 5.14: "m=<media> <port> <proto> <fmt list>".

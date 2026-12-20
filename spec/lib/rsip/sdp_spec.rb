@@ -154,6 +154,37 @@ end
 # =============================================================================
 # RFC 8866 — direction attributes and media section parsing
 # =============================================================================
+describe RSIP::SDP, "RFC 8122 certificate fingerprint" do
+  let(:sdp_with_media_fingerprint) do
+    [
+      "v=0",
+      "o=- 1 1 IN IP4 192.0.2.1",
+      "s=-",
+      "c=IN IP4 192.0.2.1",
+      "t=0 0",
+      "m=audio 20000 RTP/SAVPF 0 8",
+      "a=rtcp-mux",
+      "a=fingerprint:SHA-256 12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0",
+      "a=setup:actpass"
+    ].join("\r\n")
+  end
+
+  it "parses the hash function and hex octets" do
+    RSIP::SDP.new(sdp_with_media_fingerprint).fingerprints.should == [
+      { :hash_func => "SHA-256", :fingerprint => "12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0" }
+    ]
+  end
+
+  it "reports fingerprint presence" do
+    RSIP::SDP.new(sdp_with_media_fingerprint).fingerprint?.should == true
+    RSIP::SDP.new("v=0\r\nm=audio 20000 RTP/AVP 0").fingerprint?.should == false
+  end
+
+  it "does not treat a bare a=fingerprint attribute as a fingerprint" do
+    RSIP::SDP.new("v=0\r\na=fingerprint\r\nm=audio 20000 RTP/AVP 0").fingerprints.should == []
+  end
+end
+
 describe RSIP::SDP, "RFC 8866 direction and media sections" do
   let(:sdp_sendrecv) do
     [

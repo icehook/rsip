@@ -37,19 +37,20 @@ No RFC in this repository is implemented end to end.
 | [3261](https://www.rfc-editor.org/rfc/rfc3261) | SIP: Session Initiation Protocol | **Substantial** | `lib/rsip/message/`, `lib/rsip/dialog.rb`, `lib/rsip/transaction/`, `lib/rsip/proxy/`, `lib/rsip/registrar.rb`, `lib/rsip/auth/` | The deepest implementation in the repo: parsing, framing, headers, dialogs, transactions, proxy helpers, registrar, response codes. |
 | [6026](https://www.rfc-editor.org/rfc/rfc6026) | Correct Transaction Handling for 2xx Responses to INVITE | **Substantial** | `lib/rsip/transaction/invite_client.rb`, `lib/rsip/transaction/invite_server.rb` | Corrects the RFC 3261 INVITE FSMs. `:accepted` state and Timer M. |
 | [3263](https://www.rfc-editor.org/rfc/rfc3263) | Locating SIP Servers | **Substantial** | `lib/rsip/message/resolver.rb`, `lib/rsip/resolver/` | NAPTR, SRV, and A/AAAA resolution; transport selection; Section 5 failover via `FailoverCache`. |
-| [2782](https://www.rfc-editor.org/rfc/rfc2782) | A DNS RR for specifying the location of services (SRV) | **Partial** | `lib/rsip/resolver/srv_resolver.rb` | Priority and weight ordering, scoped to SIP resolution. |
+| [2782](https://www.rfc-editor.org/rfc/rfc2782) | A DNS RR for specifying the location of services (SRV) | **Partial** | `lib/rsip/resolver/srv_resolver.rb` | Priority and weight ordering with weighted random pick, scoped to SIP resolution. `Message::Resolver` instead sorts deterministically (see Known Deviations). |
 | [2915](https://www.rfc-editor.org/rfc/rfc2915) | The Naming Authority Pointer (NAPTR) DNS RR | **Partial** | `lib/rsip/message/resolver/` | NAPTR parsed only as far as SIP transport selection needs. |
 | [1035](https://www.rfc-editor.org/rfc/rfc1035) | Domain Names: Implementation and Specification | **Partial** | `lib/rsip/message/resolver/backends/` | A-record lookup as DNS plumbing. Not a DNS implementation. |
 | [3596](https://www.rfc-editor.org/rfc/rfc3596) | DNS Extensions to Support IP Version 6 | **Partial** | `lib/rsip/message/resolver/` | AAAA lookup for IPv6 candidates. |
-| [8866](https://www.rfc-editor.org/rfc/rfc8866) | SDP: Session Description Protocol | **Partial** | `lib/rsip/sdp.rb` | Obsoletes RFC 4566. `m=` and `c=` lines only; no full attribute parsing. |
-| [3264](https://www.rfc-editor.org/rfc/rfc3264) | An Offer/Answer Model with SDP | **Partial** | `lib/rsip/sdp.rb` | SDP is parsed; the offer/answer state machine is not enforced. |
+| [8866](https://www.rfc-editor.org/rfc/rfc8866) | SDP: Session Description Protocol | **Partial** | `lib/rsip/sdp.rb` | Obsoletes RFC 4566. `m=`, `c=`, `a=` (session and media), `rtpmap` (RFC 8866 Section 6.6), direction with session fallback and media override, and port-0 stream rejection. No full attribute grammar. RFC 8866 itself defines no `a=fingerprint`; see RFC 8122 below. |
+| [8122](https://www.rfc-editor.org/rfc/rfc8122) | Connection-Oriented Media Transport over TLS in SDP (fingerprint) | **Partial** | `lib/rsip/sdp.rb` | `SDP#fingerprints` parses `a=fingerprint:<hash-func> <hex octets>` at session and media level (Section 5), and `#fingerprint?` reports presence. No fingerprint computation or TLS handshake checking. |
+| [3264](https://www.rfc-editor.org/rfc/rfc3264) | An Offer/Answer Model with SDP | **Partial** | `lib/rsip/sdp.rb` | `SDP::OfferAnswer.answer` generates a complete answer: codec intersection, port-0 rejection (Section 8.2), direction inversion (Section 6.1), `o=`/`c=`/`t=` lines. The offer/answer state machine is not enforced. |
 | [3581](https://www.rfc-editor.org/rfc/rfc3581) | Symmetric Response Routing (rport) | **Substantial** | `lib/rsip/proxy/via_helper.rb` | `add_via(rport: true)`, `stamp_received_rport`, `response_target`. |
-| [5626](https://www.rfc-editor.org/rfc/rfc5626) | Managing Client-Initiated Connections (Outbound) | **Substantial** | `lib/rsip/outbound/`, `lib/rsip/registration_set.rb`, `lib/rsip/registration/client.rb` | Flow tokens, CRLF keep-alive, reg-id allocation, multi-flow reachability. |
+| [5626](https://www.rfc-editor.org/rfc/rfc5626) | Managing Client-Initiated Connections (Outbound) | **Substantial** | `lib/rsip/outbound/`, `lib/rsip/registration_set.rb`, `lib/rsip/registration/client.rb` | Flow tokens, CRLF keep-alive, reg-id allocation, multi-flow reachability, `Supported`/`Require: outbound` negotiation. Keep-alive ping is the Section 3.5.1 double-CRLF. The `ob` parameter is not added: RFC 5626 puts it on dialog-forming Contacts and on the Path value an edge proxy inserts, never on the REGISTER Contact (#57). |
 | [5627](https://www.rfc-editor.org/rfc/rfc5627) | Globally Routable User Agent URIs (GRUU) | **Partial** | `lib/rsip/message/sip_uri.rb` | `gruu?`, `pub_gruu`, `temp_gruu`, `gruu_type`, and the `+sip.instance` Contact parameter. No registrar-side GRUU minting. |
-| [8760](https://www.rfc-editor.org/rfc/rfc8760) | SIP Digest Access Authentication | **Substantial** | `lib/rsip/auth/digest_challenge.rb`, `lib/rsip/auth/digest_response.rb` | SHA-256 and SHA-512-256 algorithms, multi-challenge negotiation. |
+| [8760](https://www.rfc-editor.org/rfc/rfc8760) | SIP Digest Access Authentication | **Partial** | `lib/rsip/auth/digest_challenge.rb`, `lib/rsip/auth/digest_response.rb` | SHA-256 and SHA-512-256 algorithms with SHA-512/256 truncation. No multi-challenge negotiation: `Registration::Client` picks the first `WWW-Authenticate`/`Proxy-Authenticate` header (`lib/rsip/registration/client.rb:226`). |
 | [7616](https://www.rfc-editor.org/rfc/rfc7616) | HTTP Digest Access Authentication | **Partial** | `lib/rsip/auth/` | MD5 and MD5-sess challenge and response helpers. Narrow, not a full stack. |
 | [3550](https://www.rfc-editor.org/rfc/rfc3550) | RTP: A Transport Protocol for Real-Time Applications | **Partial** | `lib/rsip/rtp.rb` | Fixed-header packet parse and serialize, plus RTCP packet structures. No media pipeline, jitter buffer, or session management. |
-| [3551](https://www.rfc-editor.org/rfc/rfc3551) | RTP Profile for Audio and Video Conferences (AVP) | **Partial** | `lib/rsip/rtp.rb`, `lib/rsip/sdp.rb` | Static payload type table (`RTP::PayloadType`) used by SDP codec extraction. |
+| [3551](https://www.rfc-editor.org/rfc/rfc3551) | RTP Profile for Audio and Video Conferences (AVP) | **Partial** | `lib/rsip/rtp.rb` | Static payload type table (`RTP::PayloadType`), covering audio types 0-18 and video 26/31/32/34 from Table 5. SDP returns raw fmt integers and does not consult the table. |
 | [4168](https://www.rfc-editor.org/rfc/rfc4168) | SCTP as a Transport for SIP | **Partial** | `lib/rsip/transport/sctp.rb` | `SOCK_SEQPACKET` transport with a connection pool. Not loaded by `require "rsip/agent"`; require the file directly. |
 | [7118](https://www.rfc-editor.org/rfc/rfc7118) | WebSocket as a Transport for SIP | **Partial** | `lib/rsip/transport/websocket.rb` | Connection state and one SIP message per read/write through the async client. No complete browser UA or application negotiation policy. |
 | [4733](https://www.rfc-editor.org/rfc/rfc4733) | RTP Payload for DTMF Digits and Telephony Signals | **Not implemented** | | Payload type 101 is recognized in SDP but never encoded or decoded. |
@@ -119,11 +120,11 @@ These RFCs have a typed header class in `lib/rsip/message/headers/header.rb`, re
 
 ## Referenced Only
 
-Cited for grammar, history, or test material. Nothing implements them.
+Cited for grammar, history, or test material. Some rows carry narrow implemented subsets, noted per row.
 
 | RFC | Where | Why it is cited |
 | --- | --- | --- |
-| [2234](https://www.rfc-editor.org/rfc/rfc2234) | `lib/rsip/grammar/` | ABNF notation for the SIP grammar rules. A SIP-focused subset, not a general ABNF engine. |
+| [2234](https://www.rfc-editor.org/rfc/rfc2234) | `lib/rsip/grammar/` | ABNF notation for the SIP grammar rules. `Grammar` implements a rule registry and Regexp-backed combinators (`lib/rsip/grammar.rb`, `lib/rsip/grammar/sip_grammar.rb` with the RFC 3261 Section 25 rules), though `Message` validation hand-checks rather than calling the engine. |
 | [2045](https://www.rfc-editor.org/rfc/rfc2045) / [2046](https://www.rfc-editor.org/rfc/rfc2046) | `lib/rsip/message/body.rb` | MIME content-type parsing and multipart body splitting, only as far as SIP bodies need. |
 | [3862](https://www.rfc-editor.org/rfc/rfc3862) | `lib/rsip/message/body.rb` | CPIM content type constant and predicate for MESSAGE bodies. |
 | [2396](https://www.rfc-editor.org/rfc/rfc2396) | `lib/rsip/message/parser.rb` | Generic URI syntax background. |
@@ -150,6 +151,21 @@ checks, not full RFC conformance.
 escaping, including SIP delimiters, rather than applying a separate safe set per component.
 URI/user string helpers encode by default; positional `false` returns raw output. Parsing
 decodes percent escapes and preserves valid UTF-8. See [URI handling](../README.md#uri-handling).
+- **RFC 3261 Section 7.1 (bare LF input).** A message whose line endings are bare LF is
+normalized to CRLF before parsing (`_normalize_line_endings` in `lib/rsip/message.rb`); devices,
+log pipelines, and copy-paste workflows strip CR. Messages that already contain CRLF are passed
+through unchanged, so CRLF is preserved byte-for-byte.
+
+## Known Bugs
+
+Deviations above are deliberate. These are gaps where the code does not do what the RFC says.
+
+- `SessionTimerHelper.refresher?` returns true for both roles when `refresher` is nil
+(`lib/rsip/message/session_timer_helper.rb:133`), while RFC 4028 Section 7.2 makes the
+`Session-Expires` sender responsible.
+- `Message::Resolver` sorts SRV records deterministically by priority then descending weight
+(`lib/rsip/message/resolver.rb:263`) instead of RFC 2782 Section 2 weighted selection.
+`Resolver::SrvResolver` does perform the weighted pick, so the two resolution paths disagree.
 
 ---
 
