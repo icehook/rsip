@@ -137,6 +137,13 @@ describe RSIP::Registration::ResponseReader do
       expect(described_class.expires_hint(subject, 3600)).to eq(120)
     end
 
+    it "ignores expires text inside an invalid quoted expires value" do
+      contact = "<sip:alice@192.0.2.10>;expires=\"invalid;expires=0;\""
+      subject = response(200, "contact" => contact, "expires" => "300")
+
+      expect(described_class.expires_hint(subject, 3600)).to eq(300)
+    end
+
     %w[0oops 12.5 +12 -12].each do |invalid|
       it "falls back to Expires when the Contact expires value is #{invalid.inspect}" do
         contact = "<sip:alice@192.0.2.10>;expires=#{invalid};q=1"

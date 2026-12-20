@@ -23,7 +23,7 @@ module RSIP
       CONTACT_EXPIRY_TOKEN = /
         "(?:\\.|[^"\\])*"       # quoted display name or parameter value
         | <[^>]*>              # bracketed URI
-        | ;\s*expires\s*=\s*([^;,]*) # outer Contact parameter
+        | ;\s*expires\s*=\s*("(?:\\.|[^"\\])*"|[^;",]*(?=[;,]|\z)) # outer Contact parameter
       /ix.freeze
 
       # Returns the header objects for a key, tolerating both interfaces the
