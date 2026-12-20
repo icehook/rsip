@@ -34,6 +34,9 @@ module RSIP
     #   @return [String, nil] entity-tag currently held
     Result = Struct.new(:state, :actions, :etag)
 
+    # The states the machine enters, in flow order.
+    STATES = %i[initial publishing published removed].freeze
+
     # @return [Symbol] current state
     attr_reader :state
 
@@ -160,11 +163,20 @@ module RSIP
 
     # Rebuilds a Publication from the Hash produced by {#to_h}.
     #
+    # A payload whose state is missing or unknown is rejected instead of being
+    # restored into a state the machine never enters.
+    #
     # @param hash [Hash] the Hash returned by {#to_h}
     # @return [Publication]
+    # @raise [ArgumentError] when the payload carries no usable state
     def self.from_h(hash)
+      state = hash["state"].to_s.to_sym
+      unless STATES.include?(state)
+        raise ArgumentError, "unknown publication state: #{hash['state'].inspect}"
+      end
+
       publication = new(:event => hash["event"], :expires => hash["expires"])
-      publication.instance_variable_set(:@state, hash["state"].to_sym)
+      publication.instance_variable_set(:@state, state)
       publication.instance_variable_set(:@etag, hash["etag"])
       publication.instance_variable_set(:@removing, hash["removing"] || false)
       publication

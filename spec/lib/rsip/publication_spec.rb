@@ -185,5 +185,19 @@ describe RSIP::Publication do
       expect(result.state).to eq(:removed)
       expect(restored.etag).to be_nil
     end
+
+    it "rejects a payload whose state is not one the machine enters" do
+      hash = described_class.new(event: "presence").to_h
+
+      expect { described_class.from_h(hash.merge("state" => "bogus")) }
+        .to raise_error(ArgumentError, /unknown publication state/)
+    end
+
+    it "rejects a payload with no state" do
+      hash = described_class.new(event: "presence").to_h
+
+      expect { described_class.from_h(hash.reject { |key, _| key == "state" }) }
+        .to raise_error(ArgumentError, /unknown publication state/)
+    end
   end
 end

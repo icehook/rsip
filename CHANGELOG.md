@@ -16,7 +16,8 @@
 
 ### Fixed
 
-* `Registration::Client.from_h` rejects snapshots with a missing or unknown state
+* `Registration::Client.from_h` and `Publication.from_h` reject a payload whose state is missing
+  or unknown instead of restoring a state the machine never enters
 * Registration lifetime parsing ignores malformed Contact expiry parameters and Expires fields
   instead of treating them as a zero lifetime. Clamp warnings report the same lifetime the
   client accepted before clamping
