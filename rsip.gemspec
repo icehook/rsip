@@ -9,11 +9,9 @@ Gem::Specification.new do |gem|
   gem.email         = ["klarrimore@icehook.com"]
   gem.description   = "A basic Ruby SIP parser and builder"
   gem.summary       = "A very simple SIP parser and builder that doesn't aim to be RFC compliant"
-  gem.homepage      = "http://github.com/icehook/rsip"
+  gem.homepage      = "https://github.com/icehook/rsip"
 
-  gem.files         = `git ls-files`.split($/)
-  gem.executables   = gem.files.grep(%r{^bin/}).map { |f| File.basename(f) }
-  gem.test_files    = gem.files.grep(%r{^(test|spec|features)/})
+  gem.files         = `git ls-files -z -- lib README.md CHANGELOG.md 'LICENSE*'`.split("\0")
   gem.require_paths = ["lib"]
   gem.required_ruby_version = ">= 2.7"
 
