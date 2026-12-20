@@ -581,6 +581,11 @@ invite.serialize                  # unchanged: the input is never modified
 `apply` returns a rebuilt message because `serialize` replays the bytes captured at parse time.
 Send `result["message"]`, never the request that went in.
 
+Declaring a level in `supported:` does not apply it. A level that is supported but not performed
+here is listed under `result["deferred"]` and stays in the rebuilt Privacy header, so the next
+privacy service still sees it. Only levels in `result["applied"]` are removed from the header.
+The Request-URI is carried through unchanged.
+
 ### Resource priority (RFC 4412)
 
 ```ruby

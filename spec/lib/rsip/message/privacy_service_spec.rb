@@ -33,8 +33,45 @@ describe RSIP::Message::PrivacyService do
     result = PrivacyService.apply(message, contact_uri: "sip:anon@service.example.com")
 
     expect(result["applied"]).to eq([])
+    expect(result["deferred"]).to eq([])
     expect(result["failed"]).to eq(false)
     expect(headers_of(result).map(&:value)).to eq(["none", "SIP/2.0/UDP 192.0.2.10;branch=z9hG4bK1"])
+  end
+
+  # RFC 3323 Section 5: a level this service supports but cannot perform must be
+  # reported, not silently dropped while the header keeps it.
+  it "reports supported levels it does not perform as deferred" do
+    message = request_with(
+      [
+        Header.parse_line("Privacy: id;header"),
+        Header.parse_line("Via: SIP/2.0/UDP 192.0.2.10;branch=z9hG4bK1")
+      ]
+    )
+
+    result = PrivacyService.apply(
+      message,
+      :contact_uri => "sip:anon@service.example.com",
+      :supported => %w[id header]
+    )
+
+    expect(result["applied"]).to eq(["header"])
+    expect(result["deferred"]).to eq(["id"])
+  end
+
+  # RFC 3323 Section 5: only performed levels are removed on forwarding.
+  it "forwards the declared but unapplied level without changing the request URI" do
+    original = RSIP::Message.parse(INVITE.sub("\r\n", "\r\nPrivacy: id;header\r\n"))
+
+    result = PrivacyService.apply(
+      original,
+      :contact_uri => "sip:anon@service.example.com",
+      :supported => %w[id header]
+    )
+    reparsed = RSIP::Message.parse(result["message"].serialize)
+
+    expect(reparsed).to be_a(SIPRequest)
+    expect(reparsed.headers_by_key("privacy").map(&:value)).to eq(["id"])
+    expect(reparsed.request_uri.full).to eq(original.request_uri.full)
   end
 
   # RFC 3323 Section 4.2: 'none' cannot be combined with other priv-values, so

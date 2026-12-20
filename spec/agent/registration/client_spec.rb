@@ -103,6 +103,20 @@ describe RSIP::Registration::Client do
     send_action[:authorization].should include("Digest username=\"alice\"")
     send_action[:authorization].should include("realm=\"registrar.example.com\"")
     send_action[:authorization].should include("nonce=\"abc123\"")
+    send_action[:authorization_header].should == "Authorization"
+  end
+
+  # A challenge naming an algorithm this implementation cannot compute yields no
+  # authorization, and must not be reported as a missing header or a crash.
+  it "reports a challenge it cannot answer without raising" do
+    client.register
+    challenge = "Digest realm=\"registrar.example.com\", nonce=\"abc123\", algorithm=UNSUPPORTED-1"
+
+    result = client.receive_response(response(401, "www-authenticate" => challenge))
+
+    send_register = result.actions.detect { |action| action[:type] == :send_register }
+    send_register[:authorization].should be_nil
+    send_register.should_not have_key(:authorization_header)
   end
 
   it "uses proxy-authenticate header on 407 challenges" do
@@ -112,6 +126,7 @@ describe RSIP::Registration::Client do
 
     send_action = result.actions.detect { |a| a[:type] == :send_register }
     send_action[:authorization].should include("nonce=\"p407\"")
+    send_action[:authorization_header].should == "Proxy-Authorization"
   end
 
   it "handles stale=true by retrying with updated nonce" do
@@ -190,6 +205,32 @@ describe RSIP::Registration::Client do
     result.actions.map { |a| a[:type] }.should include(:registration_warning)
   end
 
+  describe "registration_warning original_expires" do
+    def clamp_warning(headers)
+      client.register
+      client.receive_response(response(200, headers)).actions.detect { |a| a[:type] == :registration_warning }
+    end
+
+    it "reports the Contact expires parameter when Expires disagrees" do
+      warning = clamp_warning("contact" => "<sip:alice@ua.example.com>;expires=30", "expires" => "120")
+
+      warning[:original_expires].should == 30
+      warning[:effective_expires].should == 60
+    end
+
+    it "reports the Contact expires parameter when Expires is malformed" do
+      warning = clamp_warning("contact" => "<sip:alice@ua.example.com>;expires=30", "expires" => "soon")
+
+      warning[:original_expires].should == 30
+    end
+
+    it "reports the Expires header when the Contact parameter is malformed" do
+      warning = clamp_warning("contact" => "<sip:alice@ua.example.com>;expires=abc", "expires" => "45")
+
+      warning[:original_expires].should == 45
+    end
+  end
+
   it "exposes unregistering? query" do
     client.register
     client.receive_response(response(200, "expires" => "60"))
@@ -263,26 +304,123 @@ describe RSIP::Registration::Client do
       hash.keys.should all(be_a(String))
     end
 
-    it "includes version 1" do
-      hash["version"].should == 1
+    it "includes version 2" do
+      hash["version"].should == 2
     end
 
     it "serializes state as a string" do
       hash["state"].should be_a(String)
     end
 
-    it "includes username and password" do
-      hash["username"].should == "alice"
-      hash["password"].should == "secret"
+    it "exports an authenticated registration without credentials and restores without replay" do
+      client.register
+      challenge = "Digest realm=\"registrar.example.com\", nonce=\"before-snapshot\""
+      retry_action = client.receive_response(response(401, "www-authenticate" => challenge)).actions.last
+      retry_action[:authorization].should include("nonce=\"before-snapshot\"")
+      client.receive_response(response(200, "expires" => "120"))
+
+      snapshot = JSON.parse(JSON.dump(hash))
+      snapshot["version"].should == 2
+      snapshot["username"].should == "alice"
+      snapshot.should_not have_key("password")
+      snapshot.should_not have_key("authorization")
+      snapshot.should_not have_key("authorization_header")
+
+      restored = described_class.from_h(snapshot)
+      refresh = restored.timer_fired(:refresh_timer).actions.first
+      refresh[:call_id].should == retry_action[:call_id]
+      refresh[:cseq].should == retry_action[:cseq] + 1
+      refresh[:authorization].should be_nil
+      refresh.should_not have_key(:authorization_header)
     end
 
     it "round-trips through from_h" do
       h = client.to_h
-      restored = described_class.from_h(h)
+      restored = described_class.from_h(h, :password => "secret")
       restored.state.should == client.state
       restored.register
       restored.receive_response(response(200, "expires" => "120"))
       restored.registered?.should == true
+    end
+
+    it "answers a challenge after from_h when the password is supplied" do
+      client.register
+      restored = described_class.from_h(client.to_h, :password => "secret")
+      restored.register
+
+      challenge = "Digest realm=\"registrar.example.com\", nonce=\"abc123\", algorithm=MD5"
+      result = restored.receive_response(response(401, "www-authenticate" => challenge))
+
+      send_register = result.actions.detect { |a| a[:type] == :send_register }
+      send_register[:authorization].should_not be_nil
+    end
+
+    it "rejects a payload whose state is not one the machine enters" do
+      expect { described_class.from_h(client.to_h.merge("state" => "bogus")) }
+        .to raise_error(ArgumentError, /unknown registration state/)
+    end
+
+    it "rejects a payload with no state" do
+      expect { described_class.from_h(client.to_h.reject { |key, _| key == "state" }) }
+        .to raise_error(ArgumentError, /unknown registration state/)
+    end
+
+    it "rejects a payload with an unsupported version" do
+      expect { described_class.from_h(hash.merge("version" => 3)) }
+        .to raise_error(ArgumentError, /unsupported registration snapshot version/)
+    end
+
+    it "rejects a payload with no version" do
+      expect { described_class.from_h(hash.reject { |key, _| key == "version" }) }
+        .to raise_error(ArgumentError, /unsupported registration snapshot version/)
+    end
+  end
+
+  describe ".from_h with a version 1 snapshot" do
+    let(:legacy_snapshot) do
+      {
+        "version" => 1,
+        "state" => "registered",
+        "default_expires" => 3600,
+        "max_auth_retries" => 3,
+        "username" => "alice",
+        "register_uri" => "sip:registrar.example.com",
+        "sip_instance" => "urn:uuid:0a0fe739-6c87-4633-aefd-aa4a96c493bf",
+        "reg_id" => 1,
+        "auth_retries" => 0,
+        "last_expires" => 120,
+        "refresh_queued" => false,
+        "cseq" => 3,
+        "authorization" => "Digest username=\"alice\", nonce=\"legacy-nonce\"",
+        "call_id" => "legacy@example.com",
+        "last_clamped" => false,
+        "outbound_supported" => false,
+        "service_route" => []
+      }
+    end
+
+    it "restores without replaying the stored authorization" do
+      restored = described_class.from_h(legacy_snapshot)
+      refresh = restored.timer_fired(:refresh_timer).actions.first
+
+      refresh.should include(:call_id => "legacy@example.com", :cseq => 3, :expires => 120)
+      refresh[:authorization].should be_nil
+      refresh.should_not have_key(:authorization_header)
+    end
+
+    it "requires an explicit password to migrate a password-bearing snapshot" do
+      expect { described_class.from_h(legacy_snapshot.merge("password" => "legacy-password")) }
+        .to raise_error(ArgumentError, /explicit password/)
+    end
+
+    it "answers a fresh challenge with the explicit password after migration" do
+      restored = described_class.from_h(legacy_snapshot.merge("password" => "legacy-password"), :password => "secret")
+      restored.timer_fired(:refresh_timer)
+      challenge = response(401, "www-authenticate" => "Digest realm=\"registrar.example.com\", nonce=\"fresh\"")
+      retry_action = restored.receive_response(challenge).actions.last
+
+      retry_action[:authorization].should include("nonce=\"fresh\"")
+      retry_action[:authorization_header].should == "Authorization"
     end
   end
 end

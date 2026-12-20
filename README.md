@@ -751,7 +751,9 @@ client.receive_response(registrar_200_ok)
 client.registered?  # => true
 ```
 
-See **[docs/agent.md](docs/agent.md)** for the registration set, flow tokens, and keep-alive.
+See [the registration client guide](docs/agent.md#registration-client-rfc-3261-section-10)
+for authorization action fields and snapshot migration, and [the Agent guide](docs/agent.md)
+for the registration set, flow tokens, and keep-alive.
 
 ---
 

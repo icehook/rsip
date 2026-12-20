@@ -53,10 +53,11 @@ module RSIP
       # @param supported [Array<String>] privacy levels this service implements
       # @param via [String, nil] the service's own Via value, without the prefix;
       #   nil keeps the first Via so the request still carries one
-      # @return [Hash] "message" (the sanitized copy), "applied" and
-      #   "unsupported" levels, and "failed", which is true when 'critical' was
-      #   requested and a level is unsupported; on failure "message" is the
-      #   input message, unchanged
+      # @return [Hash] "message" (the sanitized copy), "applied" levels,
+      #   "deferred" levels (supported but not performed here), "unsupported"
+      #   levels, and "failed", which is true when 'critical' was requested and a
+      #   level is unsupported; on failure "message" is the input message,
+      #   unchanged
       def apply(message, contact_uri:, supported: DEFAULT_SUPPORTED, via: nil)
         headers_array = copy_headers(message.headers)
         values = privacy_values(headers_array)
@@ -64,14 +65,15 @@ module RSIP
         # so only a lone 'none' short-circuits; a malformed list still reaches the
         # critical check below.
         if values == [NONE]
-          return { "message" => message, "applied" => [], "unsupported" => [], "failed" => false }
+          return { "message" => message, "applied" => [], "deferred" => [], "unsupported" => [],
+                   "failed" => false }
         end
 
         requested = values - [CRITICAL]
         unsupported = requested - Array(supported)
         if values.include?(CRITICAL) && !unsupported.empty?
-          return { "message" => message, "applied" => [], "unsupported" => unsupported,
-                   "failed" => true }
+          return { "message" => message, "applied" => [], "deferred" => [],
+                   "unsupported" => unsupported, "failed" => true }
         end
 
         applied = requested & Array(supported) & [HEADER_LEVEL]
@@ -80,8 +82,13 @@ module RSIP
           applied.each { |level| remove_level(headers_array, level) }
         end
 
+        # A level this service declares support for but cannot perform stays in
+        # the header, so the caller has to know it was neither applied nor
+        # rejected. Reporting it keeps the three outcomes distinct.
+        deferred = (requested & Array(supported)) - applied
+
         { "message" => rebuild_message(message, headers_array), "applied" => applied,
-          "unsupported" => unsupported, "failed" => false }
+          "deferred" => deferred, "unsupported" => unsupported, "failed" => false }
       end
 
       private
@@ -104,7 +111,7 @@ module RSIP
       # @return [RSIP::Message::SIPRequest, RSIP::Message::SIPResponse]
       def rebuild_message(message, headers_array)
         unless message.is_a?(SIPResponse)
-          return SIPRequest.build(message.method, message.request_uri.to_s,
+          return SIPRequest.build(message.method, message.request_uri,
                                   message.heading[:version] || "2.0", headers_array, message.body)
         end
 

@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Changed
+
+* **BREAKING:** Registration client snapshots now use version 2 and omit the password and
+  computed authorization. Restore password-bearing version 1 snapshots with an explicit
+  `password:` from your credential store, then replace them with `to_h` output
+* REGISTER actions with authorization include the wire header name, distinguishing
+  `Authorization` from `Proxy-Authorization`
+* `Message::PrivacyService.apply` reports supported levels it does not perform under a new
+  `"deferred"` key, so `"applied"` and `"unsupported"` no longer leave such a level unaccounted for
+* `Registration::ResponseReader.challenge` takes `status:` and prefers the header the status
+  defines, instead of always reading `WWW-Authenticate` first
+
+### Fixed
+
+* `Registration::Client.from_h` rejects snapshots with a missing or unknown state
+* Registration lifetime parsing ignores malformed Contact expiry parameters and Expires fields
+  instead of treating them as a zero lifetime. Clamp warnings report the same lifetime the
+  client accepted before clamping
+* `Registration::ResponseReader.raw_headers` propagates exceptions from supported adapters
+  rather than reporting them as missing headers. `Registration::DigestHandshake.authorization`
+  handles unsupported algorithms without swallowing unrelated exception classes
+
 ## [0.10.0] - 2026-12-21
 
 ### Added

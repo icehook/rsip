@@ -1,5 +1,6 @@
 require "rsip/registration/digest_handshake"
 require "rsip/registration/response_reader"
+require_relative "snapshot"
 require "securerandom"
 
 module RSIP
@@ -19,6 +20,12 @@ module RSIP
       DEFAULT_MAX_AUTH_RETRIES = 3
       REGISTER_METHOD = "REGISTER"
       MIN_EXPIRES = 60
+      # RFC 3261 Section 22.4: Authorization answers a 401, Proxy-Authorization a 407.
+      AUTHORIZATION_HEADER = "Authorization".freeze
+      PROXY_AUTHORIZATION_HEADER = "Proxy-Authorization".freeze
+
+      # The states the machine enters, in flow order.
+      STATES = %i[unregistered registering registered refreshing unregistering].freeze
 
       attr_reader :state
 
@@ -49,6 +56,7 @@ module RSIP
         @refresh_queued = false
         @cseq = 1
         @authorization = nil
+        @authorization_header = nil
         @call_id = "reg-#{SecureRandom.hex(8)}@rsip"
         @last_clamped = false
         @outbound_supported = false
@@ -123,15 +131,19 @@ module RSIP
       # Returns a Hash of the client's full state with String keys,
       # suitable for JSON serialization and Redis storage.
       #
+      # Neither the password nor the computed authorization value is part of the
+      # exported state: the store this Hash is meant for (JSON, Redis) would then
+      # hold a credential at rest after a registration expires. Supply the password
+      # to {.from_h} to answer later challenges.
+      #
       # @return [Hash<String, Object>]
       def to_h
         {
-          "version" => 1,
+          "version" => Snapshot::VERSION,
           "state" => @state.to_s,
           "default_expires" => @default_expires,
           "max_auth_retries" => @max_auth_retries,
           "username" => @username,
-          "password" => @password,
           "register_uri" => @register_uri,
           "sip_instance" => @sip_instance,
           "reg_id" => @reg_id,
@@ -139,7 +151,6 @@ module RSIP
           "last_expires" => @last_expires,
           "refresh_queued" => @refresh_queued,
           "cseq" => @cseq,
-          "authorization" => @authorization,
           "call_id" => @call_id,
           "last_clamped" => @last_clamped,
           "outbound_supported" => @outbound_supported,
@@ -148,29 +159,40 @@ module RSIP
       end
 
       # Reconstruct a Client from the Hash produced by {#to_h}.
-      # @param h [Hash] the Hash returned by {#to_h}
+      #
+      # Version 1 and version 2 snapshots are accepted; any other version is rejected.
+      # A version 1 snapshot that carries a password requires an explicit +password:+
+      # to migrate it, so the stored value is never silently dropped. A stored
+      # authorization value is never restored, so the next challenge is answered anew.
+      # A payload whose state is missing or unknown is rejected instead of being
+      # restored into a state the machine never enters.
+      #
+      # @param hash [Hash] the Hash returned by {#to_h}
+      # @param password [String, nil] credential used to answer later challenges
       # @return [Client]
-      def self.from_h(h)
+      # @raise [ArgumentError] if the snapshot version, state, or credential migration is invalid
+      def self.from_h(hash, password: nil)
+        state = Snapshot.state(hash, password: password, states: STATES)
+
         obj = new(
-          :default_expires => h["default_expires"],
-          :max_auth_retries => h["max_auth_retries"],
-          :username => h["username"],
-          :password => h["password"],
-          :register_uri => h["register_uri"],
-          :sip_instance => h["sip_instance"],
-          :reg_id => h["reg_id"]
+          :default_expires => hash["default_expires"],
+          :max_auth_retries => hash["max_auth_retries"],
+          :username => hash["username"],
+          :password => password,
+          :register_uri => hash["register_uri"],
+          :sip_instance => hash["sip_instance"],
+          :reg_id => hash["reg_id"]
         )
         # Restore state the constructor hardcodes or auto-generates.
-        obj.instance_variable_set(:@state,            h["state"].to_sym)
-        obj.instance_variable_set(:@auth_retries,     h["auth_retries"] || 0)
-        obj.instance_variable_set(:@last_expires,     h["last_expires"] || h["default_expires"])
-        obj.instance_variable_set(:@refresh_queued,   h["refresh_queued"] || false)
-        obj.instance_variable_set(:@cseq,             h["cseq"] || 1)
-        obj.instance_variable_set(:@authorization,    h["authorization"])
-        obj.instance_variable_set(:@call_id,          h["call_id"])
-        obj.instance_variable_set(:@last_clamped,     h["last_clamped"] || false)
-        obj.instance_variable_set(:@outbound_supported, h["outbound_supported"] || false)
-        obj.instance_variable_set(:@service_route, h["service_route"] || [])
+        obj.instance_variable_set(:@state,            state)
+        obj.instance_variable_set(:@auth_retries,     hash["auth_retries"] || 0)
+        obj.instance_variable_set(:@last_expires,     hash["last_expires"] || hash["default_expires"])
+        obj.instance_variable_set(:@refresh_queued,   hash["refresh_queued"] || false)
+        obj.instance_variable_set(:@cseq,             hash["cseq"] || 1)
+        obj.instance_variable_set(:@call_id,          hash["call_id"])
+        obj.instance_variable_set(:@last_clamped,     hash["last_clamped"] || false)
+        obj.instance_variable_set(:@outbound_supported, hash["outbound_supported"] || false)
+        obj.instance_variable_set(:@service_route, hash["service_route"] || [])
         obj
       end
 
@@ -185,7 +207,7 @@ module RSIP
           return Result.new(@state, [{ :type => :registration_failed }])
         end
 
-        challenge = ResponseReader.challenge(response)
+        challenge = ResponseReader.challenge(response, :status => response.status_code.to_i)
         @authorization = DigestHandshake.authorization(
           challenge,
           :username => @username,
@@ -194,8 +216,8 @@ module RSIP
           :method => REGISTER_METHOD
         )
 
+        @authorization_header = response.status_code.to_i == 407 ? PROXY_AUTHORIZATION_HEADER : AUTHORIZATION_HEADER
         send_action = send_register_action(@last_expires)
-        send_action[:authorization] = @authorization if @authorization
 
         actions = [
           { :type => :registration_challenge, :challenge => challenge },
@@ -266,7 +288,7 @@ module RSIP
       def send_register_action(expires)
         current_cseq = @cseq
         @cseq += 1
-        {
+        action = {
           :type => :send_register,
           :expires => expires,
           :cseq => current_cseq,
@@ -275,6 +297,8 @@ module RSIP
           :via_branch => next_via_branch,
           :contact_params => contact_params
         }
+        action[:authorization_header] = @authorization_header if @authorization
+        action
       end
 
       def send_unregister_action

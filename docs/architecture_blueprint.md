@@ -961,6 +961,7 @@ result = RSIP::Message::PrivacyService.apply(
 )
 result["message"]     # rebuilt message with the sanitized headers
 result["applied"]     # => ["header"] when the header privacy function ran
+result["deferred"]    # supported levels left in Privacy for the caller to perform
 result["unsupported"] # => ["id"] when a critical level cannot be honoured
 result["failed"]      # => true when the caller must answer 500
 request.serialize     # unchanged: the input is never modified
@@ -968,9 +969,8 @@ request.serialize     # unchanged: the input is never modified
 
 `apply` rebuilds the message instead of mutating the input, because `SIPRequest#serialize`
 replays the retained wire data. On `failed`, `"message"` is the input message, unchanged, so the
-caller can answer 500. An outbound integration must check the rebuilt start line and headers
-on the wire; the current request path passes `request_uri.to_s` to the builder even though
-`SIPURI` exposes its wire representation via `full`.
+caller can answer 500. Supported levels this service did not perform remain in the `Privacy`
+header and are reported as `deferred`; the caller is responsible for performing them.
 
 | Clause | Behaviour |
 | --- | --- |
@@ -1224,8 +1224,8 @@ SIPURI::SIPUser
 **State export (ADR-0011).** `SIPURI`, `SIPUser`, and `TelURI` expose `to_h`. The `TelURI`
 export is descriptive, not constructor-shaped: it has `"phone_number"` rather than `"user"`.
 `Dialog`, `RegistrationSet`, and `Registration::Client` add `self.from_h`
-(`Registration::Client#to_h` omits the password and `from_h` accepts it as a keyword; the
-snapshot can still include an `authorization` value, so keep it out of logs);
+(`Registration::Client` exports version 2 without password or authorization and accepts the
+password as a keyword on restore);
 `Outbound::KeepAlive` rebuilds via keyword arguments. Not all snapshots are fully restorable:
 the subscription types require manual field selection, `Outbound::Flow` loses failed state,
 and transaction FSMs have no `from_h` and export only part of their reconstruction inputs.

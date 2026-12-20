@@ -15,25 +15,33 @@ module RSIP
       # the client's minimum.
       ExpiresHint = Struct.new(:value, :clamped)
 
+      # RFC 3261 Section 22.1 and Section 22.3: the header each challenge status uses.
+      WWW_AUTHENTICATE = "www-authenticate".freeze
+      PROXY_AUTHENTICATE = "proxy-authenticate".freeze
+
+      # RFC 3261 Section 20.10: skip quoted text and name-addr URIs whole.
+      CONTACT_EXPIRY_TOKEN = /
+        "(?:\\.|[^"\\])*"       # quoted display name or parameter value
+        | <[^>]*>              # bracketed URI
+        | ;\s*expires\s*=\s*([^;,]*) # outer Contact parameter
+      /ix.freeze
+
       # Returns the header objects for a key, tolerating both interfaces the
       # codebase exposes: `headers_by_key(key)` and `headers_by_key` returning a
       # callable.
       #
       # @param response [Object] response carrying a headers_by_key interface
       # @param key [String] lowercase header field name
-      # @return [Array<RSIP::Message::Header::GenericHeader>] empty on any failure
+      # @return [Array<RSIP::Message::Header::GenericHeader>] empty when the
+      #   interface is unusable
       def raw_headers(response, key)
         return [] unless response.respond_to?(:headers_by_key)
+        return response.headers_by_key(key) unless response.method(:headers_by_key).arity.zero?
 
-        method_obj = response.method(:headers_by_key)
-        return response.headers_by_key(key) unless method_obj.arity.zero?
+        accessor = response.headers_by_key
+        return [] unless accessor.respond_to?(:call)
 
-        headers = response.headers_by_key
-        return headers.call(key) if headers.respond_to?(:call)
-
-        response.headers_by_key(key)
-      rescue StandardError
-        []
+        accessor.call(key)
       end
 
       # Returns the digest challenge value from a 401 or 407 response.
@@ -41,12 +49,20 @@ module RSIP
       # RFC 3261 Section 22.1: a 401 carries WWW-Authenticate; RFC 3261
       # Section 22.3: a 407 carries Proxy-Authenticate.
       #
+      # The header a given status defines is tried first, and the other one is a
+      # fallback for a responder that used the wrong field. Selection by status
+      # matters when a message carries both.
+      #
       # @param response [Object] response carrying a headers_by_key interface
+      # @param status [Integer, nil] response status code, nil when unknown
       # @return [String] the challenge value, empty when neither header is present
-      def challenge(response)
-        www = raw_headers(response, "www-authenticate")
-        proxy = raw_headers(response, "proxy-authenticate")
-        header = www.first || proxy.first
+      def challenge(response, status: nil)
+        preferred, fallback = if status.to_i == 407
+                                [PROXY_AUTHENTICATE, WWW_AUTHENTICATE]
+                              else
+                                [WWW_AUTHENTICATE, PROXY_AUTHENTICATE]
+                              end
+        header = raw_headers(response, preferred).first || raw_headers(response, fallback).first
         header ? header.value.to_s : ""
       end
 
@@ -77,18 +93,7 @@ module RSIP
       # @param minimum [Integer] smallest lifetime the client accepts
       # @return [ExpiresHint] value and clamped flag
       def expires(response, default:, minimum:)
-        value = nil
-        raw_headers(response, "contact").each do |header|
-          match = header.value.to_s.match(/;\s*expires\s*=\s*(\d+)/i)
-          next unless match
-
-          value = match[1].to_i
-          break
-        end
-
-        header = raw_headers(response, "expires").first
-        value = header.value.to_i if value.nil? && header
-        value = default if value.nil?
+        value = expires_hint(response, default)
 
         return ExpiresHint.new(0, false) if value <= 0
         return ExpiresHint.new(minimum, true) if value < minimum
@@ -105,10 +110,41 @@ module RSIP
       # @param fallback [Integer] value to return when the response carries none
       # @return [Integer]
       def expires_hint(response, fallback)
-        headers = raw_headers(response, "expires")
-        return headers.first.value.to_i if headers.first
+        contact_expires(response) || expires_header(response) || fallback
+      end
 
-        fallback
+      # RFC 3261 Section 10.2: the first Contact expires parameter that is a
+      # complete delta-seconds value. A malformed parameter is skipped, so
+      # the Expires header or the default still applies.
+      #
+      # @param response [Object] response carrying a headers_by_key interface
+      # @return [Integer, nil] granted lifetime, nil when no valid parameter exists
+      def contact_expires(response)
+        raw_headers(response, "contact").each do |header|
+          header.value.to_s.scan(CONTACT_EXPIRY_TOKEN) do |(token)|
+            next unless token
+
+            value = delta_seconds(token)
+            return value if value
+          end
+        end
+
+        nil
+      end
+
+      # RFC 3261 Section 20.19: the Expires header carries delta-seconds only.
+      #
+      # @param response [Object] response carrying a headers_by_key interface
+      # @return [Integer, nil] granted lifetime, nil when absent or malformed
+      def expires_header(response)
+        header = raw_headers(response, "expires").first
+        delta_seconds(header.value) if header
+      end
+
+      # @param text [String, nil] candidate delta-seconds token
+      # @return [Integer, nil] the value when the whole token is digits, else nil
+      def delta_seconds(text)
+        text.to_s[/\A\s*(\d+)\s*\z/, 1]&.to_i
       end
     end
   end

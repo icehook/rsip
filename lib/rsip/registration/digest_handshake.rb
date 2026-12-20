@@ -36,7 +36,12 @@ module RSIP
         )
 
         RSIP::Auth::DigestResponse.build_header(computed)
-      rescue StandardError
+      rescue ArgumentError
+        # RFC 7616 Section 3.7: a client is encouraged to fail gracefully when the
+        # server names only mechanisms it cannot handle. An algorithm this
+        # implementation cannot compute therefore yields no authorization, which
+        # the caller reports as a failed challenge. Anything else is a defect and
+        # is left to propagate.
         nil
       end
 

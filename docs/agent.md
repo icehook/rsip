@@ -184,8 +184,8 @@ result.actions  # => [{ :type => :send_register, :expires => 3600, :cseq => 1,
                 #       :authorization => nil, :call_id => "reg-...", :via_branch => "z9hG4bK...",
                 #       :contact_params => { "+sip.instance" => "...", "reg-id" => "1" } }]
 
-# Feed the registrar's answer back in. A 401/407 produces a second
-# :send_register action carrying the computed Authorization header.
+# Feed the registrar's answer back in. When a 401/407 can be answered,
+# the next :send_register action carries :authorization_header and :authorization.
 result = client.receive_response(response)
 
 client.registered?         # => true after a 2xx
@@ -197,6 +197,23 @@ result = client.unregister              # Expires: 0
 
 Auth retries stop at `Registration::Client::DEFAULT_MAX_AUTH_RETRIES` (3). Expires is clamped to
 at least `MIN_EXPIRES` (60) and defaults to `DEFAULT_EXPIRES` (3600).
+
+Use `:authorization_header` as the wire header name and `:authorization` as its value:
+`Authorization` for a 401 and `Proxy-Authorization` for a 407. If there is no authorization
+value, send neither header.
+
+Version 2 snapshots omit the password and the computed authorization value. To migrate a
+version 1 snapshot, restore it with the password from your application's credential store and
+persist the new `to_h` output in place of the old snapshot:
+
+```ruby
+restored = RSIP::Registration::Client.from_h(snapshot, password: registration_password)
+replacement_snapshot = restored.to_h
+```
+
+Restore never reuses an authorization value saved in an older snapshot. A password-bearing
+version 1 snapshot requires an explicit `password:`. Missing or unknown states and unsupported
+snapshot versions are rejected.
 
 The client returns REGISTER action data, not a complete request or a network send. The runner
 supplies the AOR, Contact, transport, and timer scheduling when turning actions into SIP traffic.

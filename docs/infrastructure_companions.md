@@ -60,7 +60,10 @@ restored.host  # => "example.com"
 ```
 
 Check the reconstruction API for the specific class. `Dialog.from_h` and
-`Registration::Client.from_h` accept their exported state. A constructor accepting keyword
+`Registration::Client.from_h` accept their exported state. Version 2 registration snapshots
+omit the password and computed authorization. See the
+[registration migration instructions](agent.md#registration-client-rfc-3261-section-10).
+A constructor accepting keyword
 arguments is not necessarily a snapshot loader. Do not assume every class accepts
 `new(**snapshot)`, particularly after JSON has converted keys to strings.
 
