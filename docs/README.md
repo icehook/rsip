@@ -41,7 +41,7 @@ network I/O; the application supplies transport integration and timer execution.
 
 | Path | Description |
 | --- | --- |
-| `rfc/` | 32 RFC text files for offline cross-checking, listed in `rfc_index.md`. Excluded from linting; never edit them. |
+| `rfc/` | 33 RFC text files for offline cross-checking, listed in `rfc_index.md`. Excluded from linting; never edit them. |
 | `agents/` | Repo conventions for AI coding assistants (issue tracker, triage labels, domain docs). Not end-user documentation. |
 
 ---

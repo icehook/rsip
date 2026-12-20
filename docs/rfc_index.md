@@ -171,12 +171,12 @@ Deviations above are deliberate. These are gaps where the code does not do what 
 
 ## Local RFC Text
 
-32 RFC text files live in `docs/rfc/` for offline cross-checking:
+33 RFC text files live in `docs/rfc/` for offline cross-checking:
 
 ```text
 1035 2045 2046 2234 2327 2396 2543 2617 2782 2915 2976 3066
 3261 3262 3263 3265 3311 3325 3428 3515 3551 3581 3596 3903
-3966 4028 4475 4566 5626 7118 7616 8496
+3966 4028 4475 4566 5626 7118 7616 8496 8866
 ```
 
 Fetch any other from the canonical source:

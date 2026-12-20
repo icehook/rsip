@@ -1672,7 +1672,7 @@ for this repo.
 | [docs/infrastructure_companions.md](docs/infrastructure_companions.md) | Explanation | State ownership, persistence, timers, queues, and broker integration boundaries |
 | [docs/rfc_index.md](docs/rfc_index.md) | Reference | Every RFC's implementation status, source files, and known deviations |
 | [docs/benchmarking.md](docs/benchmarking.md) | How-to | Run the current benchmark, record reproducible results, and interpret historical figures |
-| [docs/rfc/](docs/rfc/) | Reference | 32 RFC text files for offline cross-checking. Never edit these. |
+| [docs/rfc/](docs/rfc/) | Reference | 33 RFC text files for offline cross-checking. Never edit these. |
 
 Project-level files:
 
