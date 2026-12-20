@@ -10,6 +10,7 @@ Gem::Specification.new do |gem|
   gem.description   = "A basic Ruby SIP parser and builder"
   gem.summary       = "A very simple SIP parser and builder that doesn't aim to be RFC compliant"
   gem.homepage      = "https://github.com/icehook/rsip"
+  gem.license       = "MIT"
 
   gem.files         = `git ls-files -z -- lib README.md CHANGELOG.md 'LICENSE*'`.split("\0")
   gem.require_paths = ["lib"]
