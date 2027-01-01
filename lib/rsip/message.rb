@@ -68,7 +68,6 @@ module RSIP
       require "rsip/message/reason_helper"
       require "rsip/message/body_export"
       require "rsip/message/from_h"
-
       options = (options.nil? || options.empty?) ? Parser::EMPTY_OPTIONS : options.with_indifferent_access
       raise SIPError.new("Bad Message Type") if data.nil? || data.empty?
 
@@ -112,10 +111,8 @@ module RSIP
     # Explicitly lazy parse -- identical to {.parse} but signals to readers
     # that the caller intends to access few or no header values. Header values
     # remain unparsed until {GenericHeader#parsed_value} is called.
-    #
-    # Use this when you need only the first line (method, status code, URI) or
+    # Use when you need only the first line (method, status code, URI) or
     # raw header strings and do not need structured header values.
-    #
     # @param data [String] raw SIP message string
     # @param options [Hash] parsing options (same as {.parse})
     # @return [SIPRequest, SIPResponse]
@@ -129,11 +126,9 @@ module RSIP
     # value to be computed via {SIPRequest#force_parse!} or
     # {SIPResponse#force_parse!}. The returned message has no remaining lazy
     # work: all {GenericHeader#parsed_value} results and the request URI are
-    # already materialized.
-    #
-    # Use this when you will access most or all headers, or when you need a
-    # fully-populated {SIPRequest#to_h} / {SIPResponse#to_h} snapshot.
-    #
+    # already materialized. Use when you will access most or all headers, or
+    # when you need a fully-populated {SIPRequest#to_h} / {SIPResponse#to_h}
+    # snapshot.
     # @param data [String] raw SIP message string
     # @param options [Hash] parsing options (same as {.parse})
     # @return [SIPRequest, SIPResponse] message with all headers eagerly parsed
@@ -145,11 +140,8 @@ module RSIP
       parse(data, options).force_parse!
     end
 
-    # Reconstructs a message from a {SIPRequest#to_h} / {SIPResponse#to_h}
-    # export. See {FromH.from_h} for the full contract.
-    #
+    # Reconstructs a message from a to_h export; see {FromH.from_h}.
     # @param hash [Hash] to_h export with String keys
-    # @return [SIPRequest, SIPResponse]
     def from_h(hash)
       FromH.from_h(hash)
     end
@@ -178,11 +170,9 @@ module RSIP
           end
           return [_normalize_line_endings(header_block), body]
         end
-
         offset += line.bytesize
         previous_ending_size = line.end_with?("\r\n") ? 2 : 1
       end
-
       [_normalize_line_endings(data), nil]
     end
 
@@ -195,11 +185,8 @@ module RSIP
     def _compose_message_data(header_block, body)
       return header_block if body.nil?
 
-      if Encoding.compatible?(header_block, body)
-        "#{header_block}#{HEADER_BODY_SEPARATOR}#{body}"
-      else
-        "#{header_block.b}#{HEADER_BODY_SEPARATOR}#{body.b}"
-      end
+      compatible = Encoding.compatible?(header_block, body)
+      "#{compatible ? header_block : header_block.b}#{HEADER_BODY_SEPARATOR}#{compatible ? body : body.b}"
     end
 
     # Normalizes bare LF line endings to CRLF for real-world compatibility.
@@ -326,13 +313,11 @@ module RSIP
     # @return [SIPRequest, SIPResponse]
     # @raise [SIPError] if the heading contains neither `:request` nor `:response`
     def _instantiate_message(data, heading, headers)
-      if heading[:request]
-        SIPRequest.new data, heading[:request], headers
-      elsif heading[:response]
-        SIPResponse.new data, heading[:response], headers
-      else
-        raise SIPError.new "Bad Message Type"
-      end
+      klass = { :request => SIPRequest, :response => SIPResponse }[heading[:request] ? :request : (:response if heading[:response])]
+      raise SIPError.new "Bad Message Type" unless klass
+
+      heading_key = klass == SIPRequest ? :request : :response
+      klass.new data, heading[heading_key], headers
     end
 
     # @param message [SIPRequest, SIPResponse] parsed message to validate
