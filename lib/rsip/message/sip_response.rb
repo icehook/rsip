@@ -182,15 +182,12 @@ module RSIP
           headers_h[key.to_s] = values.length == 1 ? values.first : values
         end
         # Lossless reconstruction data: raw header lines alongside the parsed
-        # values, mirroring SIPRequest#to_h. See the note there.
+        # values, mirroring SIPRequest#to_h. See BodyExport for body encoding.
         headers_h["_raw"] = @headers.map(&:serialize)
         export = {
-          "version_key" => 1,
-          "type"        => "response",
-          "version"     => version,
-          "status_code" => status_code,
-          "reason"      => reason,
-          "headers"     => headers_h
+          "version_key" => 1, "type" => "response", "version" => version,
+          "status_code" => status_code, "reason" => reason,
+          "headers" => headers_h
         }
         BodyExport.encode(export, body)
       end

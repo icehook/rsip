@@ -146,13 +146,10 @@ module RSIP
     end
 
     # Reconstructs a message from a {SIPRequest#to_h} / {SIPResponse#to_h}
-    # export. See {FromH.from_h} for the contract.
+    # export. See {FromH.from_h} for the full contract.
     #
     # @param hash [Hash] to_h export with String keys
     # @return [SIPRequest, SIPResponse]
-    # @raise [SIPError] if the export is missing required heading data
-    # @see SIPRequest#to_h
-    # @see SIPResponse#to_h
     def from_h(hash)
       FromH.from_h(hash)
     end
