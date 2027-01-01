@@ -66,9 +66,32 @@ RSpec.describe RSIP::RegistrationSet do
       expect { set.register_flow(1) }.to raise_error(RSIP::SIPError, /already registered/)
     end
 
-    it "raises SIPError for reg-id above max_flows" do
+    it "limits concurrent active flows, not the numeric reg-id" do
       set = described_class.new(aor: aor, instance_id: instance_id, max_flows: 2)
-      expect { set.register_flow(3) }.to raise_error(RSIP::SIPError, /outside the valid range/)
+      set.register_flow(4)
+      set.register_flow(8)
+      expect { set.register_flow(9) }.to raise_error(RSIP::SIPError, /capacity/)
+      expect { set.register_flow(0) }.to raise_error(RSIP::SIPError, /positive/)
+    end
+
+    it "allocates a new id for a replacement after a failure and after restoration" do
+      set = described_class.new(aor: aor, instance_id: instance_id, max_flows: 2)
+      set.register_flow(set.next_reg_id) # 1
+      set.register_flow(set.next_reg_id) # 2
+      set.mark_flow_failed(1)
+      set.register_flow(set.next_reg_id)
+      expect(set.active_flows).to eq([2, 3])
+      expect(set.failed_flows).to eq([1])
+
+      restored = described_class.from_h(JSON.parse(JSON.dump(set.to_h)))
+      restored.remove_flow(3)
+      expect(restored.next_reg_id).to eq(4)
+    end
+
+    it "allocates above ids registered directly" do
+      set = described_class.new(aor: aor, instance_id: instance_id)
+      set.register_flow(7)
+      expect(set.next_reg_id).to eq(8)
     end
   end
 

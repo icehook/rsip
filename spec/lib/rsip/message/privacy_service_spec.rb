@@ -35,7 +35,7 @@ describe RSIP::Message::PrivacyService do
     expect(result["applied"]).to eq([])
     expect(result["deferred"]).to eq([])
     expect(result["failed"]).to eq(false)
-    expect(headers_of(result).map(&:value)).to eq(["none", "SIP/2.0/UDP 192.0.2.10;branch=z9hG4bK1"])
+    expect(headers_of(result).map(&:value)).to eq(["none", "SIP/2.0/UDP 192.0.2.10;branch=z9hG4bK1", "0"])
   end
 
   # RFC 3323 Section 5: a level this service supports but cannot perform must be
@@ -77,7 +77,7 @@ describe RSIP::Message::PrivacyService do
   # RFC 3323 Section 4.2: 'none' cannot be combined with other priv-values, so
   # a malformed list must not bypass the critical check.
   it "honours critical when a malformed list mixes none with another level" do
-    message = request_with([Header.parse_line("Privacy: none;id;critical")])
+    message = request_with([Header.parse_line("Privacy: none"), Header.parse_line("Privacy: id;critical")])
 
     result = PrivacyService.apply(message, contact_uri: "sip:anon@service.example.com")
 
@@ -88,14 +88,15 @@ describe RSIP::Message::PrivacyService do
   # RFC 3323 Section 5.1: header privacy removes the Via and Record-Route
   # headers added before the service, adds a single Via representing the
   # service, and replaces the Contact value with a URI that dereferences to it.
-  it "strips routing headers and replaces the Contact value" do
+  it "strips routing headers and replaces the Contact value across compact and long names" do
     message = request_with(
       [
         Header.parse_line("Privacy: header;session"),
-        Header.parse_line("Via: SIP/2.0/UDP 192.0.2.10;branch=z9hG4bK1"),
+        Header.parse_line("V: SIP/2.0/UDP 192.0.2.10;branch=z9hG4bK1"),
         Header.parse_line("Via: SIP/2.0/UDP proxy.example.com;branch=z9hG4bK0"),
         Header.parse_line("Record-Route: <sip:proxy.example.com;lr>"),
-        Header.parse_line("Contact: <sip:alice@192.0.2.10>")
+        Header.parse_line("M: <sip:alice@192.0.2.10>"),
+        Header.parse_line("Contact: <sip:alice@192.0.2.11>")
       ]
     )
 
@@ -104,15 +105,11 @@ describe RSIP::Message::PrivacyService do
       contact_uri: "sip:anon@service.example.com",
       via: "SIP/2.0/UDP service.example.com;branch=z9hG4bK2"
     )
-    headers = headers_of(result)
+    sanitized = result["message"]
 
-    keys = headers.map { |header| header.key.to_s.downcase }
-    vias = headers.select { |header| header.key.to_s.downcase == "via" }
-
-    expect(keys).not_to include("record-route")
-    expect(vias.size).to eq(1)
-    expect(vias.first.value).to eq("SIP/2.0/UDP service.example.com;branch=z9hG4bK2")
-    expect(headers.find { |h| h.key.to_s.downcase == "contact" }.value).to eq("<sip:anon@service.example.com>")
+    expect(sanitized.headers_by_key("record-route")).to be_empty
+    expect(sanitized.headers_by_key("via").map(&:value)).to eq(["SIP/2.0/UDP service.example.com;branch=z9hG4bK2"])
+    expect(sanitized.headers_by_key("contact").map(&:value)).to eq(["<sip:anon@service.example.com>"])
   end
 
   # RFC 3323 Section 5.1 expects the service to add its own Via. When it has
@@ -151,20 +148,27 @@ describe RSIP::Message::PrivacyService do
     expect(headers.find { |h| h.key.to_s.downcase == "contact" }.value).to eq("<sip:anon@service.example.com>")
   end
 
-  # RFC 3323 Section 5: the service removes each level it performs from the
-  # Privacy header so a later service does not repeat the work.
-  it "removes the applied level from the Privacy header" do
+  # RFC 3323 Section 5: the service removes each level it performs from every
+  # Privacy header so a later service does not repeat the work. Each header keeps
+  # its own 'critical' token, which names no level of its own.
+  it "removes the applied level from every Privacy header without losing critical" do
     message = request_with(
       [
-        Header.parse_line("Privacy: header;session"),
+        Header.parse_line("Privacy: header;critical"),
+        Header.parse_line("Privacy: session;header"),
+        Header.parse_line("Proxy-Require: privacy"),
         Header.parse_line("Contact: <sip:alice@192.0.2.10>")
       ]
     )
 
-    result = PrivacyService.apply(message, contact_uri: "sip:anon@service.example.com")
+    result = PrivacyService.apply(message, contact_uri: "sip:anon@service.example.com", supported: %w[header session])
 
     expect(result["applied"]).to eq(["header"])
-    expect(privacy_values(headers_of(result))).to eq("session")
+    expect(result["message"].headers_by_key("privacy").map(&:value)).to eq(["session"])
+    expect(result["deferred"]).to eq(["session"])
+    # RFC 3323 Section 5: performing a level also removes the option tag from
+    # Proxy-Require, which had nothing else in it.
+    expect(result["message"].headers_by_key("proxy-require")).to be_empty
   end
 
   # RFC 3323 Section 5: when the last non-critical priv-value is removed the
@@ -200,7 +204,7 @@ describe RSIP::Message::PrivacyService do
 
     expect(result["failed"]).to eq(true)
     expect(result["unsupported"]).to eq(["session"])
-    expect(headers_of(result).map(&:value)).to eq(["session;critical", "<sip:alice@192.0.2.10>"])
+    expect(headers_of(result).map(&:value)).to eq(["session;critical", "<sip:alice@192.0.2.10>", "0"])
   end
 
   # RFC 3323 Section 5.1: the message the service returns is the object that

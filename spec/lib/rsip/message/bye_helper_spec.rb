@@ -131,6 +131,17 @@ describe RSIP::Message::ByeHelper do
         route_headers.first.value.should include(rr_dialog.route_set.first.full)
         route_headers.last.value.should include(rr_dialog.route_set.last.full)
       end
+
+      it "routes through a strict first hop and appends the remote target to Route" do
+        strict_response = Message.parse(ok_with_rr.serialize.sub("proxy2.example.com;lr", "proxy2.example.com"))
+        strict_dialog = RSIP::Dialog.from_uac(invite_with_rr, strict_response)
+        strict_bye = ByeHelper.build_bye(strict_dialog)
+
+        strict_bye.request_uri.full.should == "sip:proxy2.example.com"
+        strict_bye.headers_by_key("route").map(&:value).should == [
+          "<sip:proxy1.example.com;lr>", "<sip:callee@192.168.1.2:5060>"
+        ]
+      end
     end
   end
 end

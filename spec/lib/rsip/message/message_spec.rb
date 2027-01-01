@@ -83,6 +83,16 @@ describe RSIP::Message do
     lambda { Message.parse(msg, :strict => true) }.should raise_error(SIPError)
   end
 
+  # RFC 3261 Section 7.4.2: two disagreeing declarations name no body length, so a
+  # strict parse refuses the message even though the first spelling matches the body.
+  # Validating against the first header alone would accept this request.
+  it "rejects conflicting Content-Length spellings in strict mode" do
+    msg = "INVITE sip:user@example.com SIP/2.0\r\nContent-Length: 3\r\nl: 9\r\n\r\nabc"
+
+    lambda { Message.parse(msg, :strict => true) }.should raise_error(SIPError)
+    Message.parse(msg).body.should == "abc"
+  end
+
   it "rejects CSeq method mismatch in strict mode" do
     msg = "INVITE sip:user@example.com SIP/2.0\r\nCSeq: 1 BYE\r\nContent-Length: 0\r\n\r\n"
 

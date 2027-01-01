@@ -2,6 +2,12 @@ lib = File.expand_path("lib", __dir__)
 $LOAD_PATH.unshift(lib) unless $LOAD_PATH.include?(lib)
 require "rsip/version"
 
+# Package file discovery must not depend on Git metadata: `gem build` also runs
+# from an unpacked source archive, where `git ls-files` yields nothing.
+root = File.expand_path(__dir__)
+release_documents = %w[README.md CHANGELOG.md].select { |name| File.file?(File.join(root, name)) }
+license_files = Dir.glob(File.join(root, "LICENSE*")).map { |path| File.basename(path) }
+
 Gem::Specification.new do |gem|
   gem.name          = "rsip"
   gem.version       = RSIP::VERSION
@@ -12,9 +18,9 @@ Gem::Specification.new do |gem|
   gem.homepage      = "https://github.com/icehook/rsip"
   gem.license       = "MIT"
 
-  gem.files         = `git ls-files -z -- lib README.md CHANGELOG.md 'LICENSE*'`.split("\0")
+  gem.files         = (Dir.chdir(root) { Dir.glob("lib/**/*.rb") } + release_documents + license_files).sort
   gem.require_paths = ["lib"]
-  gem.required_ruby_version = ">= 2.7"
+  gem.required_ruby_version = ">= 3.0"
 
   # Core development dependencies
   gem.add_development_dependency "bundler", ">= 1.8.4"
@@ -43,8 +49,8 @@ Gem::Specification.new do |gem|
   gem.add_runtime_dependency "phonelib", ">= 0.6"
 
   # Tier compatibility metadata:
-  # - Core tier (require "rsip"): Ruby >= 2.7
+  # - Core tier (require "rsip"): Ruby >= 3.0, the oldest version in the CI matrix
   # - Agent tier (require "rsip/agent"): Ruby >= 3.3
-  gem.metadata["rsip.core_ruby"] = ">= 2.7"
+  gem.metadata["rsip.core_ruby"] = ">= 3.0"
   gem.metadata["rsip.agent_ruby"] = ">= 3.3"
 end

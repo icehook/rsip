@@ -1,6 +1,49 @@
 require "spec_helper"
 
 describe RSIP::Message::Framing do
+  # RFC 3261 Section 7.4.2: the body is exactly the declared octet count. A stream
+  # framer and a strict parser must not split the same message at two different
+  # boundaries, so both read the declaration with this one rule.
+  describe ".declared_content_length" do
+    it "reads the long and the compact spelling" do
+      described_class.declared_content_length("Via: SIP/2.0/UDP h\r\nContent-Length: 12").should == 12
+      described_class.declared_content_length("Via: SIP/2.0/UDP h\r\nl: 7").should == 7
+      described_class.declared_content_length("Via: SIP/2.0/UDP h\r\nCONTENT-LENGTH: 3").should == 3
+    end
+
+    it "returns nil when the header block declares no length" do
+      described_class.declared_content_length("Via: SIP/2.0/UDP h\r\nFrom: <sip:a@b>").should be_nil
+    end
+
+    it "accepts a repeated declaration that agrees" do
+      described_class.declared_content_length("l: 5\r\nContent-Length: 5").should == 5
+    end
+
+    it "refuses a repeated declaration that disagrees" do
+      described_class.declared_content_length("Content-Length: 9\r\nl: 3").should be(false)
+    end
+
+    # RFC 3261 Section 7.3.1: a line starting with SP or HTAB continues the field above.
+    it "reads a length that a folded continuation line completes" do
+      described_class.declared_content_length("Via: SIP/2.0/UDP h\r\nl:\r\n 12").should == 12
+      described_class.declared_content_length("Content-Length:\r\n\t7").should == 7
+    end
+
+    it "does not read a continuation of another field as a length" do
+      described_class.declared_content_length("Call-ID: abc\r\n l: 9").should be_nil
+      described_class.declared_content_length("Subject: hello\r\n l: 9\r\nContent-Length: 4").should == 4
+    end
+  end
+
+  describe ".validate_framing conflicting lengths" do
+    it "raises instead of validating against one of two values" do
+      raw = "INVITE sip:a@b SIP/2.0\r\nContent-Length: 9\r\nl: 3\r\n\r\nabc"
+
+      expect { described_class.validate_framing(raw) }
+        .to raise_error(RSIP::SIPParserError, /Conflicting Content-Length/)
+    end
+  end
+
   describe ".frame_headers" do
     it "returns empty string for nil input" do
       RSIP::Message::Framing.frame_headers(nil).should == ""

@@ -105,7 +105,7 @@ describe RSIP::Registration::ResponseReader do
                                      :default => 3600, :minimum => 60)
 
       expect(hint.value).to eq(3600)
-      expect(hint.clamped).to eq(false)
+      expect(hint.short).to eq(false)
     end
 
     it "reads a numeric Expires header" do
@@ -150,7 +150,7 @@ describe RSIP::Registration::ResponseReader do
         subject = response(200, "contact" => contact, "expires" => "  30  ")
         hint = described_class.expires(subject, :default => 3600, :minimum => 60)
 
-        expect(hint).to have_attributes(:value => 60, :clamped => true)
+        expect(hint).to have_attributes(:value => 30, :short => true)
         expect(described_class.expires_hint(subject, 3600)).to eq(30)
       end
     end
@@ -159,25 +159,25 @@ describe RSIP::Registration::ResponseReader do
       subject = response(200, "expires" => "0seconds")
       hint = described_class.expires(subject, :default => 3600, :minimum => 60)
 
-      expect(hint).to have_attributes(:value => 3600, :clamped => false)
+      expect(hint).to have_attributes(:value => 3600, :short => false)
       expect(described_class.expires_hint(subject, 3600)).to eq(3600)
     end
 
-    it "uses Contact instead of Expires and reports its original value before clamping" do
+    it "uses a short Contact grant instead of Expires without increasing it" do
       contact = "<sip:alice@192.0.2.10>;expires=15; q=1"
       subject = response(200, "contact" => contact, "expires" => "300")
       hint = described_class.expires(subject, :default => 3600, :minimum => 60)
 
-      expect(hint).to have_attributes(:value => 60, :clamped => true)
+      expect(hint).to have_attributes(:value => 15, :short => true)
       expect(described_class.expires_hint(subject, 3600)).to eq(15)
     end
 
-    it "honors zero in Contact even when Expires supplies a nonzero value" do
-      contact = "<sip:alice@192.0.2.10>;expires=0, <sip:alice@192.0.2.11>"
+    it "honors zero on the selected Contact even when Expires supplies a nonzero value" do
+      contact = "<sip:alice@192.0.2.10>;expires=0"
       subject = response(200, "contact" => contact, "expires" => "300")
       hint = described_class.expires(subject, :default => 3600, :minimum => 60)
 
-      expect(hint).to have_attributes(:value => 0, :clamped => false)
+      expect(hint).to have_attributes(:value => 0, :short => false)
       expect(described_class.expires_hint(subject, 3600)).to eq(0)
     end
 
@@ -185,8 +185,31 @@ describe RSIP::Registration::ResponseReader do
       subject = response(200, "expires" => "0")
       hint = described_class.expires(subject, :default => 3600, :minimum => 60)
 
-      expect(hint).to have_attributes(:value => 0, :clamped => false)
+      expect(hint).to have_attributes(:value => 0, :short => false)
       expect(described_class.expires_hint(subject, 3600)).to eq(0)
+    end
+
+    # RFC 3261 Section 10.2.1.1: a 200 to a refresh may list the AOR's other
+    # bindings, so a lifetime granted to one of them never applies to this client.
+    it "reads only the configured contact when the response lists several bindings" do
+      subject = response(200, "contact" => "<sip:bob@ua.example.com>;expires=3600, " \
+                                          "<sip:alice@ua.example.com>;expires=30",
+                              "expires" => "3600")
+
+      expect(described_class.expires_hint(subject, 60, :contact => "sip:alice@ua.example.com")).to eq(30)
+      expect(described_class.expires_hint(subject, 60, :contact => "SIP:alice@UA.example.com:5060")).to eq(30)
+      expect(described_class.expires_hint(subject, 60, :contact => "sip:carol@ua.example.com")).to eq(3600)
+    end
+
+    it "selects the real identity over a decoy carrying another reg-id" do
+      subject = response(200, "contact" => "<sip:alice@ua.example.com>;+sip.instance=\"<urn:uuid:1>\";" \
+                                          "reg-id=1;expires=3600, <sip:alice@ua.example.com>;" \
+                                          "+sip.instance=\"<urn:uuid:1>\";reg-id=2;expires=5")
+      address = { :sip_instance => "urn:uuid:1", :reg_id => 2 }
+
+      expect(described_class.expires_hint(subject, 60, **address)).to eq(5)
+      expect(described_class.expires_hint(subject, 60, :sip_instance => "urn:uuid:1", :reg_id => 3)).to eq(60)
+      expect(described_class.expires_hint(subject, 60, :sip_instance => "urn:uuid:2", :reg_id => 1)).to eq(60)
     end
   end
 end

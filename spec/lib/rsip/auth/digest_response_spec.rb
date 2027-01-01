@@ -157,6 +157,47 @@ RSpec.describe RSIP::Auth::DigestResponse do
   # ---------------------------------------------------------------------------
   # .compute — algorithm=MD5-sess
   # ---------------------------------------------------------------------------
+  describe ".compute with multiple offered qop values" do
+    def compute_with_qop(offer)
+      described_class.compute(
+        challenge: base_challenge.merge("qop" => offer),
+        username: username,
+        password: password,
+        method: method,
+        uri: uri,
+        body: "request body",
+        cnonce: "deadbeef01234567"
+      )
+    end
+
+    it "selects auth instead of auth-int regardless of offer order" do
+      params = compute_with_qop("auth-int, extension, AUTH")
+
+      expect(params).to eq(compute_with_qop("auth"))
+      expect(described_class.build_header(params)).to include(", qop=auth,")
+    end
+
+    it "selects auth-int when no auth token is offered" do
+      params = compute_with_qop("extension, auth-int")
+
+      expect(params).to eq(compute_with_qop("auth-int"))
+      expect(described_class.build_header(params)).to include(", qop=auth-int,")
+    end
+
+    it "rejects unsupported and empty explicit offers" do
+      ["auth-extension, other", ""].each do |offer|
+        expect { compute_with_qop(offer) }.to raise_error(ArgumentError, /Unsupported digest qop/)
+      end
+    end
+
+    it "answers a quoted list with the single selected token" do
+      params = compute_with_qop("\"auth,auth-int\"")
+
+      expect(params).to eq(compute_with_qop("auth"))
+      expect(params["qop"]).to eq("auth")
+    end
+  end
+
   describe ".compute — algorithm=MD5-sess" do
     let(:challenge) do
       base_challenge.merge("algorithm" => "MD5-sess", "qop" => "auth")

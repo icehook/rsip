@@ -28,6 +28,10 @@ module RSIP
     # @return [Regexp]
     CONTINUATION_LINE_REGEXP = /\A[ \t]/.freeze
 
+    # RFC 3261 Section 7: the empty line that ends the header section.
+    # @return [String]
+    HEADER_BODY_SEPARATOR = "\r\n\r\n".freeze
+
     # Matches the key portion of a Via header line for multi-hop splitting.
     # Frozen at load time; used by {._expand_via_hops} for every header line.
     # @return [Regexp]
@@ -58,20 +62,22 @@ module RSIP
     # @see .lazy_parse
     # @see .deep_parse
     def parse(data, options = {})
+      # Required once for the whole message: Reason headers reach this helper through
+      # the header registry, and a load inside the per-line loop cost a constant lookup
+      # on every header line.
+      require "rsip/message/reason_helper"
+
       options = (options.nil? || options.empty?) ? Parser::EMPTY_OPTIONS : options.with_indifferent_access
       raise SIPError.new("Bad Message Type") if data.nil? || data.empty?
 
       # RFC 3261 s.7.1 requires CRLF; we accept bare LF for real-world compatibility.
-      data = _normalize_line_endings(data)
+      # Keep binary and CRLF-framed bodies intact (RFC 3261 Section 7.4.2).
+      header_block, body = _split_header_block(data)
 
-      i = 0
-
-      # §1: Collect all lines from header block (before CRLF-CRLF)
+      # §1: Collect all lines from header block (before the empty line)
       header_lines = []
       first_line = nil
-
-      header_block = data.split("\r\n\r\n")[0]
-      raise SIPError.new("Bad Message Type") if header_block.nil?
+      i = 0
 
       header_block.each_line("\r\n") do |line|
         next if line.blank?
@@ -85,8 +91,6 @@ module RSIP
           header_lines << { line: line, number: i }
         end
 
-        require "rsip/message/reason_helper"
-
         i += 1
       end
 
@@ -97,7 +101,7 @@ module RSIP
       headers = _collect_headers(header_lines)
 
       # §4: Instantiate appropriate message type
-      message = _instantiate_message(data, heading, headers)
+      message = _instantiate_message(_compose_message_data(header_block, body), heading, headers)
       _validate_strict_message!(message, options)
       _validate_grammar!(message, options)
       message
@@ -141,17 +145,62 @@ module RSIP
 
     private
 
-    # Normalizes bare LF line endings to CRLF for real-world compatibility.
-    # RFC 3261 s.7.1 requires CRLF, but many devices, log pipelines, and
-    # copy-paste workflows strip the CR. This converts bare LF to CRLF
-    # without doubling existing CRLF sequences.
+    # Splits a raw message at the first empty line into its header section and body.
+    # Recognizes both CRLF and bare LF before looking at any body bytes. A wholly
+    # bare-LF text message keeps the legacy whole-message normalization; a message
+    # that already uses CRLF keeps its body octets verbatim (RFC 3261 Section 7.4.2).
     #
     # @param data [String] raw SIP message string
-    # @return [String] data with all line endings normalized to CRLF
-    def _normalize_line_endings(data)
-      return data if data.include?("\r\n")
+    # @return [Array(String, String, nil)] normalized header block and optional body
+    def _split_header_block(data)
+      offset = 0
+      previous_ending_size = 0
+      data.each_line("\n") do |line|
+        if line == "\r\n" || line == "\n"
+          header_block = data.byteslice(0, offset - previous_ending_size)
+          body = data.byteslice(offset + line.bytesize, data.bytesize)
+          # Preserve the legacy normalization of wholly bare-LF text messages.
+          if line == "\n" && !header_block.include?("\r\n") && previous_ending_size != 2 &&
+             body.encoding != Encoding::BINARY && body.valid_encoding? &&
+             !body.include?("\0") && !body.include?("\r\n")
+            body = body.gsub("\n", "\r\n")
+          end
+          return [_normalize_line_endings(header_block), body]
+        end
 
-      data.gsub("\n", "\r\n")
+        offset += line.bytesize
+        previous_ending_size = line.end_with?("\r\n") ? 2 : 1
+      end
+
+      [_normalize_line_endings(data), nil]
+    end
+
+    # Rebuilds stored message data from its normalized header block and original body.
+    # Slices are taken on byte boundaries without transcoding.
+    #
+    # @param header_block [String] normalized header section
+    # @param body [String, nil] body bytes exactly as received
+    # @return [String] raw message string
+    def _compose_message_data(header_block, body)
+      return header_block if body.nil?
+
+      if Encoding.compatible?(header_block, body)
+        "#{header_block}#{HEADER_BODY_SEPARATOR}#{body}"
+      else
+        "#{header_block.b}#{HEADER_BODY_SEPARATOR}#{body.b}"
+      end
+    end
+
+    # Normalizes bare LF line endings to CRLF for real-world compatibility.
+    # RFC 3261 s.7.1 requires CRLF, but many devices, log pipelines, and
+    # copy-paste workflows strip the CR. This converts a bare LF to CRLF
+    # without doubling an existing CRLF.
+    #
+    # @param data [String] raw text
+    # @return [String] text with CRLF line endings
+    def _normalize_line_endings(data)
+      text = data.valid_encoding? ? data : data.b
+      text.gsub(/(?<!\r)\n/, "\r\n")
     end
 
     # Extracts heading (request or response) from first line.
@@ -340,14 +389,21 @@ module RSIP
     # @return [void]
     # @raise [SIPError] if Content-Length is non-numeric or does not match body bytesize
     def _validate_content_length!(message)
-      content_length = _first_header_for(message, "content-length")
-      return unless content_length
+      headers = message.headers_by_key("content-length")
+      return if headers.nil? || headers.empty?
 
-      value = content_length.value.to_s.strip
-      raise SIPError.new("Bad Message Type") unless value.match?(/^\d+$/)
+      # RFC 3261 Section 7.4.2 wants a decimal octet count; anything else is no length.
+      raw_value = headers.first.value.to_s.strip
+      raise SIPError.new("Bad Message Type") unless raw_value.match?(/^\d+$/)
+
+      # A Content-Length spelling is recognised by the same rule stream framing uses,
+      # so `l:` and `Content-Length:` are one header here as well (RFC 3261 s.7.5).
+      header_block = message.data.to_s.split("\r\n\r\n", 2).first.to_s
+      declared = Framing.declared_content_length(header_block)
+      # RFC 3261 Section 7.4.2: repeated values that disagree declare no length.
+      raise SIPError.new("Bad Message Type") if declared == false || declared.nil?
 
       body = message.data.to_s.split("\r\n\r\n", 2)[1] || ""
-      declared = value.to_i
       raise SIPError.new("Bad Message Type") unless declared == body.bytesize
     end
 

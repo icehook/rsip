@@ -808,12 +808,18 @@ txn = layer.match_client(response)   # => InviteClient / NonInviteClient / nil
 # Match an incoming request to its server transaction (retransmission detection)
 txn = layer.match_server(request)    # => InviteServer / NonInviteServer / nil
 
-# Remove a terminated transaction
-layer.remove(txn.transaction_id)
+# Remove a terminated transaction by its registry key
+layer.remove(layer.transaction_ids.first)
 
 layer.active_count    # => Integer
-layer.transaction_ids # => Array of String
+layer.transaction_ids # => ["client:z9hG4bK1:INVITE", ...]
 ```
+
+Keys carry the transaction side, so a CANCEL client transaction is registered beside the INVITE
+it cancels even though both share `branch:INVITE`:
+`create_client(cancel_request)` adds `"client:<branch>:INVITE"` next to the INVITE's own entry.
+`SIPRequest#transaction_id` still returns the bare `branch:method` string; a response is matched
+with `match_client`, which recomputes the side-prefixed key from the response's top Via and CSeq.
 
 ### RSIP::Transaction::InviteServer
 
@@ -1112,6 +1118,20 @@ parsed.payload_type     # => 0
 parsed.sequence_number  # => 1
 parsed.ssrc             # => 3735928559
 ```
+
+The optional header fields are parsed and serialized as separate values, so a packet with a
+contributing-source list, a header extension, or padding round-trips byte-for-byte:
+
+```ruby
+parsed.csrc              # => [0x11111111, 0x22222222]
+parsed.extension_profile # => 0xbede
+parsed.extension_data    # => four-byte extension payload, binary
+parsed.padding_data      # => padding octets exactly as received, length byte included
+```
+
+`padding`, `extension`, and `csrc_count` may be left `nil` when constructing a packet;
+`serialize` derives each flag from the fields that are set and raises `ArgumentError` when an
+explicit value contradicts them or when a declared section runs past the packet.
 
 Payload type lookup pairs with `SDP#extract_codecs`:
 

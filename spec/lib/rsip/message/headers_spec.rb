@@ -3,6 +3,26 @@ require "spec_helper"
 include RSIP::Message
 
 describe "Header Classes" do
+  describe "single-line header values" do
+    it "raises rather than building a header from multiline text" do
+      expect { Header.parse_line("Subject: first\nsecond") }.to raise_error(ArgumentError, /line break/)
+    end
+
+    it "rejects multiline values assigned to an existing outbound header when serialized" do
+      header = Header::GenericHeader.new("X-Note", "short note")
+      header.value = "first\rsecond"
+
+      expect { header.serialize }.to raise_error(ArgumentError, /line break/)
+    end
+
+    it "allows a header unfolded from a SIP message" do
+      raw = "OPTIONS sip:bob@example.com SIP/2.0\r\nSubject: first\r\n second\r\nContent-Length: 0\r\n\r\n"
+      message = RSIP::Message.parse(raw)
+
+      expect(message.headers_by_key("subject").first.serialize).to eq("Subject: first second")
+    end
+  end
+
   # ===== ToHeader Tests =====
   describe "ToHeader" do
     it "should parse from standard header name 'To'" do
@@ -720,11 +740,11 @@ describe "Header Classes" do
       header.should be_an_instance_of Header::FromHeader
     end
 
-    it "should preserve multi-line header (folded) in raw value" do
-      # This tests CRLF folding behavior
+    it "should refuse a folded header line that was not unfolded first" do
+      # RFC 3261 Section 7.3: folding is removed while reading a message, so a
+      # single-line header factory is never handed a line break.
       folded = "To: <sip:user@example.com>;\r\n tag=123"
-      header = Header.parse_line(folded)
-      header.should be_an_instance_of Header::ToHeader
+      expect { Header.parse_line(folded) }.to raise_error(ArgumentError, /line break/)
     end
 
     it "should handle header with quoted string containing colon" do

@@ -51,15 +51,20 @@ module RSIP
       @next_reg_id      = 1
     end
 
-    # Returns the next available reg-id (1-based, monotonically increasing per RFC 5626
-    # Section 4.1). Returns nil when at the max_flows limit.
+    # Returns the reg-id for a new flow (1-based, monotonically increasing per
+    # RFC 5626 Section 4.1). Returns nil when as many flows as max_flows are
+    # active; a failed flow frees its slot for a replacement, which takes a new id.
+    #
+    # RFC 5626 Section 4.1: the reg-id is an increasing value, not an index, so it
+    # is never reused. A flow that replaces a failed one therefore takes the next
+    # id rather than the dead flow's id.
     #
     # @return [Integer, nil]
     def next_reg_id
-      return nil if @registered_flows.size >= @max_flows
+      return nil if active_flows.size >= @max_flows
 
-      rid = @next_reg_id
-      @next_reg_id += 1
+      rid = [@next_reg_id, @registered_flows.keys.map(&:to_i).max.to_i + 1].max
+      @next_reg_id = rid + 1
       rid
     end
 
@@ -68,14 +73,16 @@ module RSIP
     #
     # @param reg_id [Integer] the flow's reg-id
     # @return [self]
-    # @raise [SIPError] if the reg-id is already registered or out of range
+    # @raise [SIPError] if the reg-id is already registered, not positive, or no
+    #   capacity for another concurrent flow remains
     def register_flow(reg_id)
       rid = reg_id.to_i
       if @registered_flows.key?(rid)
         raise SIPError, "reg-id #{rid} is already registered"
       end
-      if rid < 1 || rid > @max_flows
-        raise SIPError, "reg-id #{rid} is outside the valid range (1..#{@max_flows})"
+      raise SIPError, "reg-id #{rid} must be positive" unless rid.positive?
+      if active_flows.size >= @max_flows
+        raise SIPError, "reg-id #{rid} exceeds the flow capacity of #{@max_flows}"
       end
 
       @registered_flows[rid] = :active

@@ -53,6 +53,10 @@ module RSIP
       # @param supported [Array<String>] privacy levels this service implements
       # @param via [String, nil] the service's own Via value, without the prefix;
       #   nil keeps the first Via so the request still carries one
+      # RFC 3261 Section 7.3.3: header field names are case-insensitive, and
+      # Section 20: a compact form names the same field, so "v" is the Via header
+      # and "m" is Contact wherever those fields are inspected.
+      #
       # @return [Hash] "message" (the sanitized copy), "applied" levels,
       #   "deferred" levels (supported but not performed here), "unsupported"
       #   levels, and "failed", which is true when 'critical' was requested and a
@@ -61,17 +65,18 @@ module RSIP
       def apply(message, contact_uri:, supported: DEFAULT_SUPPORTED, via: nil)
         headers_array = copy_headers(message.headers)
         values = privacy_values(headers_array)
+        critical = values.delete(CRITICAL)
         # RFC 3323 Section 4.2: 'none' cannot be combined with another priv-value,
-        # so only a lone 'none' short-circuits; a malformed list still reaches the
-        # critical check below.
-        if values == [NONE]
+        # so only a list that carries nothing but 'none' short-circuits; 'none'
+        # anywhere in a malformed list still reaches the critical check below.
+        if !values.empty? && (values - [NONE]).empty?
           return { "message" => message, "applied" => [], "deferred" => [], "unsupported" => [],
                    "failed" => false }
         end
 
-        requested = values - [CRITICAL]
-        unsupported = requested - Array(supported)
-        if values.include?(CRITICAL) && !unsupported.empty?
+        requested = values
+        unsupported = (requested - Array(supported)).reject { |level| level == NONE }
+        if critical && !unsupported.empty?
           return { "message" => message, "applied" => [], "deferred" => [],
                    "unsupported" => unsupported, "failed" => true }
         end
@@ -138,7 +143,7 @@ module RSIP
         via_done = false
 
         headers_array.each do |header|
-          case header.key.to_s.downcase
+          case Header.canonical_name(header.key)
           when "record-route"
             rebuilt << header unless request
           when "via"
@@ -188,15 +193,17 @@ module RSIP
       # @param level [String] the priv-value that was performed
       # @return [void]
       def remove_level(headers_array, level)
-        privacy = headers_array.find { |header| header.key.to_s.downcase == PRIVACY_HEADER.downcase }
-        return unless privacy
+        headers_array.reject! do |header|
+          next false unless Header.canonical_name(header.key) == PRIVACY_HEADER.downcase
 
-        remaining = Header.tokenize_privacy_values(privacy.value).map(&:downcase) - [level]
-        if (remaining - [CRITICAL]).empty?
-          headers_array.delete(privacy)
-          strip_privacy_option_tag(headers_array)
-        else
-          privacy.value = remaining.join(";")
+          remaining = Header.tokenize_privacy_values(header.value).map(&:downcase) - [level]
+          if (remaining - [CRITICAL]).empty?
+            strip_privacy_option_tag(headers_array)
+            true
+          else
+            header.value = remaining.join(";")
+            false
+          end
         end
       end
 
@@ -220,12 +227,14 @@ module RSIP
       end
 
       # @param headers_array [Array<RSIP::Message::Header::GenericHeader>]
-      # @return [Array<String>] lowercase priv-values, empty when the header is absent
+      # @return [Array<String>] lowercase priv-values from every Privacy header, in
+      #   document order, empty when the header is absent
       def privacy_values(headers_array)
-        header = headers_array.find { |h| h.key.to_s.downcase == PRIVACY_HEADER.downcase }
-        return [] unless header
+        headers_array.each_with_object([]) do |header, values|
+          next unless Header.canonical_name(header.key) == PRIVACY_HEADER.downcase
 
-        Header.tokenize_privacy_values(header.value).map(&:downcase)
+          Header.tokenize_privacy_values(header.value).each { |value| values << value.downcase }
+        end
       end
     end
   end

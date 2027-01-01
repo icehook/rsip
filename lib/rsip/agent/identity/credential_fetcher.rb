@@ -41,9 +41,22 @@ module RSIP
           application/x-pkcs7-certificates
         ].freeze
 
-        # RFC 5735 / RFC 6890 reserved blocks.
+        # RFC 5735 / RFC 6890 reserved blocks, including IPv6.
         RESERVED_NETWORKS = [
           IPAddr.new("0.0.0.0/8"),
+          IPAddr.new("::/128"),
+          IPAddr.new("::1/128"),
+          IPAddr.new("::/96"),
+          IPAddr.new("::ffff:0:0/96"),
+          IPAddr.new("64:ff9b::/96"),
+          IPAddr.new("64:ff9b:1::/48"),
+          IPAddr.new("100::/64"),
+          IPAddr.new("2001:db8::/32"),
+          IPAddr.new("2002::/16"),
+          IPAddr.new("3fff::/20"),
+          IPAddr.new("fc00::/7"),
+          IPAddr.new("fe80::/10"),
+          IPAddr.new("ff00::/8"),
           IPAddr.new("10.0.0.0/8"),
           IPAddr.new("100.64.0.0/10"),
           IPAddr.new("127.0.0.0/8"),
@@ -59,6 +72,21 @@ module RSIP
           IPAddr.new("240.0.0.0/4"),
           IPAddr.new("255.255.255.255/32")
         ].freeze
+
+        # Bytes requested per read when streaming a response body.
+        BODY_CHUNK_BYTES = 16_384
+
+        # IPv6 prefixes that carry an embedded IPv4 address.
+        IPV4_EMBEDDING_PREFIXES = [
+          IPAddr.new("::/96"),
+          IPAddr.new("::ffff:0:0/96"),
+          IPAddr.new("64:ff9b::/96")
+        ].freeze
+        private_constant :IPV4_EMBEDDING_PREFIXES
+
+        # HTTP body decodings that are refused rather than decoded.
+        COMPRESSED_ENCODINGS = %w[gzip x-gzip deflate compress].freeze
+        private_constant :COMPRESSED_ENCODINGS
 
         # A credential bundle returned by {CredentialFetcher#fetch}.
         class CredentialBundle
@@ -174,11 +202,37 @@ module RSIP
           addresses.first
         end
 
+        # Reports whether an address is reserved or private, including IPv4
+        # addresses embedded in IPv6 answers.
+        #
+        # @param addr [String] resolved address
+        # @return [Boolean]
         def _reserved?(addr)
           ip = IPAddr.new(addr.to_s)
-          RESERVED_NETWORKS.any? { |net| net.include?(ip) }
+          embedded = _embedded_ipv4(ip)
+          return _network_match?(embedded) if embedded
+
+          _network_match?(ip)
         rescue IPAddr::InvalidAddressError
           true
+        end
+
+        # @api private
+        def _network_match?(ip)
+          RESERVED_NETWORKS.any? { |net| net.include?(ip) }
+        end
+
+        # Extracts the IPv4 address carried by an IPv4-mapped, IPv4-compatible,
+        # or NAT64 address.
+        #
+        # @param ip [IPAddr] parsed address
+        # @return [IPAddr, nil]
+        # @api private
+        def _embedded_ipv4(ip)
+          return unless ip.ipv6?
+          return unless IPV4_EMBEDDING_PREFIXES.any? { |prefix| prefix.include?(ip) }
+
+          IPAddr.new_ntoh(ip.hton.byteslice(12, 4))
         end
 
         def _https_get(address, host, path, accepted_types)
@@ -218,12 +272,8 @@ module RSIP
                     "Unsupported credential content type: #{content_type}"
             end
 
-            # Reject compressed transfer encoding
-            te = response["Transfer-Encoding"].to_s.downcase
-            if te.include?("gzip") || te.include?("deflate") || te.include?("compress")
-              raise RSIP::SIPError,
-                    "Credential endpoint returned compressed response"
-            end
+            # Reject compressed body encodings
+            _reject_compressed!(response, "Credential endpoint")
 
             # Reject redirects
             if response.is_a?(Net::HTTPRedirection)
@@ -237,18 +287,51 @@ module RSIP
                     "Credential endpoint returned HTTP #{response.code}"
             end
 
-            body = response.body
-            if body.bytesize > @max_bytes
-              raise RSIP::SIPError,
-                    "Credential response body exceeds maximum size"
-            end
-
-            body
+            _read_body_limited(response, "Credential")
           end
         rescue Net::OpenTimeout, Net::ReadTimeout, EOFError, # rubocop:disable Lint/ShadowedException
                OpenSSL::SSL::SSLError, SocketError, SystemCallError, IOError => e
           raise RSIP::SIPError,
                 "Credential endpoint unreachable: #{e.message}"
+        end
+
+        # Refuses a response whose streamed body is compressed, so the size
+        # limit applies to the decoded bytes rather than to a compressed
+        # expansion.
+        #
+        # @param response [Net::HTTPResponse]
+        # @param label [String] message prefix for errors
+        # @raise [RSIP::SIPError] when the response declares compression
+        def _reject_compressed!(response, label)
+          declared = [response["Transfer-Encoding"], response["Content-Encoding"]].join(" ").downcase
+          return unless COMPRESSED_ENCODINGS.any? { |name| declared.include?(name) }
+
+          raise RSIP::SIPError, "#{label} returned compressed response"
+        end
+
+        # Reads a response body in bounded chunks, refusing a response whose
+        # declared length already exceeds +@max_bytes+ and aborting the read as
+        # soon as the streamed body crosses that limit.
+        #
+        # @param response [Net::HTTPResponse]
+        # @param label [String] message prefix for errors
+        # @return [String] body
+        # @raise [RSIP::SIPError] when the body exceeds the limit
+        def _read_body_limited(response, label)
+          declared_length = response["Content-Length"].to_s.strip
+          if declared_length.match?(/\A\d+\z/) && declared_length.to_i > @max_bytes
+            raise RSIP::SIPError, "#{label} response body exceeds maximum size"
+          end
+
+          streamed = "".b
+          response.read_body(BODY_CHUNK_BYTES) do |chunk|
+            streamed << chunk
+            if streamed.bytesize > @max_bytes
+              raise RSIP::SIPError, "#{label} response body exceeds maximum size"
+            end
+          end
+
+          streamed
         end
 
         # --- Certificate parsing and chain ordering ---
@@ -612,13 +695,7 @@ module RSIP
                     "OCSP responder returned HTTP #{response.code}"
             end
 
-            resp_body = response.body
-            if resp_body.bytesize > @max_bytes
-              raise RSIP::SIPError,
-                    "OCSP response body exceeds maximum size"
-            end
-
-            resp_body
+            _read_body_limited(response, "OCSP")
           end
         rescue Net::OpenTimeout, Net::ReadTimeout, EOFError, # rubocop:disable Lint/ShadowedException
                OpenSSL::SSL::SSLError, SocketError, SystemCallError, IOError => e

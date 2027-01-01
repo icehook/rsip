@@ -2,6 +2,67 @@
 
 ## [Unreleased]
 
+## [0.12.0] - 2027-01-01
+
+### Added
+
+* `Message::Framing.declared_content_length` and `Framing.unfolded_fields`, one reader for the body
+  length that a stream framer and a strict parse both use
+* `Header.canonical_name`, mapping compact and long header names to one canonical name
+* `SIPRequest#request_target` and `SIPURI#wire_uri`, so a parsed request keeps the spelling it
+  arrived with
+* `ReferSubscription#refer_cseq`, `ReferSubscription.from_h`, and `"refer_cseq"` in its snapshot
+* `ResponseReader.bindings`, `ResponseReader.select_binding`, and `contact:`/`sip_instance:`/
+  `reg_id:` selection on `contact_expires` and `expires_hint`
+* `Registration::Client.from_h` takes `now:` to date a restored grant
+
+### Changed
+
+* **BREAKING:** The gem now requires Ruby >= 3.0 to install, matching the Core tier metadata and
+  the versions CI exercises; the gemspec no longer advertises 2.7
+* **BREAKING:** `ReferSubscription` correlates NOTIFYs by the REFER CSeq in `Event: refer;id=`
+  instead of the Call-ID, and its NOTIFY bodies are CRLF-terminated SIP status lines
+  (RFC 3515 Sections 2.4.5 and 2.4.6)
+* **BREAKING:** `Transport::Manager` refuses to send `sips:` requests over a cleartext transport
+  and requires a secure transport to be configured
+* **BREAKING:** `Transaction::Layer` keys the registry by side and method (`client:`/`server:`),
+  so a CANCEL gets its own transaction and no longer collides with the INVITE it cancels
+* **BREAKING:** Registration snapshots use version 3, record the grant start, and collapse an
+  in-flight state that cannot be resumed instead of restoring it inert
+* **BREAKING:** `ResponseReader::ExpiresHint` reports `short` instead of `clamped`, and a short
+  grant is scheduled from the granted value rather than raised to a 60 second floor
+* **BREAKING:** `InfoHelper.build_info` raises `ArgumentError` when a body arrives without a media
+  type, and `Header.parse_line`/`GenericHeader#serialize` refuse line breaks in a header value
+* **BREAKING:** `SecurityAgreementHelper` treats a malformed `q` value as invalid rather than as
+  the highest preference
+* `SIPRequest` serialization emits exactly one `Content-Length` computed from the body bytes, and
+  keeps the original escaped Request-URI through a lenient parse
+* `RTP::Packet` keeps header extension data and padding through parse and serialize and rejects a
+  CSRC list longer than the packet
+* Registration recovery: a final refusal returns to a retryable state, an unregister carries its
+  authorization and binding identity, and snapshots cannot restore an unmatched in-flight request
+* REGISTER responses now select the binding for the client's own Contact, and a short grant is
+  scheduled from the grant itself instead of being raised to a 60 second minimum
+* The gem manifest is derived from the working tree, so `gem build` works without Git metadata
+
+### Fixed
+
+* Header privacy applied to compact `v` and `m` headers, Digest challenges offering several `qop`
+  values, strict-routed BYE and PRACK, `P-Asserted-Identity` retention for `Privacy: none; id`,
+  OPTIONS capability header types, and disabled SDP streams answered with port 0
+* Malformed direct resolver candidates, stale or partially applied REGISTER updates, late
+  non-INVITE Timer F timeouts, RTP extension payloads, and outbound flow state restored by the
+  constructor
+* Escaped delimiters in a URI stayed inside their component, a malformed percent escape returns nil
+  in lenient mode and `SIPParserError` in strict mode, and a header block ends at its first empty
+  line
+* Stream framing reads the compact `l` spelling, counts bytes rather than characters, and refuses a
+  frame whose repeated `Content-Length` values disagree
+* Credential downloads are capped while streaming (certificate, CRL, and OCSP), and reserved IPv6
+  addresses are treated like reserved IPv4 addresses
+* TLS closes its underlying socket, UDP reopens after `close`, and the resolver defaults a direct
+  target to the scheme's transport
+
 ## [0.11.1] - 2026-12-21
 
 ### Added
@@ -443,7 +504,8 @@
 * small performance updates
 * hashie updated to 2.0.5
 
-[Unreleased]: https://github.com/icehook/rsip/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/icehook/rsip/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/icehook/rsip/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/icehook/rsip/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/icehook/rsip/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/icehook/rsip/compare/v0.9.5...v0.10.0

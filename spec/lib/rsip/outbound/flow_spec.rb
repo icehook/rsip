@@ -73,14 +73,21 @@ RSpec.describe RSIP::Outbound::Flow do
         token: "flow-rt",
         transport: :tcp,
         remote_host: "10.0.0.3",
-        remote_port: 5062
+        remote_port: 5062,
+        now: Time.at(1_700_000_000)
       )
-      h = flow.to_h
-      restored = RSIP::Outbound::Flow.new(h)
+      flow.touch!(Time.at(1_700_000_020))
+      flow.mark_failed!("connection reset")
+
+      restored = RSIP::Outbound::Flow.new(JSON.parse(JSON.dump(flow.to_h)))
       expect(restored.token).to eq(flow.token)
       expect(restored.transport).to eq(flow.transport)
       expect(restored.remote_host).to eq(flow.remote_host)
       expect(restored.remote_port).to eq(flow.remote_port)
+      expect(restored.created_at).to eq(flow.created_at)
+      expect(restored.last_activity_at).to eq(flow.last_activity_at)
+      expect(restored).to be_failed
+      expect(restored.failure_reason).to eq("connection reset")
     end
   end
 end

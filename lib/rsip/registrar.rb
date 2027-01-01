@@ -53,8 +53,8 @@ module RSIP
       end
 
       # RFC 3261 s.10.3 step 8: wildcard Contact: * -- remove all bindings.
-      if contact_headers.any? { |h| h.value.strip == "*" }
-        return handle_wildcard(request, aor)
+      if contact_values(contact_headers).any? { |value| value.strip == "*" }
+        return handle_wildcard(request, aor, contact_headers)
       end
 
       process_contacts(request, aor)
@@ -73,25 +73,42 @@ module RSIP
     private
 
     # Handles the wildcard Contact: * de-registration case.
-    # RFC 3261 s.10.3 step 8: Expires must be zero; any other value is a 400.
+    # RFC 3261 s.10.3 step 8: the wildcard must be the only Contact value and
+    # Expires must be zero; any other value is a 400. Bindings carrying another
+    # Call-ID are removed; bindings from the request's Call-ID are removed only
+    # when the request's CSeq is higher, so a stale request fails with a 500.
     #
     # @param request [RSIP::Message::SIPRequest]
     # @param aor [String]
+    # @param contact_headers [Array] the request's Contact headers
     # @return [RSIP::Message::SIPResponse]
-    def handle_wildcard(request, aor)
+    def handle_wildcard(request, aor, contact_headers)
+      values = contact_values(contact_headers)
       expires_header = request.headers_by_key("expires").first
       global_expires = expires_header ? expires_header.parsed_value.object : DEFAULT_EXPIRES
 
-      unless global_expires == 0
+      unless values.all? { |value| value.strip == "*" } && global_expires == 0
         return build_error_response(request, 400)
       end
+
+      prune_expired(aor)
+      call_id = request.call_id
+      cseq_seq = cseq_from(request)
+
+      stale = (@bindings[aor] || []).any? do |binding|
+        binding[:call_id] == call_id && !newer_cseq?(cseq_seq, binding[:cseq])
+      end
+      return build_error_response(request, 500) if stale
 
       @bindings[aor] = []
       build_200_with_bindings(request, aor)
     end
 
     # Processes each Contact header in the REGISTER, updating or removing bindings.
-    # Returns 423 if any contact requests an expiry below {MIN_EXPIRES}.
+    # All contacts are validated and staged before any of them is committed
+    # (RFC 3261 s.10.3 step 7): 423 when a contact requests an expiry below
+    # {MIN_EXPIRES}, and 500 when the request's CSeq is not higher than the
+    # stored CSeq for a binding with the same Call-ID.
     #
     # @param request [RSIP::Message::SIPRequest]
     # @param aor [String]
@@ -100,16 +117,16 @@ module RSIP
       expires_header = request.headers_by_key("expires").first
       global_expires = expires_header ? expires_header.parsed_value.object : DEFAULT_EXPIRES
 
-      cseq_header = request.headers_by_key("cseq").first
-      cseq_seq = cseq_header ? cseq_header.parsed_value.object["seq"] : 0
-
+      cseq_seq = cseq_from(request)
       call_id = request.call_id
 
       prune_expired(aor)
-      @bindings[aor] ||= []
+      bindings = (@bindings[aor] ||= [])
 
       contact_headers = request.headers_by_key("contact")
       path_vector = path_vector_from(request)
+      changes = []
+      added = []
 
       contact_headers.each do |ch|
         raw_segments = ch.value.to_s.split(/\s*,\s*/)
@@ -127,20 +144,31 @@ module RSIP
             return build_error_response(request, 423, [min_expires_header])
           end
 
-          existing = @bindings[aor].find { |b| b[:contact] == contact_uri }
+          existing = (bindings + added).reverse.find { |b| b[:contact] == contact_uri }
+
+          if existing && existing[:call_id] == call_id && !newer_cseq?(cseq_seq, existing[:cseq])
+            return build_error_response(request, 500)
+          end
 
           if contact_expires == 0
-            @bindings[aor].delete(existing) if existing
+            changes << [:remove, existing] if existing && !added.delete(existing)
           else
-            store_binding(
-              :aor => aor,
-              :contact_uri => contact_uri,
-              :contact_expires => contact_expires,
-              :call_id => call_id,
-              :cseq => cseq_seq,
-              :path_vector => path_vector,
-              :existing => existing
-            )
+            changes << [:add, build_binding(:contact_uri => contact_uri, :contact_expires => contact_expires,
+                                            :call_id => call_id, :cseq => cseq_seq, :path_vector => path_vector)]
+            added << changes.last.last
+          end
+        end
+      end
+
+      changes.each do |type, record|
+        if type == :remove
+          bindings.delete(record)
+        else
+          existing = bindings.find { |b| b[:contact] == record[:contact] }
+          if existing
+            existing.merge!(record)
+          else
+            bindings << record
           end
         end
       end
@@ -159,22 +187,46 @@ module RSIP
     # @param cseq [Integer] CSeq sequence number of the REGISTER request
     # @param path_vector [Array<String>] path URIs in header order
     # @param existing [Hash, nil] the binding to refresh, when one exists
-    # @return [void]
-    def store_binding(aor:, contact_uri:, contact_expires:, call_id:, cseq:, path_vector:, existing:)
-      if existing
-        existing[:expires_at] = Time.now + contact_expires
-        existing[:call_id]    = call_id
-        existing[:cseq]       = cseq
-        existing[:path]       = path_vector
-      else
-        @bindings[aor] << {
-          :contact    => contact_uri,
-          :expires_at => Time.now + contact_expires,
-          :call_id    => call_id,
-          :cseq       => cseq,
-          :path       => path_vector
-        }
-      end
+    # @return [Hash] the binding record
+    def build_binding(contact_uri:, contact_expires:, call_id:, cseq:, path_vector:)
+      {
+        :contact    => contact_uri,
+        :expires_at => Time.now + contact_expires,
+        :call_id    => call_id,
+        :cseq       => cseq,
+        :path       => path_vector
+      }
+    end
+
+    # RFC 3261 s.10.3 step 7: an update or removal is applied only when the
+    # request's CSeq is higher than the one stored for the binding.
+    #
+    # @param request_cseq [Integer] CSeq of the REGISTER request
+    # @param stored_cseq [Integer, nil] CSeq recorded on the binding
+    # @return [Boolean]
+    def newer_cseq?(request_cseq, stored_cseq)
+      request_cseq > stored_cseq.to_i
+    end
+
+    # Returns the CSeq sequence number of a REGISTER request.
+    #
+    # @param request [RSIP::Message::SIPRequest]
+    # @return [Integer]
+    def cseq_from(request)
+      cseq_header = request.headers_by_key("cseq").first
+      cseq_header && cseq_header.parsed_value ? cseq_header.parsed_value.object["seq"].to_i : 0
+    end
+
+    # Returns the values of each Contact header field, split into individual
+    # contact values so a wildcard hides in no comma-separated list entries.
+    #
+    # RFC 3261 Section 20.10: Contact = ("Contact" / "m") HCOLON
+    # ( STAR / (contact-param *(COMMA contact-param)) ).
+    #
+    # @param contact_headers [Array] raw Contact headers
+    # @return [Array<String>]
+    def contact_values(contact_headers)
+      contact_headers.flat_map { |header| header.value.to_s.split(",") }
     end
 
     # Builds the ordered path vector from the Path header field values.

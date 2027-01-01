@@ -1,7 +1,7 @@
 # RSIP Security Model
 
 This explanation describes the controls implemented by RSIP and the boundaries an application
-must enforce. It covers the core on Ruby >= 2.7 and the optional agent tier on Ruby >= 3.3.
+must enforce. It covers the core on Ruby >= 3.0 and the optional agent tier on Ruby >= 3.3.
 It is an implementation reference, not a claim of complete protection against hostile SIP traffic.
 
 ## Parsing and validation

@@ -22,12 +22,16 @@ module RSIP
       USER_UNRESERVED = ["&", "=", "+", "$", ",", ";", "?", "/"]
       # Matches an address-of-record: display-name <addr-spec> or bare addr-spec.
       URI_FROM_AOR_REGEXP = /((?:[\w\-.!%*_+`'~]+)(?:\s+[\w\-.!%*_+`'~]+)*|"[^"\\]*(?:\\.[^"\\]*)*")?\s*<\s*([^>]*)\s*>|((?:[^\s@"<]@)?[^\s]+)/
-      # Matches a full SIP or tel URI with optional user, host, port, params, and headers.
-      URI_REGEXP = /^(tel|sips?):(?:([^\s>:@]+)(?::([^\s@>]+))?@*)?([\w\-.]*)(?::(\d+))?((?:;[^\s=?>;]+(?:=[^\s?;]+)?)*)(\?([^\s&=>]+=[^\s&=>]+)(&[^\s&=>]+=[^\s&=>]+)*)?$/
       # Matches URI parameter segments (;key or ;key=value).
       PARAMS_REGEXP = /\s*;\s*([\w\-.!%*_+`'~]+)(?:\s*=\s*([\w\-.!%*_+`'~]+|"[^"\\]*(\\.[^"\\]*)*"))?/
       # Matches the user part of a SIP URI including optional parameters.
       USER_REGEXP = %r{^([&=+$,;?/]*[^&=+$,;?/]+)([&=+$,;?/a-zA-Z\d]*)}
+      # Splits SIP userinfo, password, host, port, parameters, and headers on raw
+      # delimiters (RFC 3261 Sections 19.1.1 and 19.1.2).
+      RAW_URI_REGEXP = /\A(sips?):(?:([^\s>:@]+)(?::([^\s@>]+))?@+)?([\w.%-]*)(?::(\d+))?((?:;[^\s=?>;]+(?:=[^\s?;]+)?)*)(?:\?([^\s&=>]+=[^\s&>]+(?:&[^\s&=>]+=[^\s&>]+)*))?\z/i
+      # The telephone subscriber is not SIP userinfo (RFC 3966 Section 3).
+      RAW_TEL_URI_REGEXP = /\A(tel):([^\s;?<>@]*)(?:;([^\s?<>]*))?\z/
+      MALFORMED_URI_ESCAPE_REGEXP = /%(?![0-9A-Fa-f]{2})/
       # Matches a SIP Request-Line: method SP Request-URI SP SIP-Version.
       REQUEST_LINE_REGEXP = %r{^([\w\-.!%*_+`'~]+)\s([^\s]+)\sSIP\s*/\s*(\d+\.\d+)}
       # Matches a SIP Status-Line: SIP-Version SP Status-Code SP Reason-Phrase.
@@ -75,8 +79,14 @@ module RSIP
       #
       # @param data [String] Request-Line string (e.g., "INVITE sip:bob@example.com SIP/2.0")
       # @param options [Hash] parsing options
+      # The `:raw_uri` key carries the Request-URI exactly as received; `:uri` holds the
+      # parsed {SIPURI} or nil when lenient parsing could not resolve it, so the original
+      # target survives a rebuild ({SIPRequest#request_target}).
+      #
       # @option options [Boolean] :strict (false) validate method and URI strictly
-      # @return [HashWithIndifferentAccess, nil] hash with `:method`, `:uri`, `:version` keys, or nil on failure
+      # @return [HashWithIndifferentAccess, nil] hash with `:method`, `:uri`, `:version`,
+      #   and `:raw_uri` keys, or nil on failure
+      # @raise [SIPParserError] in strict mode when the Request-URI is malformed
       def parse_request_line(data, options = {})
         options = (options.nil? || options.empty?) ? EMPTY_OPTIONS : options.with_indifferent_access
         m = data.match REQUEST_LINE_REGEXP if data
@@ -87,12 +97,12 @@ module RSIP
           return unless STRICT_REQUEST_METHODS.include?(m[1])
         end
 
-        uri = parse_uri(m[2], options)
-        if options[:strict]
-          return unless uri
-        end
+        target = m[2]
+        uri = parse_uri(target, options)
 
-        { method: m[1], uri: uri, version: m[3] }.with_indifferent_access
+        return if options[:strict] && uri.nil?
+
+        { method: m[1], uri: uri, version: m[3], raw_uri: target }.with_indifferent_access
       end
 
       # Parses a SIP Status-Line string into a heading hash.
@@ -178,14 +188,76 @@ module RSIP
                                                                end) })
       end
 
-      # Parses a SIP or tel URI string into a {SIPURI} object.
-      # Normalizes encoding, URL-decodes percent-encoded characters,
-      # and tolerates non-UTF-8 input.
-      # In strict mode, validates the transport parameter against {STRICT_URI_TRANSPORTS}.
+      # Splits a raw URI string into its components on unescaped delimiters only,
+      # then percent-decodes each component. Decoding after splitting keeps an
+      # escaped delimiter such as "%3B" inside the component it was written in
+      # (RFC 3261 Section 19.1.2: escaped octets are component data, not delimiters).
       #
-      # Performance: clean ASCII URIs that contain no `%` or `+` characters bypass
-      # the three-step UTF-8 normalization pipeline, reducing string allocations to zero
-      # for the common case.
+      # Component values are returned percent-decoded. An unescaped "+" stays a
+      # literal plus, and octets that are not valid UTF-8 are replaced.
+      #
+      # @param raw [String] raw URI string (e.g., "sip:alice%3Bwork@example.com;lr")
+      # @return [Hash, nil] decoded component values, or nil for an unknown scheme
+      #   or a malformed percent escape
+      def parse_uri_components(raw)
+        source = _raw_uri_string(raw)
+        return if source.match?(MALFORMED_URI_ESCAPE_REGEXP)
+
+        if (m = RAW_TEL_URI_REGEXP.match(source))
+          number = _decode_component(m[2])
+          return {
+            schema: m[1], userinfo: nil, password: nil, hostport: number,
+            params: _parse_uri_pairs(m[3], ";"), headers: {}, tel_user: number
+          }
+        end
+
+        m = RAW_URI_REGEXP.match(source)
+        return unless m
+
+        host = _decode_component(m[4])
+        port = m[5]
+        {
+          schema: m[1], userinfo: _decode_component(m[2]), password: _decode_component(m[3]),
+          hostport: port ? "#{host}:#{port}" : host, host: host, port: port,
+          params: _parse_uri_pairs(m[6], ";"), headers: _parse_uri_pairs(m[7], "&")
+        }
+      end
+
+      # Decodes validated percent escapes without form decoding's "+" conversion.
+      def _decode_component(raw)
+        return raw unless raw&.include?("%")
+
+        URI::DEFAULT_PARSER.unescape(raw).scrub
+      end
+
+      # @param text [String] raw URI text
+      # @return [String] UTF-8 copy with invalid bytes replaced
+      def _utf8_copy(text)
+        return text if text.encoding == Encoding::UTF_8 && text.valid_encoding?
+
+        text.encode("UTF-8", invalid: :replace, undef: :replace)
+      end
+
+      # Splits a raw parameter or header list before decoding keys and values.
+      def _parse_uri_pairs(raw, delimiter)
+        pairs = {}
+        return pairs if raw.nil? || raw.empty?
+
+        raw.split(delimiter).each do |segment|
+          next if segment.empty?
+
+          name, value = segment.split("=", 2)
+          pairs[_decode_component(name)] = _decode_component(value)
+        end
+
+        pairs
+      end
+
+      # Parses a SIP or tel URI string into a {SIPURI} object.
+      # Splits the URI into components on unescaped delimiters, then percent-decodes
+      # each component, and tolerates non-UTF-8 input.
+      # In strict mode, validates the transport parameter against {STRICT_URI_TRANSPORTS},
+      # and raises {RSIP::SIPParserError} for a malformed percent escape.
       #
       # RFC 3261 Section 19.1: SIP and SIPS URI components:
       # "sip:user:password@host:port;uri-parameters?headers".
@@ -196,77 +268,69 @@ module RSIP
       # @param s [String] raw SIP URI string
       # @param options [Hash] parsing options
       # @option options [Boolean] :strict (false) validate transport parameter
-      # @return [SIPURI, nil] parsed URI, or nil when the string does not match {URI_REGEXP}
+      # @return [SIPURI, nil] parsed URI, or nil when the scheme is unknown or lenient parsing fails
       def parse_uri(s = "", options = {})
         options = (options.nil? || options.empty?) ? EMPTY_OPTIONS : options.with_indifferent_access
-        raw = s.to_s
 
-        # Fast path: skip encoding normalization for clean ASCII URIs (the common case).
-        # Non-ASCII, percent-encoded, or plus-encoded URIs still go through full normalization.
-        if raw.ascii_only? && !raw.include?("%") && !raw.include?("+")
-          normalized_uri = raw
-        else
-          normalized_uri = raw.encode("UTF-8", invalid: :replace, undef: :replace)
-          normalized_uri = URI.decode_www_form_component(normalized_uri.gsub("+", "%2B"))
-          normalized_uri = normalized_uri.scrub
-        end
-
-        m = normalized_uri.match URI_REGEXP
-
-        return unless m
-
-        params = (if m[6] && !m[6].empty?
-                    Hash[m[6].scan(/([^;=]+)(=([^;=]+))?/).map! do |a|
-                      [a[0], a[2]]
-                    end]
-                  end)
-
-        # For tel: URIs, the regex puts all URI parameters into the user
-        # part (because there is no @host).  Re-parse them as URI params.
-        if m[1] == "tel" && m[2] && m[2].include?(";")
-          tel_user_part, *tel_raw_params = m[2].split(";")
-          tel_params = {}
-          tel_raw_params.each do |seg|
-            k, v = seg.split("=", 2)
-            tel_params[k] = v
+        raw = _raw_uri_string(s)
+        components = parse_uri_components(raw)
+        unless components
+          if options[:strict] && raw.match?(MALFORMED_URI_ESCAPE_REGEXP)
+            raise RSIP::SIPParserError, "Invalid SIP URI escaping (RFC 3261 s.19.1): #{raw.inspect}"
           end
 
-          merged_params = (params || {}).merge(tel_params)
-
-          uri_attrs = {
-            full: normalized_uri,
-            schema: "tel",
-            user: parse_user(tel_user_part),
-            password: nil,
-            host: "",
-            port: nil,
-            params: merged_params,
-            headers: nil
-          }
-
-          return TelURI.new(uri_attrs)
+          return
         end
 
-        if options[:strict] && params && params["transport"]
+        params = components[:params]
+        if options[:strict] && params["transport"]
           return unless STRICT_URI_TRANSPORTS.include?(params["transport"].downcase)
         end
 
-        uri_attrs = {
-          full: normalized_uri,
-          schema: m[1],
-          user: parse_user(m[2]),
-          password: m[3],
-          host: m[4],
-          port: m[5],
-          params: params,
-          headers: (Hash[m[7].scan(/[^&=]+=[^&=]+/).map! { |a| a.split("=") }] if m[7] && !m[7].empty?)
-        }
-
-        if m[1] == "tel"
-          TelURI.new(uri_attrs)
-        else
-          SIPURI.new(uri_attrs)
+        full = _decode_component(raw)
+        if components[:schema] == "tel"
+          number = components[:tel_user]
+          return TelURI.new(
+            full: full,
+            schema: "tel",
+            user: SIPURI::SIPUser.new(full: number, user: number),
+            password: nil,
+            host: "",
+            port: nil,
+            params: params,
+            headers: nil,
+            wire: raw
+          )
         end
+
+        SIPURI.new(
+          full: full,
+          schema: components[:schema],
+          user: _parse_uri_user(RAW_URI_REGEXP.match(raw)[2]),
+          password: components[:password],
+          host: components[:host],
+          port: components[:port],
+          params: params.empty? ? nil : params,
+          headers: components[:headers].empty? ? nil : components[:headers],
+          wire: raw
+        )
+      end
+
+      # @param raw [String] raw URI text
+      # @return [String] raw text encoded as UTF-8 with invalid bytes replaced
+      def _raw_uri_string(raw)
+        _utf8_copy(raw.is_a?(String) ? raw : raw.to_s)
+      end
+
+      # Splits SIP user parameters from raw userinfo before decoding either part.
+      def _parse_uri_user(raw)
+        return if raw.nil?
+
+        name, _, params = raw.partition(";")
+        SIPURI::SIPUser.new(
+          full: _decode_component(raw), user: _decode_component(name),
+          params: _parse_uri_pairs(params, ";")
+        )
       end
 
       # Returns all prefixes of +code+ as an ordered array of strings.

@@ -91,8 +91,11 @@ module RSIP
       # RFC 3261 s.17.1.2.2 — Timer behaviour:
       #   - :timer_e in :trying     → retransmit; double interval (cap at T2); restart E
       #   - :timer_e in :proceeding → retransmit; restart E at T2 (fixed)
-      #   - :timer_f (any non-terminated state) → :terminated; report timeout
+      #   - :timer_f in :trying/:proceeding → :terminated; report timeout
       #   - :timer_k in :completed  → :terminated
+      #
+      # A final response cancels Timers E and F, so a late firing of either is
+      # ignored in :completed; otherwise a queued F would end the wait early.
       #
       # @param name [Symbol] timer name (e.g. +:timer_e+, +:timer_f+, +:timer_k+)
       # @return [Result]
@@ -164,12 +167,16 @@ module RSIP
 
           Result.new(@state, actions)
         elsif code >= 200
-          # RFC 3261 s.17.1.2.2: final response → :completed; start Timer K
+          # RFC 3261 s.17.1.2.2: final response → :completed; cancel Timers E
+          # and F, then start Timer K
           @state = :completed
-          timer_k = Timer.new(name: :timer_k, interval_ms: udp? ? T4 : 0)
+          cancels = []
+          cancels << { type: :cancel_timer, name: :timer_e } if udp?
+          cancels << { type: :cancel_timer, name: :timer_f }
           Result.new(@state, [
             { type: :pass_to_tu, response: response },
-            { type: :start_timer, timer: timer_k }
+            *cancels,
+            { type: :start_timer, timer: Timer.new(name: :timer_k, interval_ms: udp? ? T4 : 0) }
           ])
         else
           Result.new(@state, [])
@@ -204,9 +211,12 @@ module RSIP
       # Handles :timer_f (transaction timeout).
       #
       # RFC 3261 s.17.1.2.2: Timer F fires → timeout failure; move to :terminated.
+      # Once completed, Timers E and F have been cancelled; a late firing is ignored.
       #
       # @return [Result]
       def handle_timer_f
+        return Result.new(@state, []) unless @state == :trying || @state == :proceeding
+
         @state = :terminated
         Result.new(@state, [{ type: :report_timeout }])
       end

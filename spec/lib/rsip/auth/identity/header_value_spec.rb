@@ -90,6 +90,29 @@ RSpec.describe RSIP::Auth::Identity::HeaderValue do
       end
     end
 
+    it "counts duplicate parameter keys case-insensitively with whitespace around equals" do
+      parsed = described_class.parse(
+        "#{token}; info = <#{info}>; INFO\t= <#{info}>; alg = ES256; ALG = ES256; ppt = shaken; PpT = shaken"
+      )
+
+      expect(parsed["valid"]).to eq(false)
+      expect(parsed["errors"]).to include(
+        "Duplicate info parameter", "Duplicate alg parameter", "Duplicate ppt parameter"
+      )
+      expect(parsed["params"]).not_to include("info", "alg", "ppt")
+    end
+
+    it "keeps parameter-like text inside bracketed and escaped quoted values" do
+      cert_url = "#{info};alg=not-a-parameter?info=also-not-a-parameter"
+      note = 'quoted\" text;alg=also-just-text;info=<unclosed'
+      parsed = described_class.parse(
+        "#{token};info=<#{cert_url}>;note=\"#{note}\";alg=ES256;ppt=shaken"
+      )
+
+      expect(parsed["valid"]).to eq(true)
+      expect(parsed["params"]).to include("info" => cert_url, "note" => note, "alg" => "ES256", "ppt" => "shaken")
+    end
+
     it "rejects duplicates even when required parameters are otherwise present" do
       parsed = described_class.parse(
         "#{token};alg=ES256;info=<#{info}>;info=<#{info}>"

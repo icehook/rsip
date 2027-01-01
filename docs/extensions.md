@@ -10,7 +10,7 @@ Everything here loads with the core tier:
 require "rsip"
 ```
 
-The core supports Ruby >= 2.7. Examples that use `invite`, `from`, `to`, a dialog, or a response
+The core supports Ruby >= 3.0. Examples that use `invite`, `from`, `to`, a dialog, or a response
 assume those values have already been parsed or supplied by the application. These fragments
 demonstrate individual operations; they are not complete call flows.
 
@@ -364,22 +364,31 @@ States: `:active`, `:terminated`. Created when a REFER is accepted.
 ```ruby
 rs = RSIP::ReferSubscription.create(
   :refer_call_id => "refer-1@example.com",
+  :refer_cseq    => 2,
   :refer_to      => "sip:carol@example.com"
 )
 
 rs.active?        # => true
-rs.event          # => "refer;id=refer-1@example.com"
-rs.event_header   # => "refer;id=refer-1@example.com"
+rs.event          # => "refer;id=2"
+rs.event_header   # => "refer;id=2"
 
-# NOTIFY body is a message/sipfrag carrying the transfer progress
-rs.notify_data(100)          # => "sipfrag: SIP/2.0 100 Trying"
-rs.notify_data(200, "OK")    # => "sipfrag: SIP/2.0 200 OK"
+# RFC 3515 Section 2.4.5: the NOTIFY body is a message/sipfrag that begins
+# with the SIP status line of the referred request.
+rs.notify_data(100)          # => "SIP/2.0 100 Trying\r\n"
+rs.notify_data(200, "OK")    # => "SIP/2.0 200 OK\r\n"
+rs.notify_data               # => "SIP/2.0 100 Trying\r\n"
 
 rs.subscription_state_header              # => "active"
 rs.accepted!                              # transfer target answered
 rs.done!                                  # => terminates
 rs.subscription_state_header("noresource") # => terminated state with a reason
 ```
+
+RFC 3515 Section 2.4.6: the `id` parameter in `Event` is the CSeq of the REFER the NOTIFY is
+correlated with, not the Call-ID, so it is required for the second and later REFERs in a
+dialog. Omit `:refer_cseq` only when the state carries just `:refer_call_id`; `event_header`
+then emits a bare `refer`. `to_h` records `"refer_cseq"`, and `ReferSubscription.from_h`
+restores it from string- or symbol-keyed state.
 
 `RSIP::ReferSubscription.suppressed?(refer_request)` is the class-level check for
 `Refer-Sub: false`, so you can skip creating the subscription at all.

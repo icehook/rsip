@@ -70,13 +70,13 @@ opt-in with a Ruby version gate, ensuring `require "rsip"` never pulls in the `a
 
 | Tier | Ruby | Entry point | Scope |
 | ------ | ------ | ------------- | ------- |
-| **Core** | `>= 2.7` | `require "rsip"` | Parsing, building, transactions, dialogs, proxy, auth, registrar, grammar, resolver, SDP, tree, request helpers, subscriptions |
+| **Core** | `>= 3.0` | `require "rsip"` | Parsing, building, transactions, dialogs, proxy, auth, registrar, grammar, resolver, SDP, tree, request helpers, subscriptions |
 | **Agent** | `>= 3.3` | After Core, `require "rsip/agent"` | Agent lifecycle, callbacks, messaging, transport, and identity verification integration |
 
 These are the declared floors in [the gemspec](../rsip.gemspec). The
 [CI workflow](../.github/workflows/ci.yml) runs the default suite on Ruby 3.0, 3.2, 3.3, and 3.4;
 version-gated Agent specs skip below 3.3. The dedicated Agent job runs `spec/agent` only on 3.3.
-Ruby 2.7 is declared, not covered by this matrix.
+The 3.0 floor is the oldest version this matrix exercises.
 
 The application declares `async`, `async-websocket`, and `io-event` when it uses the Agent entry
 point. Only `Transport::WebSocket` uses Async for transport I/O; the Agent runner is thread-based.
@@ -542,7 +542,8 @@ Result = Struct.new(:state, :actions)
 4000ms`,
 `T4 = 5000ms`, `TIMER_A` through `TIMER_K`, `TIMER_M`.
 
-**`Transaction::Layer`** -- Registry keyed by `transaction_id = "branch:method"`:
+**`Transaction::Layer`** -- Registry keyed by `"<client|server>:<branch>:<method>"`, so a CANCEL
+client transaction and the INVITE it cancels occupy separate entries:
 
 | Method | Purpose |
 | --- | --- |
@@ -905,7 +906,7 @@ The response reader, digest handshake, and snapshot validator are separate from 
 | --- | --- |
 | `RSIP::Registration::ResponseReader` | Reads challenge, Service-Route, and expiry fields through `headers_by_key` |
 | `RSIP::Registration::DigestHandshake` | Parses the selected challenge and builds the credential value |
-| `RSIP::Registration::Snapshot` | Checks snapshot version, state, and requirements for migrating version 1 |
+| `RSIP::Registration::Snapshot` | Checks snapshot version, state, credential migration, and grant timing |
 
 The caller builds REGISTER from the returned action, sends it, and schedules refreshes.
 See [registration migration](infrastructure_companions.md#registration-snapshot-migration).
@@ -927,9 +928,9 @@ holds the selection policy layered on top of them.
 
 **File:** `lib/rsip/transaction/layer.rb`| **RFC:** 3261 Section 17
 
-Stores active transaction FSMs keyed by a transaction ID derived from the Via branch parameter plus
-the CSeq method. `Transport::Manager` (3.22) matches inbound messages against it. The layer holds
-the registry; the FSMs in 3.10 hold the state.
+Stores active transaction FSMs keyed by the transaction side, the Via branch parameter, and the
+CSeq method. `Transport::Manager` (3.22) matches inbound messages against it. The layer holds the
+registry; the FSMs in 3.10 hold the state.
 
 ### 3.29 Load Paths
 
@@ -1239,10 +1240,10 @@ SIPURI::SIPUser
 **State export (ADR-0011).** `SIPURI`, `SIPUser`, and `TelURI` expose `to_h`. The `TelURI`
 export is descriptive, not constructor-shaped: it has `"phone_number"` rather than `"user"`.
 `Dialog`, `RegistrationSet`, and `Registration::Client` add `self.from_h`
-(`Registration::Client` exports version 2 without password or authorization and accepts the
+(`Registration::Client` exports version 3 without password or authorization and accepts the
 password as a keyword on restore);
 `Outbound::KeepAlive` rebuilds via keyword arguments. Not all snapshots are fully restorable:
-the subscription types require manual field selection, `Outbound::Flow` loses failed state,
+the subscription types require manual field selection,
 and transaction FSMs have no `from_h` and export only part of their reconstruction inputs.
 `SIPRequest#to_h` and `SIPResponse#to_h` use `"version"` for the SIP version and do not carry the
 schema version key; `SIPURI`, `SIPUser`, and `TelURI` also omit it.
@@ -1928,7 +1929,7 @@ wants a quick "what is this message" pays the full parse cost.
 
 ### ADR-0002: Two-Tier Loading with Version Gate
 
-**Context:** The core parsing library should work on older Ruby versions (>= 2.7). The agent tier
+**Context:** The core parsing library should work on older Ruby versions (>= 3.0). The agent tier
 needs `async` gems that require Ruby >= 3.1 (practically 3.3 by dependency version constraints).
 
 **Decision:** `require "rsip"` loads only core. `require "rsip/agent"` checks `RUBY_VERSION >=
@@ -1938,9 +1939,8 @@ gemspec; consumers declare the optional
 agent dependencies in their own bundle.
 
 **Consequence:** `.github/workflows/ci.yml` runs both the core and agent suites across Ruby 3.0,
-3.2, 3.3, and 3.4. The gemspec floors core at Ruby >= 2.7 and gates the async development
-dependencies at Ruby >= 3.3. Error text in the current agent version gate still mentions an older
-core minimum; the gemspec's minimum is Ruby 2.7.
+3.2, 3.3, and 3.4. The gemspec floors core and its install gate at Ruby >= 3.0 and gates the async
+development dependencies at Ruby >= 3.3. The agent version gate names the same 3.0 core minimum.
 
 ### ADR-0003: Pure State Machines (No I/O)
 
@@ -2108,7 +2108,7 @@ on round-trip.
 
 | Tool | Coverage | Trigger |
 | --- | --- | --- |
-| RSpec | [.github/workflows/ci.yml](../.github/workflows/ci.yml) runs the default suite on Ruby 3.0, 3.2, 3.3, and 3.4. Agent specs skip below 3.3; a separate Agent job runs `spec/agent` on 3.3. The 2.7 gemspec floor is not exercised by this matrix. | Pushes and pull requests to `master` |
+| RSpec | [.github/workflows/ci.yml](../.github/workflows/ci.yml) runs the default suite on Ruby 3.0, 3.2, 3.3, and 3.4. Agent specs skip below 3.3; a separate Agent job runs `spec/agent` on 3.3. The 3.0 floor is the oldest version this matrix exercises. | Pushes and pull requests to `master` |
 | RSpec (RFC-enforcement guards) | SIPit manifest completeness, per-fixture strict-mode outcomes (test12/test19 acceptance-gap assertions), RFC 4475 index/spec anchor pinning | `bundle exec rspec spec/lib/rsip/message/torture_test_spec.rb` |
 | YARD doc coverage | Public API documentation | Local: `yard stats --list-undoc` (`yard` is not bundled) |
 | RuboCop (configured) | Style/lint | Local: `bundle exec rubocop` |
@@ -2122,10 +2122,9 @@ docstring (`# RFC 3261 Section 17.2.3: transaction ID = branch + method.`).
 `docs/` (deep guides). Diataxis document type system (tutorial / how-to / reference / explanation).
 - **File naming:** lowercase snake_case for all `.md` files under `docs/`.
 - **Architecture blueprint** regenerated after significant changes.
-- **Ruby floor claims:** `rsip.gemspec` (`required_ruby_version`, metadata `rsip.core_ruby`) and
-`docs/README.md` say the core tier supports Ruby >= 2.7. `AGENTS.md`'s architecture table says
->= 3.0, which conflicts with the gemspec. The gemspec is authoritative until `AGENTS.md` is
-corrected; that file is outside this documentation pass.
+- **Ruby floor claims:** `rsip.gemspec` (`required_ruby_version`, metadata `rsip.core_ruby`),
+`docs/README.md`, and the guides say the core tier supports Ruby >= 3.0. `AGENTS.md`'s
+architecture table states the same floor.
 
 ### 12.4 Review Processes Evident in the Codebase
 

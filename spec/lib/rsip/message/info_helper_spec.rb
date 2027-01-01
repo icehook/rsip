@@ -18,17 +18,34 @@ describe RSIP::Message::InfoHelper do
     expect(request.headers_by_key("content-length").first.value).to eq("0")
   end
 
-  # A header value carrying a line break would split one header into several.
-  it "rejects a header value carrying a line break" do
+  it "rejects a Content-Type carrying a line break" do
     expect do
       InfoHelper.build_info(
         "sip:bob@example.com",
-        :from => "<sip:alice@example.com>\r\nX-Injected: 1",
+        :from => "<sip:alice@example.com>;tag=a1",
         :to => "<sip:bob@example.com>",
         :call_id => "info@example.com",
-        :cseq => 2
+        :cseq => 2,
+        :body => "<dtmf/>",
+        :content_type => "application/dtmf-relay\r\n charset=utf-8"
       )
     end.to raise_error(ArgumentError)
+  end
+
+  [nil, "", "text", "text/plain trailing text"].each do |content_type|
+    it "requires a valid Content-Type for a body (given #{content_type.inspect})" do
+      expect do
+        InfoHelper.build_info(
+          "sip:bob@example.com",
+          :from => "<sip:alice@example.com>;tag=a1",
+          :to => "<sip:bob@example.com>",
+          :call_id => "info@example.com",
+          :cseq => 2,
+          :body => "<dtmf/>",
+          :content_type => content_type
+        )
+      end.to raise_error(ArgumentError, /Content-Type/)
+    end
   end
 
   it "carries the body and its Content-Type when given" do
@@ -39,11 +56,11 @@ describe RSIP::Message::InfoHelper do
       :call_id => "info@example.com",
       :cseq => 2,
       :body => "<dtmf/>",
-      :content_type => "application/dtmf-relay"
+      :content_type => "application/dtmf-relay; charset=utf-8"
     )
 
     expect(request.body).to eq("<dtmf/>")
-    expect(request.headers_by_key("content-type").first.value).to eq("application/dtmf-relay")
+    expect(request.headers_by_key("content-type").first.value).to eq("application/dtmf-relay; charset=utf-8")
   end
 end
 

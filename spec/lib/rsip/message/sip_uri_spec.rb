@@ -61,6 +61,15 @@ describe RSIP::Message::SIPURI do
     s.should == "sip:999%2350246380762@cp108.routengn.net;otg=3;npdi=yes;rn=2123334545"
   end
 
+  it "keeps the received spelling until the URI is rebuilt" do
+    escaped = "sip:999%2350246380762@cp108.routengn.net;otg=3"
+    sip_uri = Parser.parse_uri(escaped)
+
+    sip_uri.wire_uri.should == escaped
+    sip_uri.regenerate.wire_uri.should == "sip:999#50246380762@cp108.routengn.net;otg=3"
+    sip_uri.wire_uri.should == escaped
+  end
+
   it "can regenerate" do
     sip_uri = Parser.parse_uri("sip:999#50246380762@cp108.routengn.net;otg=3;npdi;rn=2123334545")
     sip_uri.should be_an_instance_of(SIPURI)

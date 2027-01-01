@@ -49,6 +49,19 @@ describe RSIP::Message::SecurityAgreementHelper do
       expect(SecurityAgreementHelper.select(server, client).fetch("mechanism")).to eq("tls")
     end
 
+    it "ignores supported mechanisms with invalid q values and defaults a missing q" do
+      server = SecurityAgreementHelper.mechanisms(
+        parse_response(["Security-Server: tls;q=1.1, digest;q=unknown, ipsec-ike;q=-0.1, ipsec-3gpp"]),
+        "security-server"
+      )
+      client = SecurityAgreementHelper.mechanisms(
+        parse_response(["Security-Client: tls, digest, ipsec-ike, ipsec-3gpp"]), "security-client"
+      )
+
+      expect(SecurityAgreementHelper.select(server, client)).to include("mechanism" => "ipsec-3gpp", "q" => 1.0)
+      expect(SecurityAgreementHelper.select(server, client.first(3))).to be_nil
+    end
+
     it "returns nil when the lists share no mechanism" do
       server = [{ "mechanism" => "tls", "params" => {}, "q" => 1.0 }]
       client = [{ "mechanism" => "ipsec-3gpp", "params" => {}, "q" => 1.0 }]
@@ -70,6 +83,17 @@ describe RSIP::Message::SecurityAgreementHelper do
       )
 
       expect(SecurityAgreementHelper.verified?(verify, server)).to eq(true)
+    end
+
+    it "rejects lists containing a matching but invalid q value" do
+      server = SecurityAgreementHelper.mechanisms(
+        parse_response(["Security-Server: tls;q=1.1"]), "security-server"
+      )
+      verify = SecurityAgreementHelper.mechanisms(
+        parse_response(["Security-Verify: tls;q=1.1"]), "security-verify"
+      )
+
+      expect(SecurityAgreementHelper.verified?(verify, server)).to eq(false)
     end
 
     it "rejects a list in a different order" do
@@ -106,9 +130,13 @@ describe RSIP::Message::SecurityAgreementHelper do
         Header.parse_line("Security-Verify: tls")
       ]
 
+      proxy_require = headers[1]
+      expect(proxy_require.parsed_value.object).to eq(%w[sec-agree path])
+
       SecurityAgreementHelper.strip_sec_agree(headers)
 
       expect(headers.map(&:value)).to eq(["path", "tls"])
+      expect(proxy_require.parsed_value.object).to eq(["path"])
     end
   end
 

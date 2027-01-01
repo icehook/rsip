@@ -180,35 +180,48 @@ result = client.receive_response(response)
 
 ### Choose the refresh interval from the REGISTER response
 
-For a successful REGISTER, the client uses the first valid outer `expires` parameter in
-the Contact values. For example, `<sip:alice@ua.example.com>;expires=120` wins over
-`Expires: 300`. A value inside `<...>` or a quoted display name is not a Contact expiry.
-This reader does not match the returned Contacts against your original binding.
+For a successful REGISTER, the client reads the outer `expires` parameter of **its own**
+Contact. RFC 3261 Section 10.2.1.1 lets a 200 to a refresh list the other bindings the
+address-of-record holds, so another endpoint's lifetime never decides your refresh. Pass
+the Contact you registered as `:contact_uri`; without it, bindings whose `+sip.instance`
+and `reg-id` are yours are used. A value inside `<...>` or a quoted display name is not a
+Contact expiry; an explicitly configured binding that the response does not list falls
+back to `Expires`, then to the lifetime that was requested.
 
-If no valid Contact parameter exists, the client tries the `Expires` header, then the
-configured default (3600 seconds unless overridden). A grant of `0` means unregistered;
-there is no refresh timer. A positive grant below 60 seconds is clamped to 60, and the
-`:registration_warning` action reports both `:original_expires` and `:effective_expires`.
-That local floor does not extend the registrar's lease; use the warning when deciding how
-to schedule for a short grant.
+A grant of `0` means unregistered; there is no refresh timer. Any positive grant is used
+as granted, however short, and the refresh runs at half of it (a one-second grant fires
+after half a second). A grant below 60 seconds also emits `:registration_warning` with
+`:message => "short_expiry"`, `:original_expires`, `:effective_expires`, and
+`:minimum_expires`; treat it as a hint to ask for a longer lease.
+
+A final (non-2xx beyond a challenge) response ends the attempt without dropping a binding
+that is still valid. RFC 3261 Section 10.3: the registrar keeps the registration until it
+expires, so the client returns to `:registered` with a fresh timer for the remaining
+lifetime and reports `:registration_failed` (`:operation => :refresh`) or
+`:unregister_failed`. Only once the recorded grant has run out does the client report
+`:unregistered`. A challenge to an unregister is answered with the same `send_unregister`
+action, so the same Contact, instance, and `reg-id` are withdrawn.
 
 ### Restore or migrate a registration snapshot
 
-Version 2 snapshots omit both the password and computed authorization. Load the password
-from your application's credential store and pass it explicitly when restoring a client
-that needs to answer challenges. To migrate a version 1 snapshot, replace the stored
-record with the new `to_h` output:
+Version 3 snapshots omit both the password and computed authorization, and record when the
+current grant started. Load the password from your application's credential store and pass
+it explicitly when restoring a client that needs to answer challenges. To migrate an older
+snapshot, replace the stored record with the new `to_h` output:
 
 ```ruby
 restored = RSIP::Registration::Client.from_h(snapshot, password: registration_password)
 replacement_snapshot = restored.to_h
 ```
 
-`from_h` accepts versions 1 and 2 and raises `ArgumentError` for an unsupported version,
-a missing or unknown state, or a version 1 snapshot with a stored password but no explicit
-`password:`. It never restores saved authorization. A successful restore reconstructs
-only state: reconnect the transport and reconcile the registrar's lease and any timers
-before resuming. See [persistence and runtime ownership](infrastructure_companions.md).
+`from_h` accepts versions 1 through 3 and raises `ArgumentError` for an unsupported
+version, a missing or unknown state, or a stored password with no explicit `password:`.
+It never restores saved authorization. An in-flight snapshot never resumes the interrupted
+request: a snapshot taken during a refresh or an unregister restores as `:registered`
+while the recorded grant is unexpired and as `:unregistered` once it has run out (pass
+`now:` to evaluate it against another clock), and a snapshot taken during a first
+registration restores as `:unregistered`. Reconnect the transport and register again. See
+[persistence and runtime ownership](infrastructure_companions.md).
 
 ### Registration set (RFC 5626)
 
@@ -223,6 +236,8 @@ set = RSIP::RegistrationSet.new(
 
 reg_id = set.next_reg_id      # => 1
 set.register_flow(reg_id)
+# reg-id is an identity, not an index: it only grows. `register_flow` enforces the
+# concurrent capacity (active flows), so a failed flow frees its slot for a new id.
 
 set.flow_count    # => 1
 set.active_flows  # => [1]

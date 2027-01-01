@@ -2,6 +2,11 @@ module RSIP
   module RTP
     # RFC 3550 RTP fixed header parsing and serialization.
     #
+    # The CSRC list (Section 5.1), header extension (Section 5.3.1), and padding
+    # (Section 5.1) are kept apart from the payload: {#extension_profile},
+    # {#extension_data}, {#padding_data}. Every declared length is validated against
+    # the packet, and a parsed packet serializes back to the same bytes.
+    #
     # @example Parse an RTP packet from a binary string
     #   packet = RSIP::RTP::Packet.parse(raw_data)
     #   packet.payload_type  # => 0 (PCMU)
@@ -10,16 +15,27 @@ module RSIP
     # @example Serialize back to binary
     #   raw = packet.serialize
     class Packet
+      # RFC 3550 Section 5.1: the plaintext padding lives at the end of the payload.
+      PADDING_CONTENT = "\x00".b.freeze
+
+      # @!attribute [rw] padding
+      #   @return [Integer] the RTP P flag (0 or 1); derived from {#padding_data} when nil
+      # @!attribute [rw] extension
+      #   @return [Integer] the RTP X flag (0 or 1); derived from {#extension_profile} when nil
+      # @!attribute [rw] csrc_count
+      #   @return [Integer] the RTP CC field; follows the size of {#csrc} when nil
       attr_accessor :version, :padding, :extension, :csrc_count,
                     :marker, :payload_type, :sequence_number,
-                    :timestamp, :ssrc, :csrc, :payload
+                    :timestamp, :ssrc, :csrc, :payload,
+                    :extension_profile, :extension_data, :padding_data
 
-      # @param attrs [Hash] packet attributes
+      # @param attrs [Hash] packet attributes; nil for +padding+, +extension+, and
+      #   +csrc_count+ means "derive from the optional field contents"
       def initialize(attrs = {})
         @version      = 2
-        @padding      = 0
-        @extension    = 0
-        @csrc_count   = 0
+        @padding      = nil
+        @extension    = nil
+        @csrc_count   = nil
         @marker       = 0
         @payload_type = 0
         @sequence_number = 0
@@ -27,57 +43,137 @@ module RSIP
         @ssrc         = 0
         @csrc         = []
         @payload      = "".b
+        @extension_profile = nil
+        @extension_data    = nil
+        @padding_data      = nil
 
         attrs.each { |k, v| send("#{k}=", v) }
       end
 
       # Parse an RTP packet from a binary string.
       #
+      # RFC 3550 Section 5.1: fixed header, CSRC list, extension, payload, padding.
+      # RFC 3550 Section 5.3.1: the extension is a 16-bit profile plus 16-bit length in
+      # 32-bit words followed by that many words.
+      #
       # @param data [String] binary string (at least 12 bytes)
       # @return [Packet]
-      # @raise [ArgumentError] if data is shorter than 12 bytes
+      # @raise [ArgumentError] if data is shorter than 12 bytes, or if a declared CSRC,
+      #   extension, or padding length runs past the packet
       def self.parse(data)
         raise ArgumentError, "RTP packet requires at least 12 bytes" if data.bytesize < 12
 
-        bytes = data.bytes
-        first_byte  = bytes[0]
-        second_byte = bytes[1]
+        first_byte  = data.getbyte(0)
+        second_byte = data.getbyte(1)
+        csrc_count  = first_byte & 0x0f
+        has_extension = (first_byte >> 4) & 0x01
+        has_padding   = (first_byte >> 5) & 0x01
+
+        offset = 12 + (csrc_count * 4)
+        if offset > data.bytesize
+          raise ArgumentError, "RTP packet CSRC list requires #{offset} bytes, got #{data.bytesize}"
+        end
+
+        header_end = offset
+        if has_extension == 1
+          if offset + 4 > data.bytesize
+            raise ArgumentError, "RTP packet extension header requires #{offset + 4} bytes, got #{data.bytesize}"
+          end
+          extension_words = (data.getbyte(offset + 2) << 8) | data.getbyte(offset + 3)
+          offset += 4 + (extension_words * 4)
+          if offset > data.bytesize
+            raise ArgumentError, "RTP packet extension data requires #{offset} bytes, got #{data.bytesize}"
+          end
+        end
+
+        # RFC 3550 Section 5.1: the last octet of the packet is the padding count,
+        # itself included, so it cannot exceed the octets after the extension.
+        payload_end = data.bytesize
+        if has_padding == 1
+          padding_length = data.getbyte(data.bytesize - 1)
+          padding_space  = data.bytesize - offset
+          # The count can address at most the octets that follow the extension.
+          padding_exceeded = false
+          padding_exceeded = true if data.byteslice(offset, padding_length).nil?
+          if padding_exceeded
+            raise ArgumentError, "RTP packet padding length #{padding_length} exceeds #{padding_space} bytes"
+          end
+          if data.byteslice(offset, padding_length).bytesize.to_s != padding_length.to_s
+            raise ArgumentError, "RTP packet padding length #{padding_length} exceeds #{padding_space} bytes"
+          end
+
+          payload_end -= padding_length
+        end
 
         packet = new
         packet.version      = (first_byte >> 6) & 0x03
-        packet.padding      = (first_byte >> 5) & 0x01
-        packet.extension    = (first_byte >> 4) & 0x01
-        packet.csrc_count   = first_byte & 0x0f
+        packet.padding      = has_padding
+        packet.extension    = has_extension
+        packet.csrc_count   = csrc_count
         packet.marker       = (second_byte >> 7) & 0x01
         packet.payload_type = second_byte & 0x7f
 
         # Unpack network-order (big-endian) fields
-        packet.sequence_number = data[2, 2].unpack1("n")
-        packet.timestamp       = data[4, 4].unpack1("N")
-        packet.ssrc            = data[8, 4].unpack1("N")
+        packet.sequence_number = (data.getbyte(2) << 8) | data.getbyte(3)
+        packet.timestamp       = (data.getbyte(4) << 24) | (data.getbyte(5) << 16) |
+                                 (data.getbyte(6) << 8) | data.getbyte(7)
+        packet.ssrc            = (data.getbyte(8) << 24) | (data.getbyte(9) << 16) |
+                                 (data.getbyte(10) << 8) | data.getbyte(11)
+        packet.csrc            = csrc_count.positive? ? data.unpack("@12N#{csrc_count}") : []
 
-        # CSRC list
-        offset = 12
-        csrcs = []
-        if packet.csrc_count.positive?
-          packet.csrc_count.times do
-            csrcs << data[offset, 4].unpack1("N")
-            offset += 4
-          end
+        if has_extension == 1
+          packet.extension_profile = (data.getbyte(header_end) << 8) | data.getbyte(header_end + 1)
+          packet.extension_data    = data.byteslice(header_end + 4, offset - header_end - 4)
         end
-        packet.csrc = csrcs
 
-        # Remaining bytes are payload
-        packet.payload = data.byteslice(offset..-1) || "".b
+        packet.padding_data = has_padding == 1 ? data.byteslice(payload_end, data.bytesize - payload_end) : nil
+        packet.payload      = data.byteslice(offset, payload_end - offset)
 
         packet
       end
 
       # Serialize the packet back to binary.
       #
+      # RFC 3550 Section 5.1: header, CSRC list, extension, payload, then padding.
+      # A nil +padding+, +extension+, or +csrc_count+ is derived from the optional
+      # field contents; an explicitly set one must agree with them.
+      #
       # @return [String] binary representation
+      # @raise [ArgumentError] if an optional field cannot be encoded consistently
       def serialize
-        first_byte  = (version << 6) | (padding << 5) | (extension << 4) | csrc_count
+        csrc_ids        = csrc || []
+        ext_data        = extension_data
+        pad_data        = padding_data
+
+        csrc_field = csrc_count.nil? ? csrc_ids.size : csrc_count
+        if csrc_field != csrc_ids.size
+          raise ArgumentError, "RTP packet CSRC count #{csrc_field} does not match #{csrc_ids.size} identifiers"
+        end
+        raise ArgumentError, "RTP packet CSRC count #{csrc_field} exceeds 15 identifiers" if csrc_field > 0x0f
+
+        has_padding_bytes = !pad_data.nil? && !pad_data.empty?
+        padding_flag = padding.nil? ? (has_padding_bytes ? 1 : 0) : padding
+        if padding_flag == 1 && !has_padding_bytes
+          raise ArgumentError, "RTP packet padding flag is set but no padding bytes are given"
+        end
+        if padding_flag.zero? && has_padding_bytes
+          raise ArgumentError, "RTP packet padding flag is clear but padding bytes are given"
+        end
+
+        # An extension is present as soon as its profile is set; empty data is allowed.
+        extension_flag = extension.nil? ? (ext_data.nil? ? 0 : 1) : extension
+        if extension_flag == 1 && ext_data.nil?
+          raise ArgumentError, "RTP packet extension flag is set but no extension profile is given"
+        end
+        if extension_flag.zero? && !ext_data.nil?
+          raise ArgumentError, "RTP packet extension flag is clear but an extension profile is given"
+        end
+
+        # An empty extension is two zeroed words on the wire (RFC 3550 Section 5.3.1).
+        encoded_padding   = padding_flag == 1 ? padding_bytes(pad_data) : nil
+        encoded_extension = extension_flag == 1 ? extension_words(ext_data) : nil
+
+        first_byte  = (version << 6) | (padding_flag << 5) | (extension_flag << 4) | csrc_field
         second_byte = (marker << 7) | payload_type
 
         result = [first_byte, second_byte].pack("C*")
@@ -85,10 +181,40 @@ module RSIP
         result << [timestamp].pack("N")
         result << [ssrc].pack("N")
 
-        (csrc || []).each { |id| result << [id].pack("N") }
+        csrc_ids.each { |id| result << [id].pack("N") }
+
+        result << encoded_extension if encoded_extension
 
         result << (payload || "".b)
+        result << encoded_padding if encoded_padding
         result
+      end
+
+      private
+
+      # Builds the extension words and their 16-bit profile and length prefix.
+      #
+      # @param data [String, nil] extension data (a multiple of 4 bytes)
+      # @return [String] binary extension section
+      # @raise [ArgumentError] if the data is not a whole number of 32-bit words
+      def extension_words(data)
+        data = data.to_s.b
+        unless (data.bytesize % 4).zero?
+          raise ArgumentError, "RTP packet extension data must be a multiple of 4 bytes, got #{data.bytesize}"
+        end
+
+        [extension_profile.to_i, data.bytesize / 4].pack("n2") << data
+      end
+
+      # Builds the trailing padding bytes for the current payload.
+      #
+      # @param data [String, nil] padding bytes excluding the final length byte
+      # @return [String] binary padding
+      def padding_bytes(data)
+        return PADDING_CONTENT if data.nil?
+
+        # Padding octets parsed from the wire are written back verbatim.
+        data.to_s.b
       end
     end
 

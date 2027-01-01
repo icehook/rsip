@@ -182,6 +182,69 @@ RSpec.describe RSIP::Registrar do
       end
     end
 
+    context "when updating existing bindings" do
+      before { registrar.process_register(parse(register_msg)) }
+
+      it "rejects an equal CSeq for the same Call-ID without applying the update" do
+        update = register_msg.sub("Expires: 3600", "Expires: 7200")
+        original = registrar.lookup(alice_aor).map(&:dup)
+
+        expect(registrar.process_register(parse(update)).status_code).to eq(500)
+        expect(registrar.lookup(alice_aor)).to eq(original)
+      end
+
+      it "accepts a lower CSeq with a new Call-ID" do
+        update = register_msg.sub("843817637684230@998sdasdh09", "second-register@example.com")
+                             .sub("1826 REGISTER", "1 REGISTER")
+
+        expect(registrar.process_register(parse(update)).status_code).to eq(200)
+        expect(registrar.lookup(alice_aor)).to contain_exactly(include(:call_id => "second-register@example.com", :cseq => 1))
+      end
+
+      it "rejects a stale individual removal for the same Call-ID" do
+        removal = register_remove_msg.sub("1827 REGISTER", "1825 REGISTER")
+
+        expect(registrar.process_register(parse(removal)).status_code).to eq(500)
+        expect(registrar.lookup(alice_aor)).to contain_exactly(include(:contact => "sip:alice@pc33.atlanta.com"))
+      end
+
+      it "rejects a stale wildcard removal without removing bindings from other Call-IDs" do
+        second_binding = register_msg.sub("pc33.atlanta.com>", "pc34.atlanta.com>")
+                                     .sub("843817637684230@998sdasdh09", "second-register@example.com")
+        registrar.process_register(parse(second_binding))
+        removal = register_wildcard_msg.sub("1827 REGISTER", "1826 REGISTER")
+
+        expect(registrar.process_register(parse(removal)).status_code).to eq(500)
+        expect(registrar.lookup(alice_aor).map { |binding| binding[:contact] })
+          .to contain_exactly("sip:alice@pc33.atlanta.com", "sip:alice@pc34.atlanta.com")
+      end
+
+      it "rejects a wildcard mixed with an individual Contact value" do
+        removal = register_wildcard_msg.sub("Contact: *", "Contact: *, <sip:alice@pc33.atlanta.com>")
+
+        expect(registrar.process_register(parse(removal)).status_code).to eq(400)
+        expect(registrar.lookup(alice_aor)).to contain_exactly(include(:contact => "sip:alice@pc33.atlanta.com"))
+      end
+
+      it "leaves an earlier refresh untouched when a later contact has too short an expiry" do
+        original = registrar.lookup(alice_aor).map(&:dup)
+        update = register_refresh_msg.sub("Contact: <sip:alice@pc33.atlanta.com>",
+                                          "Contact: <sip:alice@pc33.atlanta.com>;expires=7200\r\n" \
+                                          "Contact: <sip:alice@pc34.atlanta.com>;expires=10")
+
+        expect(registrar.process_register(parse(update)).status_code).to eq(423)
+        expect(registrar.lookup(alice_aor)).to eq(original)
+      end
+
+      it "discards an earlier addition when a later contact has a stale CSeq" do
+        update = register_msg.sub("Contact: <sip:alice@pc33.atlanta.com>",
+                                  "Contact: <sip:alice@pc34.atlanta.com>\r\nContact: <sip:alice@pc33.atlanta.com>")
+
+        expect(registrar.process_register(parse(update)).status_code).to eq(500)
+        expect(registrar.lookup(alice_aor)).to contain_exactly(include(:contact => "sip:alice@pc33.atlanta.com"))
+      end
+    end
+
     context "when the same contact re-registers (refresh)" do
       it "returns 200 OK on refresh" do
         registrar.process_register(parse(register_msg))

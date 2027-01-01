@@ -41,8 +41,10 @@ module RSIP
       # header value is assembled from the RSeq of the provisional response and
       # the CSeq of the original INVITE.
       #
-      # Note: Route/Record-Route headers are not copied automatically; pass them
-      # via +additional_headers+ if required by the dialog's route set.
+      # RFC 3261 Section 12.1.2: the early dialog route set is the provisional
+      # response's Record-Route list read in reverse. RFC 3261 Section 12.2.1.1:
+      # {RSIP::Dialog#route_request} turns that set into the Request-URI and Route
+      # values, so loose and strict route sets both follow the dialog rules.
       #
       # @param provisional [RSIP::Message::SIPResponse] the reliable 1xx to acknowledge
       # @param original_request [RSIP::Message::SIPRequest] the request that triggered
@@ -70,9 +72,11 @@ module RSIP
         to_val   = raw_header(provisional, "to")
         call_id  = raw_header(original_request, "call-id")
 
-        target_uri = to_uri_from_contact(provisional) ||
-                     to_uri_from_to_header(provisional) ||
-                     original_request.request_uri.to_s
+        # RFC 3261 Section 12.1.2: without a Contact the request goes to the URI it
+        # was addressed to, which is what the dialog then routes to.
+        fallback_target = to_uri_from_to_header(provisional) || original_request.request_uri
+        routing = early_dialog(provisional, original_request, to_uri_from_contact(provisional) || fallback_target).route_request(nil)
+        request_uri = routing[:request_uri] || fallback_target
 
         headers = []
         headers << Header.parse_line("From: #{from_val}")
@@ -83,6 +87,7 @@ module RSIP
         headers << Header.parse_line("Max-Forwards: #{max_forwards}")
         headers << Header.parse_line("Content-Length: 0")
         headers << Header.parse_line("Via: #{via}") if via
+        routing[:route_set].each { |uri| headers << Header.parse_line("Route: <#{uri.full}>") }
 
         if additional_headers.respond_to?(:each)
           additional_headers.each { |h| headers << h }
@@ -90,7 +95,7 @@ module RSIP
 
         headers.compact!
 
-        SIPRequest.build("PRACK", target_uri, "2.0", headers, "")
+        SIPRequest.build("PRACK", request_uri, "2.0", headers, "")
       end
 
       private
@@ -153,6 +158,44 @@ module RSIP
         when String then obj.strip.split(/\s+/).last || request.method
         else request.method
         end
+      end
+
+      # Builds the early dialog the PRACK is sent within.
+      #
+      # RFC 3261 Section 12.1.2: the UAC route set is the provisional response's
+      # Record-Route list reversed. The remote target is the provisional Contact,
+      # falling back to the URI the original request was addressed to.
+      #
+      # @api private
+      # @param provisional [RSIP::Message::SIPResponse]
+      # @param original_request [RSIP::Message::SIPRequest]
+      # @param target [RSIP::Message::SIPURI, String, nil] provisional Contact target
+      # @return [RSIP::Dialog]
+      def early_dialog(provisional, original_request, target)
+        target_uri = uri_or_nil(target)
+
+        RSIP::Dialog.new(
+          :call_id       => raw_header(original_request, "call-id"),
+          :local_tag     => Dialog._extract_tag(original_request, "from"),
+          :remote_tag    => Dialog._extract_tag(provisional, "to"),
+          :state         => :early,
+          :local_cseq    => extract_cseq_number(original_request),
+          :remote_cseq   => nil,
+          :route_set     => Dialog._extract_record_routes(provisional).reverse,
+          :remote_target => target_uri,
+          :local_uri     => Dialog._extract_aor_uri(original_request, "from"),
+          :remote_uri    => Dialog._extract_aor_uri(provisional, "to")
+        )
+      end
+
+      # @api private
+      # @param value [RSIP::Message::SIPURI, String, nil] URI text or object
+      # @return [RSIP::Message::SIPURI, nil] the URI, nil when it cannot be parsed
+      def uri_or_nil(value)
+        return value if value.is_a?(SIPURI)
+        return nil if value.nil? || value.to_s.empty?
+
+        Parser.parse_uri(value.to_s)
       end
 
       # @api private

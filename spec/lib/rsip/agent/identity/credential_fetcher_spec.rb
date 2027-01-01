@@ -48,6 +48,114 @@ RSpec.describe RSIP::Agent::Identity::CredentialFetcher do
     end
   end
 
+  describe "credential DNS address policy" do
+    let(:host) { "certs.example.test" }
+
+    it "rejects reserved IPv4, IPv6, and IPv4-mapped answers" do
+      reserved_addresses = %w[
+        169.254.169.254 :: ::1 fc00::1 fe80::1 ff02::1 2001:db8::1 2002::1
+        3fff::1 64:ff9b::c000:201 ::ffff:192.0.2.1 ::ffff:a00:1
+      ]
+
+      reserved_addresses.each do |address|
+        allow(Resolv).to receive(:getaddresses).with(host).and_return(["8.8.8.8", address])
+
+        expect { fetcher.send(:_resolve_pinned, host) }
+          .to raise_error(RSIP::SIPError, /reserved\/private address/)
+      end
+    end
+
+    it "accepts public IPv6 and IPv4-mapped public answers" do
+      %w[2606:4700::1 ::ffff:8.8.8.8].each do |address|
+        allow(Resolv).to receive(:getaddresses).with(host).and_return([address])
+
+        expect(fetcher.send(:_resolve_pinned, host)).to eq(address)
+      end
+    end
+
+    it "rejects a host whose answer set mixes a reserved mapped address with a public one" do
+      allow(Resolv).to receive(:getaddresses).with(host).and_return(["8.8.8.8", "::ffff:a00:1"])
+
+      expect { fetcher.send(:_resolve_pinned, host) }
+        .to raise_error(RSIP::SIPError, /reserved\/private address/)
+    end
+
+    it "allows a reserved address only for an explicitly allowed DNS name" do
+      allowed = described_class.new(:allowed_private_hosts => [host])
+      allow(Resolv).to receive(:getaddresses).with(host).and_return(["fd00::1"])
+
+      expect(allowed.send(:_resolve_pinned, host)).to eq("fd00::1")
+    end
+  end
+
+  describe "credential response streaming" do
+    let(:host) { "certs.example.test" }
+    let(:http) { instance_double(Net::HTTP, :set_debug_output => nil) }
+    let(:response) { Net::HTTPOK.new("1.1", "200", "OK") }
+
+    before do
+      allow(Resolv).to receive(:getaddresses).with(host).and_return(["8.8.8.8"])
+      allow(Net::HTTP).to receive(:start).and_yield(http)
+      allow(http).to receive(:request) do |_request, &block|
+        block ? block.call(response) : response
+      end
+    end
+
+    it "accepts a certificate body exactly at the byte limit" do
+      body = build_cert(OpenSSL::PKey::EC.generate("prime256v1"), "/CN=Leaf", "/CN=Leaf").to_pem
+      fetcher = described_class.new(:max_bytes => body.bytesize, :revocation_policy => :disabled)
+      response["Content-Type"] = "application/x-pem-file"
+      allow(response).to receive(:read_body).and_yield(body[0, 10]).and_yield(body[10..])
+
+      expect(fetcher.fetch("https://#{host}/leaf.pem").certificate_chain_pem).to eq(body)
+    end
+
+    it "rejects an oversized declared body before reading a certificate response" do
+      fetcher = described_class.new(:max_bytes => 3)
+      response["Content-Type"] = "application/x-pem-file"
+      response["Content-Length"] = "4"
+
+      expect(response).not_to receive(:read_body)
+      expect { fetcher.fetch("https://#{host}/leaf.pem") }
+        .to raise_error(RSIP::SIPError, /maximum size/)
+    end
+
+    it "stops reading a chunked CRL body when it exceeds the limit" do
+      fetcher = described_class.new(:max_bytes => 3)
+      response["Content-Type"] = "application/pkix-crl"
+      response["Transfer-Encoding"] = "chunked"
+      consumed = []
+      allow(response).to receive(:read_body) do |&consume|
+        ["ab", "cd", "ef"].each do |chunk|
+          consumed << chunk
+          consume.call(chunk)
+        end
+      end
+
+      expect { fetcher.send(:_query_crl, nil, "https://#{host}/list.crl", host, Time.now) }
+        .to raise_error(RSIP::SIPError, /maximum size/)
+      expect(consumed).to eq(%w[ab cd])
+    end
+
+    it "rejects an oversized OCSP response without a declared length" do
+      fetcher = described_class.new(:max_bytes => 3)
+      allow(response).to receive(:read_body).and_yield("ab").and_yield("cd")
+
+      expect do
+        fetcher.send(:_https_post_bytes, "8.8.8.8", host, "/ocsp", "request", "application/ocsp-request")
+      end.to raise_error(RSIP::SIPError, /OCSP response body exceeds maximum size/)
+    end
+
+    it "rejects compressed responses before consuming body data" do
+      response["Content-Type"] = "application/x-pem-file"
+      response["Content-Encoding"] = "gzip"
+
+      expect(response).not_to receive(:read_body)
+      expect { fetcher.fetch("https://#{host}/leaf.pem") }
+        .to raise_error(RSIP::SIPError, /compressed response/)
+    end
+  end
+
   describe "#_order_chain" do
     it "orders a multi-intermediate chain leaf-first by issuer relationship" do
       root_key = OpenSSL::PKey::EC.generate("prime256v1")

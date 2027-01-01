@@ -125,6 +125,33 @@ describe RSIP::Message::Parser do
     uri.params.has_key?("lr").should == true
   end
 
+  it "splits URI components before decoding escaped delimiters" do
+    raw = "sip:sales%3Bwest%40desk;region=west%3Beast:pa%3Ass%40word@example.com;tag=one%3Btwo%3Fthree?subject=a%26b%3Dc&priority=high"
+    uri = RSIP::Message::Parser.parse_uri(raw)
+
+    uri.user.user.should == "sales;west@desk"
+    uri.user.params.should == { "region" => "west;east" }
+    uri.password.should == "pa:ss@word"
+    uri.host.should == "example.com"
+    uri.params.should == { "tag" => "one;two?three" }
+    uri.headers.should == { "subject" => "a&b=c", "priority" => "high" }
+  end
+
+  it "keeps escaped tel delimiters in the phone number and params" do
+    uri = RSIP::Message::Parser.parse_uri("tel:555%3B1234;phone-context=%2B1;label=a%3Db")
+
+    uri.phone_number.should == "555;1234"
+    uri.phone_context.should == "+1"
+    uri.params["label"].should == "a=b"
+  end
+
+  it "rejects malformed percent escapes without leaking a URI decoder error" do
+    ["sip:alice%@example.com", "sip:alice%G0@example.com", "tel:555;label=%A"].each do |target|
+      RSIP::Message::Parser.parse_uri(target).should be_nil
+      lambda { RSIP::Message::Parser.parse_uri(target, :strict => true) }.should raise_error(RSIP::SIPParserError)
+    end
+  end
+
   it "parses uri with additional invalid byte sequences without raising" do
     uri = nil
 

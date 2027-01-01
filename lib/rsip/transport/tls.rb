@@ -45,19 +45,30 @@ module RSIP
       #
       # Creates a plain TCPSocket, then wraps it with OpenSSL::SSL::SSLSocket
       # using the configured SSL context. Calls +connect+ to perform the TLS
-      # handshake.
+      # handshake. The raw descriptor belongs to the SSL socket once wrapping
+      # starts (sync_close), so closing the SSL socket releases it on success;
+      # a failed handshake or identity check closes the raw socket here instead
+      # of leaking a connected descriptor.
+      #
+      # RFC 6125 Section 6: the peer name is checked against the certificate
+      # before the connection is handed to the caller.
       #
       # @param host [String] remote hostname or IP address
       # @param port [Integer] remote port
       # @return [OpenSSL::SSL::SSLSocket] connected SSL socket
+      # @raise [OpenSSL::SSL::SSLError] when the handshake or identity check fails
       def _build_socket(host, port)
         require "socket"
         raw = TCPSocket.new(host, port)
         ssl = OpenSSL::SSL::SSLSocket.new(raw, @ssl_context)
+        ssl.sync_close = true
         ssl.hostname = host
         ssl.connect
         ssl.post_connection_check(host)
         ssl
+      rescue StandardError
+        raw.close if raw && !raw.closed?
+        raise
       end
 
       # Build the default SSL context with VERIFY_PEER, or return a user-supplied one.

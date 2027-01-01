@@ -83,20 +83,34 @@ RSpec.describe RSIP::ReferSubscription do
   end
 
   describe "#event_header" do
-    it "includes the refer_call_id as event id parameter" do
+    it "correlates separate REFERs sharing a Call-ID by their CSeq numbers" do
+      events = [42, 43].map do |cseq|
+        described_class.create(
+          refer_call_id: "abc123@example.com",
+          refer_to: "sip:carol@example.com",
+          refer_cseq: cseq
+        ).event_header
+      end
+
+      expect(events).to eq(["refer;id=42", "refer;id=43"])
+    end
+
+    it "returns bare 'refer' when only the Call-ID is available" do
       sub = described_class.create(
         refer_call_id: "abc123@example.com",
         refer_to: "sip:carol@example.com"
       )
-      expect(sub.event_header).to eq("refer;id=abc123@example.com")
+      expect(sub.event_header).to eq("refer")
     end
 
-    it "returns bare 'refer' when no refer_call_id is available" do
-      sub = described_class.create(
-        refer_call_id: nil,
-        refer_to: "sip:carol@example.com"
-      )
-      expect(sub.event_header).to eq("refer")
+    it "rejects values that are not CSeq numbers" do
+      expect do
+        described_class.create(
+          refer_call_id: "abc123@example.com",
+          refer_to: "sip:carol@example.com",
+          refer_cseq: "42 REFER"
+        )
+      end.to raise_error(ArgumentError, /CSeq/)
     end
   end
 
@@ -107,7 +121,7 @@ RSpec.describe RSIP::ReferSubscription do
         refer_to: "sip:carol@example.com"
       )
       data = sub.notify_data(200, "OK")
-      expect(data).to eq("sipfrag: SIP/2.0 200 OK")
+      expect(data).to eq("SIP/2.0 200 OK\r\n")
     end
 
     it "generates sipfrag body with status code but no reason" do
@@ -116,16 +130,16 @@ RSpec.describe RSIP::ReferSubscription do
         refer_to: "sip:carol@example.com"
       )
       data = sub.notify_data(486)
-      expect(data).to eq("sipfrag: SIP/2.0 486 Busy Here")
+      expect(data).to eq("SIP/2.0 486 Busy Here\r\n")
     end
 
-    it "returns 'active' when no status is given" do
+    it "defaults to the provisional 100 Trying status" do
       sub = described_class.create(
         refer_call_id: "ref1@example.com",
         refer_to: "sip:carol@example.com"
       )
       data = sub.notify_data
-      expect(data).to eq("active")
+      expect(data).to eq("SIP/2.0 100 Trying\r\n")
     end
   end
 
@@ -245,23 +259,27 @@ RSpec.describe RSIP::ReferSubscription do
       expect(hash["expires"]).to eq(300)
     end
 
-    it "round-trips through the keyword constructor" do
-      h = RSIP::ReferSubscription.create(
+    it "preserves REFER correlation through a JSON state round-trip" do
+      sub = described_class.create(
         refer_call_id: "X",
         refer_to: "sip:b@x.com",
         referrer_call_id: "Y",
+        refer_cseq: 42,
         expires: 600
-      ).to_h
-      restored = RSIP::ReferSubscription.new(
-        refer_call_id: h["refer_call_id"],
-        refer_to: h["refer_to"],
-        referrer_call_id: h["referrer_call_id"],
-        expires: h["expires"],
-        state: h["state"].to_sym
-      )
-      expect(restored.refer_call_id).to eq(h["refer_call_id"])
-      expect(restored.refer_to).to eq(h["refer_to"])
-      expect(restored.expires).to eq(h["expires"])
+      ).done!
+      h = JSON.parse(JSON.dump(sub.to_h))
+      restored = described_class.from_h(h)
+
+      expect(h["refer_cseq"]).to eq(42)
+      expect(restored.to_h).to eq(h)
+      expect(restored.event_header).to eq("refer;id=42")
+    end
+
+    it "restores legacy state without using its Call-ID for correlation" do
+      restored = described_class.from_h(hash.reject { |key, _value| key == "refer_cseq" })
+
+      expect(restored.refer_call_id).to eq("Y1T2nL3")
+      expect(restored.event_header).to eq("refer")
     end
 
     it "handles nil referrer_call_id and expires" do

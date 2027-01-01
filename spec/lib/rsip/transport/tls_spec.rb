@@ -72,8 +72,9 @@ describe RSIP::Transport::TLS do
     begin
       transport = RSIP::Transport::TLS.new(:ssl_context => client_ctx)
       payload = "INVITE sip:bob@example.com SIP/2.0\r\nContent-Length: 0\r\n\r\n"
-      transport.send_message(payload, "127.0.0.1", port)
+      socket = transport.send_message(payload, "127.0.0.1", port)
       transport.close_all
+      socket.to_io.should be_closed
 
       Timeout.timeout(2) { server_thread.join }
       received.should == payload
@@ -89,6 +90,26 @@ describe RSIP::Transport::TLS do
         nil
       end
       server_thread.kill if server_thread.alive?
+    end
+  end
+
+  [:connect, :post_connection_check].each do |failure|
+    it "closes the underlying TCP socket when #{failure} fails" do
+      raw, writer = IO.pipe
+      ssl = double(:connect => nil, :post_connection_check => nil)
+      ssl.stub(:hostname=)
+      ssl.stub(:sync_close=)
+      ssl.stub(failure).and_raise(OpenSSL::SSL::SSLError, "TLS connection failed")
+      TCPSocket.stub(:new).and_return(raw)
+      OpenSSL::SSL::SSLSocket.stub(:new).and_return(ssl)
+
+      transport = described_class.new
+      -> { transport.connect("proxy.example.com", 5061) }
+        .should raise_error(OpenSSL::SSL::SSLError, "TLS connection failed")
+      raw.should be_closed
+    ensure
+      raw.close unless raw.closed?
+      writer.close
     end
   end
 

@@ -29,6 +29,10 @@ module RSIP
       # preference, so it sorts as the highest.
       DEFAULT_QVALUE = 1.0
 
+      # RFC 3261 Section 25: a qvalue outside 0 to 1, or one that is not a number,
+      # is not a preference at all, so it must not order the list.
+      INVALID_QVALUE = 0.0
+
       # RFC 3329 Section 2.3.1: the option tag that starts the agreement and the
       # header fields that carry it.
       SEC_AGREE = "sec-agree".freeze
@@ -69,11 +73,16 @@ module RSIP
       #
       # @param server_mechanisms [Array<Hash>] Security-Server list
       # @param client_mechanisms [Array<Hash>] Security-Client list
+      # RFC 3261 Section 25: a malformed qvalue is not a preference, so a
+      # mechanism carrying one is skipped rather than selected.
+      #
       # @return [Hash, nil] the chosen mechanism entry, or nil when the lists
-      #   share no mechanism
+      #   share no usable mechanism
       def select(server_mechanisms, client_mechanisms)
         known = Array(client_mechanisms).map { |mechanism| mechanism["mechanism"].to_s.downcase }
-        candidates = Array(server_mechanisms).select { |mechanism| known.include?(mechanism["mechanism"].to_s.downcase) }
+        candidates = Array(server_mechanisms).select do |mechanism|
+          mechanism["q"] != INVALID_QVALUE && known.include?(mechanism["mechanism"].to_s.downcase)
+        end
 
         candidates.max_by { |mechanism| mechanism["q"] }
       end
@@ -87,11 +96,15 @@ module RSIP
       #
       # @param verify_mechanisms [Array<Hash>] Security-Verify list
       # @param server_mechanisms [Array<Hash>] the server's own list
+      # RFC 3261 Section 25: a malformed qvalue cannot confirm a list, so a pair
+      # carrying one is treated as modified.
+      #
       # @return [Boolean] true when the verify list was not modified
       def verified?(verify_mechanisms, server_mechanisms)
         verify = Array(verify_mechanisms)
         server = Array(server_mechanisms)
         return false unless verify.size == server.size
+        return false if (verify + server).any? { |mechanism| mechanism["q"] == INVALID_QVALUE }
 
         verify.zip(server).all? do |ver, srv|
           ver["mechanism"].to_s.downcase == srv["mechanism"].to_s.downcase &&
@@ -110,12 +123,16 @@ module RSIP
       # @return [Array<RSIP::Message::Header::GenericHeader>] the same array
       def strip_sec_agree(headers_array)
         headers_array.reject! do |header|
-          next false unless REQUIRED_HEADERS.key?(header.key.to_s.downcase)
+          next false unless REQUIRED_HEADERS.key?(Header.canonical_name(header.key))
 
           remaining = header.value.to_s.split(/\s*,\s*/).reject do |value|
             value.strip.empty? || value.strip.downcase == SEC_AGREE
           end
-          header.value = remaining.join(", ") unless remaining.empty?
+          unless remaining.empty?
+            header.value = remaining.join(", ")
+            header.parsed = false
+            header.parsed_value = nil
+          end
           remaining.empty?
         end
 
@@ -191,13 +208,16 @@ module RSIP
         header
       end
 
+      # RFC 3261 Section 7.3.3: header field names are case-insensitive.
+      #
       # @param headers_array [Array<RSIP::Message::Header::GenericHeader>]
       # @param key [String] lowercase header field name
       # @param tag [String] option tag to look for
       # @return [Boolean] true when the header already carries the option tag
       def option_tag_present?(headers_array, key, tag)
+        canonical = Header.canonical_name(key)
         headers_array.any? do |header|
-          header.key.to_s.downcase == key &&
+          Header.canonical_name(header.key) == canonical &&
             header.value.to_s.split(/\s*,\s*/).any? { |value| value.strip.downcase == tag }
         end
       end
@@ -212,6 +232,20 @@ module RSIP
         [mechanism["mechanism"], *segments].join(";")
       end
 
+      # Returns the preference one entry states.
+      #
+      # RFC 3329 Section 2.2: a mechanism without "q" states no preference. A "q"
+      # RFC 3261 Section 25 does not allow states none either, and it must not
+      # read as the highest preference, so it reports {INVALID_QVALUE}.
+      #
+      # @param raw_q [String, nil] the "q" parameter as it appeared
+      # @return [Float] the qvalue, {DEFAULT_QVALUE}, or {INVALID_QVALUE}
+      def qvalue(raw_q)
+        return DEFAULT_QVALUE if raw_q.nil?
+
+        QVALUE_REGEXP.match?(raw_q.to_s) ? raw_q.to_f : INVALID_QVALUE
+      end
+
       # Adds a "q" key to a parsed mechanism entry.
       #
       # @param entry [Hash] entry from SecurityMechanismHeader
@@ -222,7 +256,7 @@ module RSIP
         {
           "mechanism" => entry["mechanism"],
           "params" => params,
-          "q" => (raw_q && QVALUE_REGEXP.match?(raw_q.to_s) ? raw_q.to_f : DEFAULT_QVALUE)
+          "q" => qvalue(raw_q)
         }
       end
     end

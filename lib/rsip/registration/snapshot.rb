@@ -4,7 +4,7 @@ module RSIP
     module Snapshot
       extend self # rubocop:disable Style/ModuleFunction -- RSIP namespace convention
 
-      VERSION = 2
+      VERSION = 3
       SUPPORTED_VERSIONS = [1, VERSION].freeze
 
       # RFC 3261 Section 10: restore only known registration states and obtain
@@ -14,8 +14,8 @@ module RSIP
         unless SUPPORTED_VERSIONS.include?(version)
           raise ArgumentError, "unsupported registration snapshot version: #{version.inspect}"
         end
-        if version == 1 && !hash["password"].nil? && password.nil?
-          raise ArgumentError, "version 1 snapshot carries a password; pass an explicit password: to migrate it"
+        if !hash["password"].nil? && password.nil?
+          raise ArgumentError, "snapshot carries a password; pass an explicit password: to migrate it"
         end
 
         value = hash["state"]

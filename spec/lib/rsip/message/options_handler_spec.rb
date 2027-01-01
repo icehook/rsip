@@ -78,6 +78,10 @@ describe RSIP::Message::OptionsHandler do
       response.headers_by_key("cseq").should_not be_empty
     end
 
+    it "does not copy request-only Max-Forwards" do
+      response.headers_by_key("max-forwards").should be_empty
+    end
+
     it "omits Contact header when not provided in capabilities" do
       response.headers_by_key("contact").should be_empty
     end
@@ -102,34 +106,48 @@ describe RSIP::Message::OptionsHandler do
     end
 
     it "uses custom Allow methods" do
-      allow_value = response.headers_by_key("allow").first.value
-      allow_value.should == "INVITE, BYE, OPTIONS"
+      response.headers_by_key("allow").first.parsed_value.object.should == custom_methods
     end
 
     it "uses custom Accept types" do
-      accept_value = response.headers_by_key("accept").first.value
-      accept_value.should include("text/plain")
+      response.headers_by_key("accept").first.parsed_value.object.should == custom_accept
     end
 
     it "uses custom Accept-Encoding" do
-      response.headers_by_key("accept-encoding").first.value.should == "gzip"
+      response.headers_by_key("accept-encoding").first.parsed_value.object.should == ["gzip"]
     end
 
     it "uses custom Accept-Language" do
-      response.headers_by_key("accept-language").first.value.should == "fr"
+      response.headers_by_key("accept-language").first.parsed_value.object.should == ["fr"]
     end
 
     it "includes Supported header when supported list is non-empty" do
-      response.headers_by_key("supported").first.value.should == "replaces"
+      response.headers_by_key("supported").first.parsed_value.object.should == ["replaces"]
     end
 
     it "includes Contact header when provided" do
-      response.headers_by_key("contact").should_not be_empty
-      response.headers_by_key("contact").first.value.should == "<sip:server@example.com>"
+      response.sip_uris_by_key("contact").map(&:full).should == ["sip:server@example.com"]
     end
   end
 
   describe ".build_response with string-keyed capabilities" do
+    it "omits an empty Allow list rather than sending a blank header" do
+      response = OptionsHandler.build_response(options_request, capabilities: { :allow => [] })
+
+      response.headers_by_key("allow").should be_empty
+    end
+
+    it "accepts comma-separated capability strings" do
+      response = OptionsHandler.build_response(
+        options_request,
+        capabilities: { :allow => "INVITE, BYE", "supported" => "100rel", :accept => "application/sdp, text/plain" }
+      )
+
+      response.headers_by_key("allow").first.parsed_value.object.should == %w[INVITE BYE]
+      response.headers_by_key("supported").first.parsed_value.object.should == ["100rel"]
+      response.headers_by_key("accept").first.parsed_value.object.should == ["application/sdp", "text/plain"]
+    end
+
     it "accepts string-keyed capabilities via indifferent access" do
       response = OptionsHandler.build_response(options_request, capabilities: {
         "allow" => %w[INVITE BYE]

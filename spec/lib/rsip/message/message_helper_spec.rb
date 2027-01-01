@@ -89,6 +89,20 @@ describe RSIP::Message::MessageHelper do
       parsed.headers_by_key("content-type").first.value.should == "text/plain"
     end
 
+    it "rejects multiline header values without rejecting multiline bodies" do
+      expect do
+        MessageHelper.build_message(
+          "sip:bob@example.com",
+          :body => "hello\nworld",
+          :from => "<sip:alice@example.com>;tag=a1",
+          :to => "<sip:bob@example.com>",
+          :call_id => "msg@example.com",
+          :cseq => 42,
+          :content_type => "text/plain\n charset=utf-8"
+        )
+      end.to raise_error(ArgumentError, /line break/)
+    end
+
     it "keeps explicit Content-Type when provided" do
       explicit = MessageHelper.build_message(
         "sip:bob@example.com",

@@ -10,7 +10,7 @@ module RSIP
   # so requiring it here made this whole entry point raise LoadError.
   if RUBY_VERSION < "3.3"
     raise LoadError,
-      "RSIP agent tier requires Ruby >= 3.3. Core parsing/messaging remains available on Ruby >= 2.4 via require \"rsip\"."
+      "RSIP agent tier requires Ruby >= 3.3. Core parsing/messaging remains available on Ruby >= 3.0 via require \"rsip\"."
   end
 
   begin

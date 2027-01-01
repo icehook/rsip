@@ -54,6 +54,8 @@ module RSIP
       # Follows the RFC 3263 Section 4 algorithm:
       # 1. Numeric IP target: return immediately with default/explicit port.
       # 2. Explicit port: A/AAAA lookups at that port (RFC 3263 Section 4.2).
+      #    With no transport parameter, a direct connection to the named host is
+      #    required (RFC 3263 Section 4.1), so SIP defaults to UDP and SIPS to TLS.
       # 3. Explicit transport parameter or SIPS scheme: SRV then A/AAAA fallback.
       # 4. NAPTR query: select transport from ordered NAPTR records (RFC 3263 Section 4.1).
       # 5. SRV fallback per supported transport then A/AAAA fallback.
@@ -80,22 +82,23 @@ module RSIP
         backend = options[:backend] || default_backend(options)
 
         if Resolv::AddressRegex =~ target
-          return [candidate(transport, target, uri.port || default_port(transport), :numeric_target)]
+          direct = transport || direct_transport(uri)
+          return [candidate(direct, target, uri.port || default_port(direct), :numeric_target)]
         end
 
         if uri.port
-          return host_candidates(backend, target, transport, uri.port.to_i, :explicit_port)
+          return host_candidates(backend, target, transport || direct_transport(uri), uri.port.to_i, :explicit_port)
         end
 
         if transport
-          return srv_or_host_candidates(backend, uri.schema, target, transport)
+          return srv_or_host_candidates(backend, uri.schema, target, transport, :naptr_srv)
         end
 
         naptr_candidates = candidates_from_naptr(backend, uri, target, options)
         return naptr_candidates unless naptr_candidates.empty?
 
         fallback_transports(uri, options).each do |fallback_transport|
-          candidates = srv_or_host_candidates(backend, uri.schema, target, fallback_transport)
+          candidates = srv_or_host_candidates(backend, uri.schema, target, fallback_transport, :srv)
           return candidates unless candidates.empty?
         end
 
@@ -139,6 +142,20 @@ module RSIP
         return nil if requested.empty?
 
         requested.to_sym
+      end
+
+      # Returns the default transport for a direct connection to the target
+      # host, used only when the URI names a port or numeric address.
+      #
+      # RFC 3263 Section 4: a SIP URI with an explicit port and no transport
+      # parameter is resolved with a direct lookup, not SRV; UDP is the
+      # baseline SIP transport (RFC 3261 Section 18.1). SIPS requires TLS
+      # (RFC 3261 Section 26.2.2). Ordinary discovery still runs NAPTR.
+      #
+      # @param uri [SIPURI] parsed SIP URI
+      # @return [Symbol] +:udp+ for sip, +:tls+ for sips
+      def direct_transport(uri)
+        uri.schema.to_s.downcase == "sips" ? :tls : :udp
       end
 
       # Returns the ordered list of transports to try when no explicit transport is set.
@@ -217,13 +234,16 @@ module RSIP
       # @param schema [String] URI schema ("sip" or "sips")
       # @param target [String] domain name
       # @param transport [Symbol] transport to use
+      # @param srv_source [Symbol] provenance tag for SRV results; +:srv+ for
+      #   ordinary discovery, +:naptr_srv+ when a NAPTR record selected the
+      #   replacement domain
       # @return [Array<Hash>] ordered candidates
-      def srv_or_host_candidates(backend, schema, target, transport)
+      def srv_or_host_candidates(backend, schema, target, transport, srv_source)
         service = schema.to_s.downcase == "sips" || transport == :tls ? "_sips" : "_sip"
         proto = TRANSPORT_TO_SRV[transport] || "_udp"
         srv_name = "#{service}.#{proto}.#{target}"
 
-        srv_candidates = records_to_candidates(backend.lookup_srv(srv_name), transport, :srv)
+        srv_candidates = records_to_candidates(backend.lookup_srv(srv_name), transport, srv_source)
         return srv_candidates unless srv_candidates.empty?
 
         host_candidates(backend, target, transport, default_port(transport), :host_fallback)

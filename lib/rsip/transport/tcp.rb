@@ -33,6 +33,11 @@ module RSIP
     #
     # @see RSIP::Transport::Manager for automatic transport selection and routing
     class TCP
+      # Framing reads the declared body length with the same rule the message parser
+      # uses, so a stream split and a strict parse cannot disagree about a body that
+      # repeats Content-Length (RFC 3261 Section 7.4.2).
+      require "rsip/message/framing"
+
       # Default buffer size for TCP readpartial. Tuned for SIP message throughput.
       DEFAULT_READ_SIZE = 4096
 
@@ -182,63 +187,38 @@ module RSIP
 
       private
 
-      private
-
-      def _build_socket(host, port)
-        require "socket"
-        TCPSocket.new(host, port)
-      end
-
-      def _connection_key(host, port)
-        "#{host}:#{port}"
-      end
-
-      def _buffer_for(socket)
-        @buffers[socket.object_id] ||= ""
-      end
-
-      def _extract_one_message(socket)
-        buffer = _buffer_for(socket)
-        header_end = buffer.index("\r\n\r\n")
-        return nil unless header_end
-
-        headers = buffer[0...header_end]
-        m = headers.match(/\A(?:.|\r|\n)*?\r\nContent-Length:\s*(\d+)\b/im)
-        content_length = m ? m[1].to_i : 0
-
-        total_size = header_end + 4 + content_length
-        return nil if buffer.bytesize < total_size
-
-        message = buffer.byteslice(0, total_size)
-        remaining = buffer.byteslice(total_size..-1)
-        @buffers[socket.object_id] = remaining ? remaining : ""
-        message
-      end
-
       # Extract one complete SIP message from the socket buffer.
       #
       # A SIP message consists of headers (terminated by \\r\\n\\r\\n) followed by
-      # Content-Length bytes of body. Returns the headers + body as a single string,
-      # or nil if not enough data has been accumulated yet.
+      # Content-Length (`l`) bytes of body. Header offsets and offsets into the
+      # stream are counted in bytes, never characters, so multibyte header
+      # values cannot shift a frame boundary (RFC 3261 Section 7.5).
+      #
+      # String#byteindex arrived in Ruby 3.2, and the gem installs on Ruby 3.0,
+      # so the separator is located in a binary view of the buffer instead: a
+      # binary String indexes by byte, which keeps the boundary correct for
+      # multibyte header values without depending on a newer core method.
       #
       # @param socket [Socket] the TCPSocket from which to extract
       # @return [String, nil] the complete message, or nil if incomplete
       def _extract_one_message(socket)
         buffer = _buffer_for(socket)
-        header_end = buffer.index("\r\n\r\n")
+        header_end = buffer.b.index("\r\n\r\n")
         return nil unless header_end
 
-        headers = buffer[0...header_end]
-        m = headers.match(/\A(?:.|\r|\n)*?\r\nContent-Length:\s*(\d+)\b/im)
-        content_length = m ? m[1].to_i : 0
+        declared = RSIP::Message::Framing.declared_content_length(buffer.byteslice(0, header_end))
+        # RFC 3261 Section 7.4.2: repeated Content-Length values that disagree declare no
+        # length, so the stream boundary is unknowable and the frame is refused rather
+        # than split at one of the two values.
+        if declared == false
+          raise RSIP::SIPError, "Conflicting Content-Length values in a framed message"
+        end
 
-        total_size = header_end + 4 + content_length
+        total_size = header_end + 4 + declared.to_i
         return nil if buffer.bytesize < total_size
 
-        message = buffer.byteslice(0, total_size)
-        remaining = buffer.byteslice(total_size..-1)
-        @buffers[socket.object_id] = remaining ? remaining : ""
-        message
+        @buffers[socket.object_id] = buffer.byteslice(total_size..-1).to_s
+        buffer.byteslice(0, total_size)
       end
 
       # Get or initialize the buffer for a socket.

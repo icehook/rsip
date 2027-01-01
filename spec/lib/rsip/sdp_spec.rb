@@ -443,6 +443,33 @@ describe RSIP::SDP::OfferAnswer, "RFC 3264 offer/answer" do
     end
   end
 
+  context "when the offer is inactive" do
+    let(:offer_body) { "#{offer_sendonly.sub("a=sendonly", "a=inactive")}\r\n" }
+
+    it "answers with inactive media" do
+      expect(RSIP::SDP.new(answer_sdp_str).direction_for_media(0)).to eq("inactive")
+    end
+
+    it "does not reactivate the stream with a direction override" do
+      answer = described_class.answer(
+        RSIP::SDP.new(offer_body), supported_codecs: [0, 8],
+        local_host: "203.0.113.5", direction: "sendrecv"
+      )
+      expect(RSIP::SDP.new(answer).direction_for_media(0)).to eq("inactive")
+    end
+  end
+
+  context "when the offer already rejects a supported audio stream" do
+    let(:offer_body) do
+      "#{offer_sendonly.sub("m=audio 20000", "m=audio 0")}\r\nm=audio 20002 RTP/AVP 0\r\n"
+    end
+
+    it "keeps the first port at zero and uses the local port for the next stream" do
+      sections = RSIP::SDP.new(answer_sdp_str).media_sections
+      expect(sections.map { |section| section[:port] }).to eq([0, 30000])
+    end
+  end
+
   context "when offer has video that the answerer does not support" do
     subject(:answer_str) do
       RSIP::SDP::OfferAnswer.answer(

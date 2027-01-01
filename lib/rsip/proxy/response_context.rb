@@ -43,12 +43,14 @@ module RSIP
         code = response.status_code.to_i
 
         if code >= 200 && code < 300
-          # RFC 3261 s.16.7: 2xx forwarded immediately; forking complete.
+          # RFC 3261 s.16.7: 2xx forwarded immediately; the branch that sent it
+          # is final, so it must not be cancelled and must not be re-selected.
           @two_xx_forwarded = true
+          mark_branch_completed(branch || branch_from(response))
           :forward_immediately
         elsif code >= 100 && code < 200
           # RFC 3261 s.16.7: forward first provisional per branch; absorb retransmissions.
-          branch_key = branch || :untagged
+          branch_key = branch || branch_from(response) || :untagged
           if @seen_provisional_branches.include?(branch_key)
             :absorb
           else
@@ -57,7 +59,7 @@ module RSIP
           end
         else
           # >= 300: final non-2xx; record branch and check if all are done.
-          mark_branch_completed(branch)
+          mark_branch_completed(branch || branch_from(response))
           all_branches_responded? ? :select_best : :absorb
         end
       end
@@ -90,6 +92,22 @@ module RSIP
       # @return [Boolean]
       def all_branches_responded?
         @completed_branches.size >= @target_count
+      end
+
+      # Extracts the branch parameter of the top Via header from a response.
+      #
+      # RFC 3261 Section 8.1.3.3: a proxy uses this branch to attribute the
+      # response to the branch that sent the forwarded request.
+      #
+      # @param response [SIPResponse]
+      # @return [String, nil] the branch, or nil when it cannot be determined
+      def branch_from(response)
+        response.headers_by_key("via").each do |header|
+          top = RSIP::Message::Header.split_header_values(header.value).first.to_s
+          match = top.match(/;branch\s*=\s*([^\s;,>]+)/i)
+          return match[1] if match
+        end
+        nil
       end
 
       # Returns true if a 2xx has already been forwarded (forking complete).

@@ -43,6 +43,46 @@ describe RSIP::Transport::TCP do
     parsed.should == message
   end
 
+  # RFC 3261 Section 7.4.2: a message that repeats Content-Length with two different
+  # values has no knowable body boundary. The framer must refuse it rather than split
+  # the stream at a length the message parser would reject.
+  it "refuses a frame whose Content-Length spellings disagree" do
+    message = "SIP/2.0 200 OK\r\nContent-Length: 9\r\nl: 3\r\n\r\nabc"
+
+    fake_socket = Class.new do
+      def initialize(chunks)
+        @chunks = chunks
+      end
+
+      def readpartial(_size)
+        raise EOFError if @chunks.empty?
+
+        @chunks.shift
+      end
+    end.new([message])
+
+    transport = RSIP::Transport::TCP.new
+
+    expect { transport.receive_message(fake_socket) }
+      .to raise_error(RSIP::SIPError, /Conflicting Content-Length/)
+  end
+
+  it "frames a compact length header with multibyte headers and body before the next message" do
+    body = "\u00E9"
+    message = "SIP/2.0 200 OK\r\nSubject: caf\u00E9\r\nL : #{body.bytesize}\r\n\r\n#{body}"
+    following = "SIP/2.0 204 No Content\r\nContent-Length: 0\r\n\r\n"
+    chunks = [message[0...-1], body + following]
+    socket = double
+    socket.stub(:readpartial) { chunks.empty? ? raise(EOFError) : chunks.shift }
+
+    transport = described_class.new
+
+    parsed = transport.receive_message(socket)
+    parsed.bytesize.should == message.bytesize
+    parsed.b.should == message.b
+    transport.receive_message(socket).should == following
+  end
+
   it "returns nil when EOF happens with no buffered data" do
     fake_socket = Class.new do
       def readpartial(_size)

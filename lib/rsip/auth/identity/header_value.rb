@@ -63,20 +63,17 @@ module RSIP
             )
           end
 
-          params = _parse_params(params_str)
+          params, counts = _parse_params(params_str)
           errors = []
 
-          # Reject duplicate info/alg/ppt parameters: _parse_params collapses
-          # repeats (last value wins), so a duplicate is detected by the raw
-          # parameter string rather than the collapsed hash.
+          # RFC 8224 Section 7 allows exactly one info, alg, and ppt parameter.
+          # _parse_params collapses repeats (last value wins), so a duplicate is
+          # reported from the key counts collected during the same pass.
           %w[info alg ppt].each do |name|
-            next unless params_str.match(/(?:\A|;)\s*#{name}\s*=/i)
+            next unless counts[name].to_i > 1
 
-            first_index = params_str.downcase.index("#{name}=")
-            if params_str.downcase.index("#{name}=", first_index + 1)
-              errors << "Duplicate #{name} parameter"
-              params.delete(name)
-            end
+            errors << "Duplicate #{name} parameter"
+            params.delete(name)
           end
 
           # Validate required info param
@@ -168,52 +165,61 @@ module RSIP
 
         # Parses semicolon-delimited parameters from an Identity header value.
         #
-        # Handles quoted and angle-bracketed values. Extension parameters are
-        # preserved as their raw string values.
+        # Handles quoted and angle-bracketed values, including escaped quotes,
+        # so separators inside either form stay part of the value. Extension
+        # parameters are preserved as their raw string values.
         #
         # @param params_str [String] the parameter portion of the header value
-        # @return [Hash] parameter key-value pairs (keys lowercase, values unquoted)
+        # @return [Array(Hash, Hash)] parameter key-value pairs (keys lowercase,
+        #   values unquoted) and the number of segments seen per normalized key
         def self._parse_params(params_str)
           result = {}
-          return result if params_str.nil? || params_str.strip.empty?
+          counts = Hash.new(0)
+          return [result, counts] if params_str.nil? || params_str.strip.empty?
 
           # Track bracket depth to handle angle brackets in parameter values
           depth = 0
+          quoted = false
+          escaped = false
           current_chars = []
 
           params_str.each_char do |c|
-            case c
-            when "<"
-              depth += 1
-              current_chars << "<"
-            when ">"
-              depth -= 1
-              current_chars << ">"
-            when ";"
-              if depth.zero?
-                _add_param(result, current_chars.join.strip)
-                current_chars = []
-              else
-                current_chars << ";"
-              end
+            if escaped
+              escaped = false
+              current_chars << c
+            elsif quoted && c == "\\"
+              escaped = true
+              current_chars << c
+            elsif c == "\""
+              quoted = !quoted
+              current_chars << c
+            elsif quoted || c != ";"
+              depth += 1 if !quoted && c == "<"
+              depth -= 1 if !quoted && c == ">"
+              current_chars << c
+            elsif depth.zero?
+              _add_param(result, counts, current_chars.join.strip)
+              current_chars = []
             else
               current_chars << c
             end
           end
 
-          _add_param(result, current_chars.join.strip) unless current_chars.empty?
+          _add_param(result, counts, current_chars.join.strip) unless current_chars.empty?
 
-          result
+          [result, counts]
         end
         private_class_method :_parse_params
 
-        # Adds a single key=value parameter to the result hash.
-        def self._add_param(result, segment)
+        # Adds a single key=value parameter to the result hash and its key count.
+        def self._add_param(result, counts, segment)
           return if segment.empty?
 
           key, value = segment.split("=", 2)
           k = key.strip.downcase
           return if k.empty?
+
+          counts[k] += 1
 
           if value
             v = value.strip
@@ -227,22 +233,34 @@ module RSIP
         end
         private_class_method :_add_param
 
-        # Finds the start of parameters (first semicolon outside angle brackets).
+        # Finds the start of parameters (first semicolon outside quotes and brackets).
         #
         # RFC 8224 permits angle-bracketed URIs in the info parameter, and those
-        # may contain semicolons (e.g., SIP URIs in extension params). This naive
-        # approach looks for the first semicolon that is not part of a JWS token
-        # (tokens have no semicolons) and not inside angle brackets.
+        # may contain semicolons (e.g., SIP URIs in extension params). Token
+        # substrings may themselves contain parameter-like text, so only a
+        # semicolon outside quotes and brackets starts the parameter list.
         #
         # @param raw [String] raw Identity value
         # @return [Integer, nil] index of the first parameter semicolon, or nil
         def self._find_params_start(raw)
           depth = 0
+          quoted = false
+          escaped = false
           raw.each_char.with_index do |c, i|
-            case c
-            when "<" then depth += 1
-            when ">" then depth -= 1
-            when ";" then return i if depth.zero?
+            if escaped
+              escaped = false
+            elsif quoted && c == "\\"
+              escaped = true
+            elsif c == "\""
+              quoted = !quoted
+            elsif quoted
+              next
+            elsif c == "<"
+              depth += 1
+            elsif c == ">"
+              depth -= 1
+            elsif c == ";" && depth.zero?
+              return i
             end
           end
           nil

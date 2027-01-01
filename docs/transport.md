@@ -103,7 +103,8 @@ end
 
 ### Transport Selection
 
-By default, the Manager selects transport based on message size:
+Selection order is the Request-URI `transport` parameter, then the `:transport` option, then the
+message size. `sips:` requests are secure only:
 
 ```ruby
 # Small message (<= max_udp_bytes) uses UDP
@@ -112,7 +113,15 @@ transport = manager.select_transport(small_invite)  # => :udp
 
 # Explicit override
 transport = manager.select_transport(invite, :transport => :tcp)  # => :tcp (forced)
+
+# A sips: target defaults to TLS and never falls back to a cleartext transport
+secure = RSIP::Message.parse("INVITE sips:alice@example.com SIP/2.0\r\nContent-Length: 0\r\n\r\n")
+manager.select_transport(secure)                       # => :tls
+manager.select_transport(secure, :transport => :udp)   # raises RSIP::SIPError
 ```
+
+A selection whose transport is not registered raises `RSIP::SIPError` before anything is sent. The
+default port is 5061 for TLS and 443 for WSS when the URI names none.
 
 ## RFC Compliance
 
@@ -123,7 +132,8 @@ transport = manager.select_transport(invite, :transport => :tcp)  # => :tcp (for
 - **Section 18.1.1** (UDP): The UDP class implements datagram transmission with MTU guard (1300
   bytes default).
 - **Section 18.1.2** (TCP): The TCP class implements persistent, framed messaging via
-Content-Length. The TLS class inherits that behavior over an OpenSSL socket.
+Content-Length, including the compact `l` form, counted in bytes rather than characters. The TLS
+class inherits that behavior over an OpenSSL socket.
 
 ### RFC 4168 - SCTP as a Transport for SIP
 
@@ -183,8 +193,16 @@ tcp.close_connection("proxy.example.com", 5061)
 tcp.close_all
 ```
 
-TCP detects complete messages using the `Content-Length` header. Partial reads are buffered
-per-socket automatically.
+TCP detects complete messages using the `Content-Length` header, in its long or compact `l` form.
+Partial reads are buffered per-socket automatically.
+
+The frame length comes from `RSIP::Message::Framing.declared_content_length`, the same rule a
+strict parse applies, so a stream split and a validated message cannot disagree. It reads logical
+header fields, so a length that a folded continuation line completes (`l:` followed by ` 12`) is
+honoured and a continuation of another field is never mistaken for one (RFC 3261 Section 7.3.1).
+A message that repeats `Content-Length` with two different values declares no length at all; the
+framer raises `RSIP::SIPError` rather than choosing one, because the next frame boundary would
+otherwise depend on which value the peer's parser used (RFC 3261 Section 7.4.2).
 
 ### TLS
 

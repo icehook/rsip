@@ -43,6 +43,14 @@ module RSIP
       QUOTED_KEYS = %w[username realm nonce uri cnonce response opaque].freeze
       private_constant :QUOTED_KEYS
 
+      # qop options this client answers, in preference order.
+      #
+      # RFC 7616 Section 3.4: the client picks one option from the server's
+      # offer, so a multi-value offer is answered with the first supported
+      # one, preferring +auth+ over the body-integrity form +auth-int+.
+      SUPPORTED_QOPS = %w[auth auth-int].freeze
+      private_constant :SUPPORTED_QOPS
+
       # Canonical key order for the Authorization header value per RFC convention.
       # @api private
       HEADER_KEY_ORDER = %w[username realm nonce uri algorithm qop nc cnonce response opaque].freeze
@@ -74,13 +82,14 @@ module RSIP
       #   Defaults to "00000001".  Callers that track nonce reuse should pass the
       #   current count.
       # @return [Hash{String => String}] response parameters
-      # @raise [ArgumentError] if the algorithm is not one of the supported values
+      # @raise [ArgumentError] if the algorithm is not one of the supported
+      #   values, or if an explicit +qop+ offer names no supported option
       def self.compute(challenge:, username:, password:, method:, uri:,
                        body: nil, cnonce: nil, nc: nil)
         realm     = challenge["realm"]
         nonce     = challenge["nonce"]
         algorithm = challenge["algorithm"] || "MD5"
-        qop       = challenge["qop"]
+        qop       = select_qop(challenge["qop"])
 
         nc     ||= "00000001"
         cnonce ||= SecureRandom.hex(8)
@@ -151,6 +160,34 @@ module RSIP
 
         "Digest #{parts.join(", ")}"
       end
+
+      # Selects the single qop option to answer with.
+      #
+      # RFC 7616 Section 3.4: +qop+ is a quoted, comma-separated list of
+      # options offered by the server; the client answers with exactly one. An
+      # absent +qop+ is the RFC 2069 legacy computation and yields +nil+; an
+      # explicit offer with no supported option raises instead of silently
+      # downgrading to that legacy computation.
+      #
+      # The offer may arrive quoted, as the header grammar defines it, or with
+      # the quotes already stripped by a challenge parser.
+      #
+      # @param offered [String, nil] the challenge +qop+ value or list
+      # @return [String, nil] +"auth"+, +"auth-int"+, or +nil+
+      # @raise [ArgumentError] when an explicit offer names no supported option
+      # @api private
+      def self.select_qop(offered)
+        return nil if offered.nil?
+
+        tokens = offered.to_s.delete_prefix("\"").delete_suffix("\"")
+                       .split(",").map { |token| token.strip.downcase }
+        selected = SUPPORTED_QOPS.find { |candidate| tokens.include?(candidate) }
+
+        return selected if selected
+
+        raise ArgumentError, "Unsupported digest qop: #{offered.inspect}"
+      end
+      private_class_method :select_qop
 
       # @api private
       def self.compute_ha1(username, realm, password, algorithm, nonce, cnonce)

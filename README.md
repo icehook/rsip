@@ -23,7 +23,7 @@ gem install rsip
 
 | Tier | Load | Ruby | Use for |
 | --- | --- | --- | --- |
-| Core | `require "rsip"` | 2.7 or later | Parsing, message building, and protocol state |
+| Core | `require "rsip"` | 3.0 or later | Parsing, message building, and protocol state |
 | Optional agent | `require "rsip/agent"` | 3.3 or later | Transport and user-agent lifecycle |
 
 The quick start uses only the core. For the agent, add the async gems to your application's

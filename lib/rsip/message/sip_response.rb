@@ -11,9 +11,10 @@ module RSIP
     #   response.reason       # => "OK"
     class SIPResponse
       # Header names that are copied from a request into its response.
-      # RFC 3261 Section 8.2.6.2
+      # RFC 3261 Section 8.2.6.2 requires all but Content-Length to be copied.
+      # RFC 3261 Section 20 Table 2 makes Max-Forwards request-only, so it is not copied.
       # @return [Array<String>]
-      BASE_HEADER_KEYS = %w[to from call-id cseq via max-forwards]
+      BASE_HEADER_KEYS = %w[to from call-id cseq via]
 
       # @return [String] raw SIP message string
       # @return [HashWithIndifferentAccess] parsed first-line heading

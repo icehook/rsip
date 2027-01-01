@@ -78,7 +78,8 @@ module RSIP
         strip_asserted(headers_array)
         return headers_array if identity.nil?
 
-        headers_array << Header.parse_line("#{ASSERTED_HEADER}: <#{identity_text(identity)}>")
+        uri = identity_uri(identity)
+        headers_array << Header.parse_line("#{ASSERTED_HEADER}: <#{uri.full}>")
         headers_array
       end
 
@@ -109,6 +110,10 @@ module RSIP
       # does not trust; "none" forbids any such removal. Without a Privacy header
       # the choice is local policy, and the RFC recommends keeping the values.
       #
+      # RFC 3323 Section 4.2: "none" forbids removal only as a lone priv-value, so
+      # a list that pairs it with "id" is malformed and "id" wins, matching
+      # {PrivacyService}.
+      #
       # @param trusted_next_hop [Boolean] whether the next hop is trusted
       # @param privacy_values [Array<String>] priv-values from the Privacy header
       # @return [Boolean]
@@ -116,7 +121,7 @@ module RSIP
         return true if trusted_next_hop
 
         values = Array(privacy_values).map { |value| value.to_s.downcase }
-        return true if values.include?(NO_PRIVACY)
+        return true if values == [NO_PRIVACY]
 
         !values.include?(ID_PRIVACY)
       end
@@ -153,18 +158,27 @@ module RSIP
                .filter_map { |entry| Parser.parse_address_of_record(entry) }
       end
 
+      # RFC 3261 Section 7.3.3: header field names are case-insensitive.
+      #
       # @param headers_array [Array<RSIP::Message::Header::GenericHeader>]
       # @param header_name [String] header field name
       # @return [Array<RSIP::Message::Header::GenericHeader>] the same array
       def strip_header(headers_array, header_name)
-        headers_array.reject! { |header| header.key.to_s.downcase == header_name.downcase }
+        canonical = Header.canonical_name(header_name)
+        headers_array.reject! { |header| Header.canonical_name(header.key) == canonical }
         headers_array
       end
 
       # @param identity [Object] URI or URI string
-      # @return [String] text form of the identity
-      def identity_text(identity)
-        identity.respond_to?(:full) ? identity.full : identity.to_s
+      # @return [RSIP::Message::SIPURI] the identity as a URI
+      # @raise [ArgumentError] when the identity is not a SIP or tel URI
+      def identity_uri(identity)
+        uri = identity.respond_to?(:full) ? identity : Parser.parse_address_of_record(identity.to_s.strip)
+        unless uri.is_a?(SIPURI) && IDENTITY_SCHEMES.include?(scheme_of(uri))
+          raise ArgumentError, "not a sip, sips, or tel identity: #{identity.inspect}"
+        end
+
+        uri
       end
 
       # @param value [Object] URI or URI string

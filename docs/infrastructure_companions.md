@@ -4,7 +4,7 @@ This explanation describes where persistence, job queues, and message brokers fi
 It is for developers operating more than one SIP worker or recovering state after a restart.
 
 RSIP does not include Redis, a database adapter, or a broker client. Infrastructure integration
-belongs in the application. The core loads on Ruby >= 2.7; the optional agent tier requires
+belongs in the application. The core loads on Ruby >= 3.0; the optional agent tier requires
 Ruby >= 3.3. See [the architecture reference](architecture_blueprint.md#two-tier-architecture)
 for loading boundaries.
 
@@ -63,8 +63,8 @@ restored.host  # => "example.com"
 ```
 
 Check the reconstruction API for the specific class. `Dialog.from_h` and
-`Registration::Client.from_h` accept their exported state. Version 2 registration snapshots
-omit the password and computed authorization. See the
+`Registration::Client.from_h` accept their exported state. Version 3 registration snapshots
+omit the password and computed authorization and record when the current grant started. See the
 [registration migration instructions](agent.md#registration-client-rfc-3261-section-10).
 A constructor accepting keyword arguments is not necessarily a snapshot loader.
 Do not assume every class accepts
@@ -80,18 +80,22 @@ condition variables from stored domain state.
 
 ### Registration snapshot migration
 
-`Registration::Client#to_h` writes version 2. The export omits the password and the computed
-authorization value, so a store does not hold a credential after a registration expires. Restore
-with the password from the application's credential store:
+`Registration::Client#to_h` writes version 3. The export omits the password and the computed
+authorization value, so a store does not hold a credential after a registration expires, and it
+records when the current grant started. Restore with the password from the application's
+credential store:
 
 ```ruby
 restored = RSIP::Registration::Client.from_h(snapshot, password: registration_password)
 replacement_snapshot = restored.to_h
 ```
 
-Version 1 snapshots are accepted. A version 1 snapshot that carries a password requires an
-explicit `password:` argument, and an unknown state or unsupported version raises `ArgumentError`.
-Restore never reuses a stored authorization value, so the next challenge is answered anew.
+Versions 1 through 3 are accepted. A snapshot that carries a password requires an explicit
+`password:` argument, and an unknown state or unsupported version raises `ArgumentError`.
+Restore never reuses a stored authorization value, so the next challenge is answered anew. An
+interrupted operation is not resumed: a snapshot taken during a refresh or an unregister restores
+as `:registered` while the recorded grant is unexpired and as `:unregistered` once it has run
+out, and one taken during a first registration restores as `:unregistered`.
 
 ### Ownership and concurrent updates
 

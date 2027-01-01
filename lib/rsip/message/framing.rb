@@ -9,6 +9,11 @@ module RSIP
     module Framing
       extend self
 
+      # Matches a Content-Length header line, in its long or compact ("l") form.
+      # RFC 3261 Section 7.5: "Content-Length" is abbreviated as "l"; Section 20
+      # makes header field names case-insensitive.
+      # @return [Regexp]
+      LENGTH_HEADER_REGEXP = /\A(?:content-length|l)\s*:\s*(\d+)\s*\z/i.freeze
       # CRLF line terminator as required by RFC 3261 Section 7.
       # RFC 3261 Section 7.1 and 7.2: all lines in a SIP message are terminated by CRLF.
       CRLF = "\r\n".freeze
@@ -56,6 +61,59 @@ module RSIP
         body
       end
 
+      # Returns the body length a header block declares.
+      #
+      # RFC 3261 Section 7.4.2: the message body is exactly as many octets as the
+      # Content-Length header names. A message that repeats the header with the same
+      # value declares one length; repeated headers that disagree declare nothing,
+      # because a framer that picked either value would split the stream differently
+      # from an element that picked the other.
+      #
+      # @param header_block [String] header lines, without the terminating empty line
+      # @return [Integer, nil] declared body octets, nil when every Content-Length
+      #   spelling agrees, false when the spellings disagree
+      def declared_content_length(header_block)
+        declared = nil
+
+        unfolded_fields(header_block).each do |field|
+          matched = LENGTH_HEADER_REGEXP.match(field)
+          next unless matched
+
+          value = matched[1].to_i
+          return false if declared && declared != value
+
+          declared = value
+        end
+
+        declared
+      end
+
+      # Returns the logical header fields of a header block.
+      #
+      # RFC 3261 Section 7.3.1: a line beginning with SP or HTAB continues the field
+      # above it, so "l:\r\n 12" declares a length of 12 and a continuation line is
+      # never a field of its own. This is the same unfolding the message parser
+      # applies, so a length found here is the length the parser will validate.
+      #
+      # @param header_block [String] header lines, without the terminating empty line
+      # @return [Array<String>] logical field lines, continuation whitespace collapsed
+      def unfolded_fields(header_block)
+        fields = []
+
+        header_block.to_s.split(/\r?\n/).each do |line|
+          if line.start_with?(" ", "\t")
+            next if fields.empty?
+
+            fields[-1] = "#{fields[-1]} #{line.strip}"
+          else
+            text = line.strip
+            fields << text unless text.empty?
+          end
+        end
+
+        fields
+      end
+
       # Validates the structural integrity of a raw SIP message string.
       # RFC 3261 Section 7.5: checks that the message is non-empty, has the
       # CRLF-CRLF header/body separator, has a Request-Line or Status-Line,
@@ -84,9 +142,14 @@ module RSIP
           raise SIPParserError.new("Missing Request-Line or Status-Line (RFC 3261 s.7.5)")
         end
 
-        content_length_line = lines.find { |l| l.match?(/\A(?:Content-Length|l)\s*:\s*\d+\s*\z/i) }
-        if content_length_line
-          declared = content_length_line.split(":", 2).last.strip.to_i
+        declared = declared_content_length(header_block)
+        if declared == false
+          raise SIPParserError.new(
+            "Conflicting Content-Length values (RFC 3261 s.7.4.2)"
+          )
+        end
+
+        if declared
           actual = body.to_s.bytesize
           unless declared == actual
             raise SIPParserError.new(

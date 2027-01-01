@@ -236,8 +236,10 @@ module RSIP
       # Generates an answer SDP from an offer SDP and local capabilities.
       #
       # RFC 3264 Section 6: generating the answer.
-      # RFC 3264 Section 8.2: rejecting a media stream by setting port to 0.
+      # RFC 3264 Section 8.2: rejecting a media stream by setting port to 0. A stream the
+      # offer already rejected (port 0) stays rejected at port 0, even when a codec overlaps.
       # RFC 3264 Section 6.1: the answer direction is the inverse of the offer direction.
+      # RFC 3264 Section 6.1: an inactive offer stays inactive regardless of +direction+.
       #
       # @param offer [RSIP::SDP] the parsed offer SDP
       # @param supported_codecs [Array<Integer>] locally supported RTP payload types
@@ -247,7 +249,8 @@ module RSIP
       # @param username [String] local username for the o= line (default "-")
       # @param session_id [String, nil] session ID for the o= line (default: generated)
       # @param direction [String, nil] override direction; when nil, the direction is
-      #   derived by inverting the offer direction per RFC 3264 Section 6.1
+      #   derived by inverting the offer direction per RFC 3264 Section 6.1. An
+      #   inactive offer always yields an inactive answer.
       # @return [String] raw SDP answer string with CRLF line endings
       def answer(offer, supported_codecs:, local_host:,
                  local_audio_port: 20000, local_video_port: 20002,
@@ -267,8 +270,9 @@ module RSIP
         offer.media_sections.each_with_index do |section, idx|
           offer_codecs  = section[:formats]
           common_codecs = offer_codecs & supported_codecs.map(&:to_i)
+          offer_direction = offer.direction_for_media(idx)
 
-          if common_codecs.empty?
+          if common_codecs.empty? || section[:port].zero?
             # RFC 3264 Section 8.2: reject the stream with port 0.
             lines << "m=#{section[:type]} 0 #{section[:proto]} #{offer_codecs.first || 0}"
             next
@@ -291,7 +295,12 @@ module RSIP
           end
 
           # RFC 3264 Section 6.1: invert offer direction for the answer.
-          answer_direction = direction || invert_direction(offer.direction_for_media(idx))
+          answer_direction =
+            if offer_direction == "inactive"
+              "inactive"
+            else
+              direction || invert_direction(offer_direction)
+            end
           lines << "a=#{answer_direction}" unless answer_direction == "sendrecv"
         end
 
@@ -309,6 +318,7 @@ module RSIP
         case offer_direction
         when "sendonly" then "recvonly"
         when "recvonly" then "sendonly"
+        when "inactive" then "inactive"
         else "sendrecv"
         end
       end

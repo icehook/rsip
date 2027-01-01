@@ -1,4 +1,5 @@
 require "spec_helper"
+require "socket"
 require "timeout"
 require "rsip/transport"
 require "rsip/transport/udp"
@@ -37,6 +38,21 @@ describe RSIP::Transport::UDP do
     ensure
       udp.close
     end
+  end
+
+  it "opens a fresh socket on first use after close" do
+    first = double(:addr => ["AF_INET", 5001, "localhost", "127.0.0.1"], :closed? => false)
+    first.stub(:bind)
+    first.should_receive(:close).once
+    second = double(:addr => ["AF_INET", 5002, "localhost", "127.0.0.1"], :closed? => false)
+    second.stub(:bind)
+    second.stub(:close)
+    UDPSocket.stub(:new).and_return(first, second)
+
+    receiver.local_address[:port].should == 5001
+    receiver.close
+    receiver.close
+    receiver.local_address[:port].should == 5002
   end
 
   it "exposes local bind host and port" do

@@ -4,7 +4,7 @@ include RSIP::Message
 
 describe RSIP::Message::PrackHelper do
   # Build a minimal reliable provisional response fixture.
-  def reliable_180(rseq: 988789, cseq_num: 1, method: "INVITE")
+  def reliable_180(rseq: 988789, cseq_num: 1, method: "INVITE", routing: [])
     raw = "SIP/2.0 180 Ringing\r\n" \
           "Via: SIP/2.0/UDP 192.0.2.10:5060;branch=z9hG4bK-prack1\r\n" \
           "From: <sip:alice@example.com>;tag=a1\r\n" \
@@ -13,6 +13,7 @@ describe RSIP::Message::PrackHelper do
           "CSeq: #{cseq_num} #{method}\r\n" \
           "RSeq: #{rseq}\r\n" \
           "Require: 100rel\r\n" \
+          "#{routing.map { |line| "#{line}\r\n" }.join}" \
           "Content-Length: 0\r\n\r\n"
     RSIP::Message.parse(raw)
   end
@@ -147,6 +148,33 @@ describe RSIP::Message::PrackHelper do
 
     it "sets Content-Length to zero (no body)" do
       prack.headers_by_key("content-length").first.value.to_i.should == 0
+    end
+
+    it "sets the Contact target and reverses the provisional Record-Route set" do
+      response = reliable_180(routing: [
+        "Record-Route: <sip:first.example.com;lr>, <sip:second.example.com;lr>",
+        "Record-Route: <sip:third.example.com;lr>",
+        "m: <sip:bob@device.example.com;transport=tcp>"
+      ])
+      routed = PrackHelper.build_prack(response, orig_invite, :cseq => 2)
+
+      routed.request_uri.full.should == "sip:bob@device.example.com;transport=tcp"
+      routed.headers_by_key("route").map(&:value).should == [
+        "<sip:third.example.com;lr>", "<sip:second.example.com;lr>", "<sip:first.example.com;lr>"
+      ]
+      routed.headers_by_key("record-route").should be_empty
+    end
+
+    it "uses the strict first hop as the Request-URI and appends the fallback target" do
+      response = reliable_180(routing: [
+        "Record-Route: <sip:loose.example.com;lr>, <sip:strict.example.com>"
+      ])
+      routed = PrackHelper.build_prack(response, orig_invite, :cseq => 2)
+
+      routed.request_uri.full.should == "sip:strict.example.com"
+      routed.headers_by_key("route").map(&:value).should == [
+        "<sip:loose.example.com;lr>", "<sip:bob@example.com>"
+      ]
     end
 
     it "raises ArgumentError when provisional has no RSeq header" do

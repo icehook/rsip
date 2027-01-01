@@ -57,6 +57,16 @@ module RSIP
       # @return [String] local address (host:port) stamped into Via headers
       attr_reader :sent_by
 
+      # Default port per transport used when neither the Request-URI nor the
+      # caller names one. RFC 3261 Section 26.2.2: SIPS/TLS uses 5061.
+      # RFC 7118 Section 5: SIP over WebSocket uses the WSS default port.
+      DEFAULT_PORTS = { :tls => 5061, :wss => 443 }.freeze
+      # Default port for cleartext transports. RFC 3261 Section 19.1.2.
+      DEFAULT_CLEARTEXT_PORT = 5060
+      # Transports that keep SIP traffic confidential. A sips: Request-URI is
+      # restricted to these (RFC 3261 Section 26.2.2).
+      SECURE_TRANSPORTS = %i[tls wss].freeze
+
       # Initialize a Transport Manager.
       #
       # @param transports [Hash] available transports, keyed by symbol. Example: {:udp => UDP.new, :tcp => TCP.new}
@@ -74,14 +84,27 @@ module RSIP
 
       # Select a transport for outbound transmission.
       #
-      # If options[:transport] is set, uses that transport (e.g., :tcp to force TCP).
-      # Otherwise selects based on message size: UDP if message fits within max_udp_bytes,
-      # TCP otherwise (RFC 3263 fallback logic).
+      # RFC 3261 Section 19.1: a sips: Request-URI requires TLS; the URI
+      # transport parameter names the transport (RFC 3263 Section 4.1).
+      # Selection order:
+      #
+      # 1. A sips: request routes over a secure transport only. A cleartext
+      #    URI transport parameter or :transport option raises RSIP::SIPError.
+      #    TLS is chosen when neither names a secure alternative (WSS allowed).
+      # 2. Otherwise a transport named by the URI transport parameter, then
+      #    the :transport option, wins.
+      # 3. Otherwise message size decides: UDP if it fits within max_udp_bytes,
+      #    TCP otherwise (RFC 3263 fallback logic).
+      #
+      # A selected transport that is not configured raises RSIP::SIPError before
+      # anything is sent.
       #
       # @param request [RSIP::Message::SIPRequest] the request to route
       # @param options [Hash] routing options
-      # @option options [Symbol] :transport explicit transport override (:udp, :tcp, :ws, :wss)
-      # @return [Symbol] the selected transport key (:udp, :tcp, :ws, :wss)
+      # @option options [Symbol] :transport explicit transport override (:udp, :tcp, :tls, :ws, :wss)
+      # @return [Symbol] the selected transport key (:udp, :tcp, :tls, :ws, :wss)
+      # @raise [RSIP::SIPError] if the target is secure-only and the transport is not,
+      #   or if the selected transport is not configured
       #
       # @example
       #   manager = Manager.new({:udp => ..., :tcp => ...}, :max_udp_bytes => 1300)
@@ -90,11 +113,22 @@ module RSIP
       #   selected = manager.select_transport(invite, :transport => :tcp)  # => :tcp (forced)
       def select_transport(request, options = {})
         options = (options || {}).with_indifferent_access
-        explicit = options[:transport]
-        return explicit.to_sym if explicit
+        selected = _requested_transport(request, options)
 
-        payload_size = request.to_sip_string.bytesize
-        payload_size > @max_udp_bytes ? :tcp : :udp
+        if _secure_request_uri?(request)
+          cleartext = [_transport_from_uri(request), _normalize_transport(options[:transport])]
+          refused = cleartext.compact.find { |transport| !SECURE_TRANSPORTS.include?(transport) }
+          raise RSIP::SIPError, "sips: request requires a secure transport, got #{refused}" if refused
+
+          selected ||= :tls
+        end
+
+        selected ||= request.to_sip_string.bytesize > @max_udp_bytes ? :tcp : :udp
+        unless @transports.key?(selected.to_s)
+          raise RSIP::SIPError, "Transport not configured: #{selected}"
+        end
+
+        selected
       end
 
       # Send an outbound request with Via stamping.
@@ -110,13 +144,16 @@ module RSIP
       # @param options [Hash] sending options
       # @option options [Symbol] :transport transport override
       # @option options [String] :host destination host (default from request URI)
-      # @option options [Integer] :port destination port (default from request URI or 5060)
+      # @option options [Integer] :port destination port (default from request URI, then
+      #   the selected transport's default: 5061 for TLS, 443 for WSS, 5060 otherwise)
       # @return [Hash] result with keys:
       #   - :transport (Symbol) the transport used
       #   - :request (RSIP::Message::SIPRequest) the stamped request
       #   - :host (String) the destination host
       #   - :port (Integer) the destination port
-      # @raise [RSIP::SIPError] if selected transport is not configured
+      # @raise [RSIP::SIPError] if selected transport is not configured, if a sips:
+      #   request would be sent in cleartext, or if the WSS transport is given a
+      #   non-secure URL
       #
       # @example
       #   result = manager.send_request(invite, :host => "proxy.example.com", :port => 5060)
@@ -125,7 +162,6 @@ module RSIP
         options = (options || {}).with_indifferent_access
         selected = select_transport(request, options)
         transport = @transports[selected]
-        raise RSIP::SIPError, "Transport not configured: #{selected}" unless transport
 
         stamped_request = RSIP::Proxy::ViaHelper.add_via(
           request,
@@ -134,10 +170,18 @@ module RSIP
         )
 
         payload = stamped_request.to_sip_string
-        host = options[:host] || stamped_request.request_uri.host
-        port = options[:port] || stamped_request.request_uri.port || 5060
+        # A WebSocket transport owns its endpoint; its URL is the routing target.
+        endpoint = _websocket_endpoint(selected, transport)
+        uri = stamped_request.request_uri
+        host = options[:host] || (endpoint && endpoint.host) || uri.host
+        port = options[:port] || (uri && uri.port) || (endpoint && endpoint.port) ||
+               DEFAULT_PORTS[selected] || DEFAULT_CLEARTEXT_PORT
 
-        if transport.respond_to?(:send_datagram)
+        if endpoint
+          raise RSIP::SIPError, "wss transport requires a wss:// URL, got #{endpoint}" unless endpoint.scheme == "wss"
+
+          transport.send_message(payload)
+        elsif transport.respond_to?(:send_datagram)
           transport.send_datagram(payload, host, port)
         else
           transport.send_message(payload, host, port)
@@ -245,6 +289,61 @@ module RSIP
       end
 
       private
+
+      # Returns the transport named by the Request-URI, else the :transport option.
+      #
+      # RFC 3263 Section 4.1: the URI transport parameter takes precedence.
+      #
+      # @param request [RSIP::Message::SIPRequest] the request to route
+      # @param options [Hash] routing options
+      # @return [Symbol, nil] normalized transport symbol
+      def _requested_transport(request, options)
+        _transport_from_uri(request) || _normalize_transport(options[:transport])
+      end
+
+      # Returns the transport named by the Request-URI transport parameter.
+      #
+      # RFC 3261 Section 19.1.1: URI parameter names are case-insensitive.
+      #
+      # @param request [RSIP::Message::SIPRequest] the request to route
+      # @return [Symbol, nil] normalized transport symbol, nil when the URI names none
+      def _transport_from_uri(request)
+        uri = request.request_uri
+        return unless uri
+
+        raw = uri.params.find { |name, _value| name.to_s.casecmp("transport").zero? }
+        _normalize_transport(raw && raw.last)
+      end
+
+      # Normalize a transport name to a symbol.
+      #
+      # @param raw [String, Symbol, nil] transport name
+      # @return [Symbol, nil] normalized transport symbol, nil when absent
+      def _normalize_transport(raw)
+        return if raw.nil? || raw.to_s.empty?
+
+        raw.to_s.downcase.to_sym
+      end
+
+      # True when the Request-URI uses the sips: scheme.
+      #
+      # @param request [RSIP::Message::SIPRequest] the request to route
+      # @return [Boolean]
+      def _secure_request_uri?(request)
+        uri = request.request_uri
+        uri ? uri.schema.to_s.casecmp("sips").zero? : false
+      end
+
+      # Returns the URI of a WebSocket-backed transport, or nil for other transports.
+      #
+      # @param selected [Symbol] the selected transport key
+      # @param transport [Object] the configured transport
+      # @return [URI::Generic, nil]
+      def _websocket_endpoint(selected, transport)
+        return unless selected == :wss && transport.respond_to?(:url) && transport.url
+
+        URI.parse(transport.url.to_s)
+      end
 
       # Map transport symbol to RFC 3261 Via protocol token.
       #

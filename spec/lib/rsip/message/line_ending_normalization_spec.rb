@@ -177,6 +177,15 @@ describe RSIP::Message, "line-ending normalization" do
       lf_msg = Message.parse(invite_lf)
       lf_msg.body.should == crlf_msg.body
     end
+
+    it "keeps the body bytes that follow a bare-LF blank line" do
+      body = ([0x00, 0xFF, 0x0D, 0x0A, 0x0D, 0x0A] + "body\nbytes".bytes).pack("C*")
+      raw = "MESSAGE sip:user@example.com SIP/2.0\nContent-Length: #{body.bytesize}\n\n".b + body
+      msg = Message.parse(raw, :strict => true)
+
+      msg.body.b.should == body
+      msg.serialize.b.should == "MESSAGE sip:user@example.com SIP/2.0\r\nContent-Length: #{body.bytesize}\r\n\r\n".b + body
+    end
   end
 
   # -- Minimal synthetic messages --------------------------------------------

@@ -67,6 +67,15 @@ RSpec.describe RSIP::Proxy::CancelGenerator do
       end
     end
 
+    it "cancels the pending sibling but not the branch that sent a 2xx" do
+      ctx = RSIP::Proxy::ResponseContext.new(req1, target_count: 2)
+      ctx.add_response(req1.build_sip_response(200))
+
+      cancels = described_class.generate_cancels(ctx, :forwarded_requests => forwarded_requests)
+
+      expect(cancels.map(&:transaction_id)).to eq([req2.transaction_id])
+    end
+
     context "when all branches are completed" do
       let(:ctx) { OpenStruct.new(:completed_branches => [branch1, branch2]) }
 

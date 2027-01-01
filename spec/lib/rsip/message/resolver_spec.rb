@@ -43,6 +43,26 @@ describe RSIP::Message::Resolver do
     backend.calls.should == []
   end
 
+  it "defaults numeric SIP and SIPS targets to UDP and TLS respectively without DNS" do
+    backend = FakeResolverBackend.new
+
+    sip = RSIP::Message::Resolver.resolve("sip:user@192.0.2.10", :backend => backend)
+    sips = RSIP::Message::Resolver.resolve("sips:user@192.0.2.10", :backend => backend)
+
+    sip.should == [{ :transport => "udp", :host => "192.0.2.10", :port => 5060, :source => "numeric_target" }]
+    sips.should == [{ :transport => "tls", :host => "192.0.2.10", :port => 5061, :source => "numeric_target" }]
+    backend.calls.should be_empty
+  end
+
+  it "uses UDP for a SIP hostname with an explicit port and bypasses NAPTR and SRV" do
+    backend = FakeResolverBackend.new(:a => { "example.com" => ["203.0.113.10"] })
+
+    candidates = RSIP::Message::Resolver.resolve("sip:user@example.com:5070", :backend => backend)
+
+    candidates.should == [{ :transport => "udp", :host => "203.0.113.10", :port => 5070, :source => "explicit_port" }]
+    backend.calls.should == [[:a, "example.com"], [:aaaa, "example.com"]]
+  end
+
   it "uses maddr target before host and falls back to host A/AAAA lookups" do
     backend = FakeResolverBackend.new(
       :a => {
@@ -73,6 +93,15 @@ describe RSIP::Message::Resolver do
     candidates.first[:transport].should == "tcp"
     candidates.first[:port].should == 5070
     candidates.first[:source].should == "explicit_port"
+  end
+
+  it "uses TLS and preserves a SIPS hostname's explicit port" do
+    backend = FakeResolverBackend.new(:a => { "example.com" => ["203.0.113.10"] })
+
+    candidates = RSIP::Message::Resolver.resolve("sips:user@example.com:5071", :backend => backend)
+
+    candidates.should == [{ :transport => "tls", :host => "203.0.113.10", :port => 5071, :source => "explicit_port" }]
+    backend.calls.should == [[:a, "example.com"], [:aaaa, "example.com"]]
   end
 
   it "forces tls for sips uri regardless of transport param" do
@@ -113,7 +142,8 @@ describe RSIP::Message::Resolver do
       }
     )
 
-    candidates = RSIP::Message::Resolver.resolve("sip:user@example.com", :backend => backend)
+    candidates = RSIP::Message::Resolver.resolve("sip:user@example.com", :backend => backend,
+                                                  :transport => :tcp)
 
     candidates.length.should == 1
     candidates.first[:host].should == "sip1.example.com"

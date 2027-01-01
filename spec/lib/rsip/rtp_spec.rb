@@ -27,6 +27,15 @@ describe RSIP::RTP do
       "#{header}world"
     end
 
+    let(:extension_data) { "\xA0\xB0\xC0\xD0".b }
+    # Raw trailing bytes off the wire; the odd final octet is sent by some stacks.
+    let(:padding_data) { "\x00\x00\x03".b }
+    let(:full_packet) do
+      header = [0xB2, 0x88, 0xd4, 0x31, 0x00, 0x03, 0x0d, 0x40, 0xca, 0xfe, 0xba, 0xbe].pack("C*")
+      csrc_ids.each { |id| header << [id].pack("N") }
+      header << [0xbede, 1].pack("n2") << extension_data << "world" << padding_data
+    end
+
     describe ".parse" do
       it "parses an RTP packet header and payload" do
         packet = RSIP::RTP::Packet.parse(binary_packet)
@@ -60,6 +69,49 @@ describe RSIP::RTP do
         packet.payload.should == "world"
       end
 
+      it "keeps the extension, padding, and payload separate using byte offsets" do
+        packet = RSIP::RTP::Packet.parse(full_packet.dup.force_encoding(Encoding::UTF_8))
+
+        packet.csrc.should == csrc_ids
+        packet.csrc_count.should == 2
+        packet.extension.should == 1
+        packet.extension_profile.should == 0xbede
+        packet.extension_data.bytes.should == extension_data.bytes
+        packet.padding.should == 1
+        packet.padding_data.should == padding_data
+        packet.payload.should == "world"
+        packet.serialize.should == full_packet
+      end
+
+      it "round-trips an empty extension and a packet with padding but no payload" do
+        raw = "\xB0".b + binary_packet.byteslice(1, 11) + "\x00\x00\x00\x00\x01".b
+        packet = RSIP::RTP::Packet.parse(raw)
+
+        packet.extension_profile.should == 0
+        packet.extension_data.should == "".b
+        packet.payload.should == "".b
+        packet.serialize.should == raw
+      end
+
+      it "rejects incomplete CSRC and extension sections" do
+        [
+          ["\x82".b + binary_packet.byteslice(1, 11), /CSRC/],
+          ["\x90".b + binary_packet.byteslice(1, 11) + "\xBE\xDE".b, /extension header/],
+          ["\x90".b + binary_packet.byteslice(1, 11) + [0xbede, 2].pack("n2") + extension_data, /extension data/]
+        ].each do |raw, reason|
+          -> { RSIP::RTP::Packet.parse(raw) }.should raise_error(ArgumentError, reason)
+        end
+      end
+
+      it "keeps the payload intact when the padding count reaches past the extension" do
+        raw = full_packet.byteslice(0, 35) + "\x03".b
+        packet = RSIP::RTP::Packet.parse(raw)
+
+        packet.payload.should == "world"
+        packet.padding_data.should == "\x00\x00\x03".b
+        packet.serialize.should == raw
+      end
+
       it "raises ArgumentError for data shorter than 12 bytes" do
         -> { RSIP::RTP::Packet.parse("\x80\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00") }
           .should raise_error(ArgumentError, /at least 12 bytes/)
@@ -80,6 +132,29 @@ describe RSIP::RTP do
       it "round-trips a marker+CSRC packet" do
         packet = RSIP::RTP::Packet.parse(multi_csrc_packet)
         packet.serialize.should == multi_csrc_packet
+      end
+
+      it "derives the optional header fields from their contents when not explicitly set" do
+        packet = RSIP::RTP::Packet.new(
+          marker: 1, payload_type: 8, sequence_number: 54321, timestamp: 200000,
+          ssrc: 0xcafebabe, csrc: csrc_ids, extension_profile: 0xbede,
+          payload: "world", extension_data: extension_data, padding_data: padding_data
+        )
+
+        packet.serialize.should == full_packet
+      end
+
+      it "rejects optional fields that cannot be encoded consistently" do
+        [
+          [{ csrc_count: 2, csrc: [1] }, /CSRC/],
+          [{ csrc: [1] * 16 }, /CSRC/],
+          [{ extension: 1 }, /extension/],
+          [{ extension_profile: 1, extension_data: "abc" }, /extension/],
+          [{ padding: 1 }, /padding/],
+          [{ padding: 0, padding_data: padding_data }, /padding/]
+        ].each do |attrs, reason|
+          -> { RSIP::RTP::Packet.new(attrs).serialize }.should raise_error(ArgumentError, reason)
+        end
       end
 
       it "serializes a newly constructed packet" do

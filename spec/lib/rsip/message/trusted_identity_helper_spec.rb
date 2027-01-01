@@ -75,6 +75,10 @@ describe RSIP::Message::TrustedIdentityHelper do
       expect(TrustedIdentityHelper.keep_asserted?(:trusted_next_hop => false, :privacy_values => ["id"])).to eq(false)
     end
 
+    it "honors id privacy for an untrusted next hop even when the list also contains none" do
+      expect(TrustedIdentityHelper.keep_asserted?(:trusted_next_hop => false, :privacy_values => %w[none ID])).to eq(false)
+    end
+
     it "keeps the identity when privacy is none or unrequested" do
       expect(TrustedIdentityHelper.keep_asserted?(:trusted_next_hop => false, :privacy_values => ["none"])).to eq(true)
       expect(TrustedIdentityHelper.keep_asserted?(:trusted_next_hop => false, :privacy_values => [])).to eq(true)

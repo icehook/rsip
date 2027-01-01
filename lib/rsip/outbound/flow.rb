@@ -1,4 +1,5 @@
 require "securerandom"
+require "time"
 
 module RSIP
   module Outbound
@@ -14,10 +15,10 @@ module RSIP
         @transport = options[:transport].to_sym
         @remote_host = options[:remote_host]
         @remote_port = options[:remote_port].to_i
-        @created_at = now
-        @last_activity_at = now
-        @failed = false
-        @failure_reason = nil
+        @created_at = epoch_time(options[:created_at]) || now
+        @last_activity_at = epoch_time(options[:last_activity_at]) || @created_at
+        @failed = options[:failed] == true
+        @failure_reason = options[:failed] == true ? options[:failure_reason] : nil
       end
 
       def touch!(now = nil)
@@ -59,6 +60,16 @@ module RSIP
 
       def generate_token
         "flow-#{SecureRandom.hex(16)}"
+      end
+
+      # to_h stores epoch seconds; accept those, a Time, or an ISO 8601 string.
+      def epoch_time(value)
+        case value
+        when nil then nil
+        when Time then value
+        when Numeric then Time.at(value)
+        else Time.parse(value.to_s)
+        end
       end
     end
   end

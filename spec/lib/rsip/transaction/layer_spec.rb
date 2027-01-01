@@ -2,6 +2,30 @@
 
 require "spec_helper"
 
+INVITE_200_MSG = [
+  "SIP/2.0 200 OK",
+  "Via: SIP/2.0/UDP pc33.atlanta.com;branch=z9hG4bKinvite001",
+  "To: Alice <sip:alice@atlanta.com>;tag=999",
+  "From: Alice <sip:alice@atlanta.com>;tag=123",
+  "Call-ID: callid-invite@pc33.atlanta.com",
+  "CSeq: 1 INVITE",
+  "Content-Length: 0",
+  "",
+  ""
+].join("\r\n")
+
+CANCEL_200_MSG = [
+  "SIP/2.0 200 OK",
+  "Via: SIP/2.0/UDP pc33.atlanta.com;branch=z9hG4bKinvite001",
+  "To: Alice <sip:alice@atlanta.com>;tag=999",
+  "From: Alice <sip:alice@atlanta.com>;tag=123",
+  "Call-ID: callid-invite@pc33.atlanta.com",
+  "CSeq: 1 CANCEL",
+  "Content-Length: 0",
+  "",
+  ""
+].join("\r\n")
+
 describe RSIP::Transaction::Layer do
   # ---------------------------------------------------------------------------
   # Helpers
@@ -162,13 +186,62 @@ describe RSIP::Transaction::Layer do
   end
 
   # ---------------------------------------------------------------------------
+  describe "transaction matching" do
+    let(:cancel_req) do
+      parse_request(INVITE_MSG.sub(/\AINVITE/, "CANCEL").sub("CSeq: 1 INVITE", "CSeq: 1 CANCEL"))
+    end
+    let(:ack_req) { parse_request(INVITE_MSG.sub(/\AINVITE/, "ACK").sub("CSeq: 1 INVITE", "CSeq: 1 ACK")) }
+
+    it "matches only the receiving side of each transaction" do
+      client = layer.create_client(register_req)
+      expect(layer.match_server(register_req)).to be_nil
+      server = layer.create_server(register_req)
+      expect(layer.match_client(register_200)).to equal(client)
+      expect(layer.match_server(register_req)).to equal(server)
+    end
+
+    it "does not match responses to a server transaction" do
+      layer.create_server(register_req)
+      expect(layer.match_client(register_200)).to be_nil
+    end
+
+    it "matches CANCEL responses to the CANCEL client transaction independently of INVITE" do
+      invite_client = layer.create_client(invite_req)
+      cancel_client = layer.create_client(cancel_req)
+
+      expect(cancel_req.transaction_id).to eq(invite_req.transaction_id)
+      expect(layer.match_client(parse_response(CANCEL_200_MSG))).to equal(cancel_client)
+      expect(layer.match_client(register_200)).to be_nil
+      expect(layer.match_client(parse_response(INVITE_200_MSG))).to equal(invite_client)
+    end
+
+    it "matches CANCEL retransmissions to CANCEL and ACK requests to INVITE" do
+      invite_server = layer.create_server(invite_req)
+
+      expect(layer.match_server(cancel_req)).to be_nil
+      cancel_server = layer.create_server(cancel_req)
+      expect(layer.match_server(cancel_req)).to equal(cancel_server)
+      expect(layer.match_server(ack_req)).to equal(invite_server)
+    end
+  end
+
+  # ---------------------------------------------------------------------------
   # 10. remove + active_count
   # ---------------------------------------------------------------------------
   describe "#remove" do
     it "deletes a transaction and decrements active_count" do
       layer.create_client(register_req, transport: :udp)
-      txn_id = register_req.transaction_id
+      txn_id = "client:#{register_req.transaction_id}"
       expect { layer.remove(txn_id) }.to change { layer.active_count }.from(1).to(0)
+    end
+
+    it "can remove one side using its registry key without removing the other" do
+      layer.create_client(register_req)
+      server = layer.create_server(register_req)
+      layer.remove("client:#{register_req.transaction_id}")
+
+      expect(layer.match_client(register_200)).to be_nil
+      expect(layer.match_server(register_req)).to equal(server)
     end
 
     it "is a no-op when the transaction ID is not present" do
@@ -193,7 +266,7 @@ describe RSIP::Transaction::Layer do
       layer.create_client(register_req, transport: :udp)
       layer.create_client(invite_req, transport: :udp)
       ids = layer.transaction_ids
-      expect(ids).to contain_exactly(register_req.transaction_id, invite_req.transaction_id)
+      expect(ids).to contain_exactly("client:#{register_req.transaction_id}", "client:#{invite_req.transaction_id}")
     end
 
     it "returns an empty array for a fresh layer" do

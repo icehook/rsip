@@ -149,6 +149,11 @@ describe RSIP::Transaction::NonInviteClient do
     end
 
     context "UDP transport" do
+      it "cancels both active timers before starting Timer K" do
+        expect(result.actions).to include({ type: :cancel_timer, name: :timer_e },
+                                          { type: :cancel_timer, name: :timer_f })
+      end
+
       it "starts Timer K at T4 (5000 ms)" do
         start_action = result.actions.find { |a| a[:type] == :start_timer }
         expect(start_action[:timer].interval_ms).to eq(T4)
@@ -157,6 +162,11 @@ describe RSIP::Transaction::NonInviteClient do
 
     context "TCP transport" do
       subject(:txn) { described_class.new(minimal_request, transport: :tcp) }
+
+      it "cancels Timer F without cancelling an unscheduled Timer E" do
+        expect(result.actions.select { |a| a[:type] == :cancel_timer })
+          .to eq([{ type: :cancel_timer, name: :timer_f }])
+      end
 
       it "starts Timer K at 0 ms" do
         start_action = result.actions.find { |a| a[:type] == :start_timer }
@@ -237,11 +247,10 @@ describe RSIP::Transaction::NonInviteClient do
   # ─── 10. Timer F fires → :terminated, report_timeout ────────────────────────
 
   describe "#timer_fired(:timer_f)" do
-    [:trying, :proceeding, :completed].each do |initial_state|
+    [:trying, :proceeding].each do |initial_state|
       context "in :#{initial_state}" do
         before do
           txn.receive_response(minimal_response(100)) if initial_state == :proceeding
-          txn.receive_response(minimal_response(200)) if initial_state == :completed
         end
 
         it "moves to :terminated" do
@@ -255,6 +264,18 @@ describe RSIP::Transaction::NonInviteClient do
         end
       end
     end
+  end
+
+  it "ignores late E and F events after a final response without ending Timer K's wait" do
+    txn.receive_response(minimal_response(180))
+    txn.receive_response(minimal_response(486))
+
+    %i[timer_e timer_f].each do |timer|
+      result = txn.timer_fired(timer)
+      expect(result.state).to eq(:completed)
+      expect(result.actions).to be_empty
+    end
+    expect(txn.timer_fired(:timer_k).state).to eq(:terminated)
   end
 
   # ─── 11. Timer K fires in :completed → :terminated ──────────────────────────

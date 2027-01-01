@@ -81,9 +81,21 @@ module RSIP
         end
 
         # Serializes this header to a "Key: value" string.
+        #
+        # RFC 3261 Section 7.3: header fields are single lines, so a value that
+        # still carries a line break cannot be written without splitting the
+        # header in two. Values folded in an inbound message are unfolded before
+        # they reach a header object.
+        #
         # @return [String, nil] serialized header line, or nil when key is absent
+        # @raise [ArgumentError] when the value contains a line break
         def serialize
-          "#{@key}: #{@value}" if @key
+          return unless @key
+
+          text = @value.to_s
+          raise ArgumentError, "#{@key} must not contain a line break" if text.include?("\r") || text.include?("\n")
+
+          "#{@key}: #{text}"
         end
 
         class << self

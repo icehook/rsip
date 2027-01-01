@@ -18,6 +18,9 @@ module RSIP
       NUMERIC_HEADER_REGEXP = /^\d+$/.freeze
       # Matches the "type/subtype" portion of a Content-Type value.
       CONTENT_TYPE_REGEXP = %r{^([^/\s]+)/([^;\s]+)}.freeze
+      # Matches a whole media type value: type/subtype plus optional parameters.
+      # RFC 3261 Section 25: media-type = m-type SLASH m-subtype *(SEMI m-parameter).
+      CONTENT_TYPE_FULL_REGEXP = %r{\A[^/\s]+/[^;\s]+(?:\s*;\s*[^=;,\s]+\s*=\s*(?:"[^"]*"|[^;\s]*))*\s*\z}.freeze
       # Matches each ";key=value" or ";key="value"" parameter in a Content-Type value.
       CONTENT_TYPE_PARAM_REGEXP = /;\s*([^=;\s]+)\s*=\s*(?:"([^"]*)"|((?:[^;\s"])*))/.freeze
       # Matches the scheme and parameters of a WWW-Authenticate or Authorization header.
@@ -1738,14 +1741,23 @@ module RSIP
       # RFC 3261 Section 7.3.3: Header field names are case-insensitive.
       # RFC 3261 Section 20: Compact forms map to their canonical equivalents.
       #
+      # RFC 3261 Section 7.3: a header field is one line, so text carrying a line
+      # break is not a header and is refused instead of being turned into one.
+      #
       # @param line [String, nil] raw header line (e.g., "Via: SIP/2.0/UDP host;branch=z9hG4bK77ef")
       # @param options [Hash] parsing options
       # @option options [Integer] :line_number position of this line in the raw message
       # @return [GenericHeader, nil] parsed header object, or nil for blank/malformed input
+      # @raise [ArgumentError] when +line+ contains a line break
       def parse_line(line, options = {})
         options = options.with_indifferent_access
 
         line_number = options[:line_number]
+        text = line.to_s
+        if text.include?("\r") || text.include?("\n")
+          raise ArgumentError, "header line must not contain a line break"
+        end
+
         m = line.match LINE_MATCH_REGEXP if line
 
         return if !m || m[1].blank?
@@ -1769,6 +1781,22 @@ module RSIP
       # @return [Array<GenericHeader>] the same array, sorted by ascending line_number
       def order_by_line_number(headers)
         headers.sort! { |x, y| x.line_number <=> y.line_number }
+      end
+
+      # Returns the canonical header field name for a header name or key.
+      #
+      # RFC 3261 Section 7.3.3: header field names are case-insensitive, and
+      # Section 20: the compact forms mean the same field as their long names.
+      # A name this registry does not know comes back downcased.
+      #
+      # @param key [String, Symbol, nil] header field name, long or compact form
+      # @return [String, nil] lowercase canonical name, nil when +key+ is nil
+      def canonical_name(key)
+        return if key.nil?
+
+        name = key.to_s.downcase
+        klass = STANDARD_FORMAT[name] || COMPACT_FORMAT[name]
+        klass ? klass.new(name).default_name.downcase : name
       end
     end
   end

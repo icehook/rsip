@@ -107,6 +107,25 @@ module RSIP
         @request_uri = Parser.value_to_sip_uri @heading[:uri]
       end
 
+      # Returns the Request-URI as it must be written on the wire.
+      #
+      # Oracle of the re-serialization contract: a target parsed from raw text keeps its
+      # original percent escapes ({SIPURI#wire_uri}); a target that could not be parsed
+      # (lenient mode) is returned as its raw request-target bytes; a request built by
+      # {.build} returns its constructed URI. Callers rebuilding a request from parts
+      # pass this value as the URI so the target survives unchanged.
+      #
+      # RFC 3261 Section 19.1.2: escaped octets in a Request-URI are component data.
+      # RFC 3261 Section 7.1: the Request-URI is sent verbatim in the Request-Line.
+      #
+      # @return [String, nil] serializable request target
+      def request_target
+        uri = @heading[:uri]
+        return (uri.is_a?(SIPURI) ? uri.wire_uri : uri.to_s) if uri
+
+        @heading[:raw_uri]
+      end
+
       # Returns all headers matching the given name.
       # Accepts both standard header names (e.g., "Via") and compact forms (e.g., "v").
       # Lookup is case-insensitive.
@@ -350,6 +369,9 @@ module RSIP
 
       # Serializes a SIP request from its component parts into a raw SIP string.
       # Overrides the Content-Length header value with +content_length_override+ when provided.
+      # Every Content-Length form is replaced by one header emitted at the
+      # first one's position; a recognized field name keeps its spelling. When no
+      # Content-Length is present, one is appended.
       #
       # @param start_line [String] the Request-Line (e.g., "INVITE sip:bob@example.com SIP/2.0")
       # @param headers [Array<GenericHeader>, nil] header objects to serialize
@@ -358,24 +380,55 @@ module RSIP
       # @return [String] complete raw SIP request string with CRLF framing
       def self.serialize_sip(start_line, headers, body_content, content_length_override = nil)
         lines = [start_line]
+        content_length_written = false
         (headers || []).each do |h|
           next unless h
-          if content_length_override && h.is_a?(Header::ContentLengthHeader)
-            lines << "#{h.key}: #{content_length_override}"
+          if content_length_override && content_length_identity(h) == "content-length"
+            next if content_length_written
+
+            content_length_written = true
+            lines << "#{content_length_key(h)}: #{content_length_override}"
           else
             lines << h.serialize
           end
         end
+        lines << "Content-Length: #{content_length_override}" if content_length_override && !content_length_written
 
         result = lines.join("\r\n") + "\r\n\r\n"
         if body_content && !body_content.empty?
-          result += body_content
+          if Encoding.compatible?(result, body_content)
+            result << body_content
+          else
+            result.force_encoding(Encoding::BINARY) << body_content.b
+          end
         end
         result
       end
 
+      # Groups the compact alias, the standard name, and typed Content-Length
+      # headers under one identity.
+      # RFC 3261 Section 7.3.3: compact forms name the same header field.
+      #
+      # @param header [GenericHeader, Object] header object
+      # @return [String] canonical lowercase name for the header class
+      def self.content_length_identity(header)
+        key = header.respond_to?(:key) ? header.key.to_s : ""
+        return "content-length" if key.casecmp?("l") || key.casecmp?("content-length")
+
+        header.respond_to?(:default_name) ? header.default_name.to_s.downcase : key.downcase
+      end
+
+      # @param header [GenericHeader] a Content-Length header
+      # @return [String] original recognized field name, or the standard name
+      def self.content_length_key(header)
+        key = header.key.to_s
+        key.casecmp?("l") || key.casecmp?("content-length") ? key : "Content-Length"
+      end
+
       # Serializes this request to a complete raw SIP string.
-      # Recalculates Content-Length to match the actual body bytesize.
+      # Emits exactly one Content-Length carrying the actual body bytesize, and writes the
+      # Request-URI through {#request_target} so an escaped or unparsed target is never lost.
+      # The in-memory headers are not modified; {.build} applies the same byte count there.
       #
       # @param options [Hash] serialization options
       # @option options [Boolean] :body (true) include body in output
@@ -384,8 +437,7 @@ module RSIP
         options = (options || {}).with_indifferent_access
         include_body = options.fetch(:body, true)
 
-        uri_str = @heading[:uri].is_a?(SIPURI) ? @heading[:uri].full : @heading[:uri].to_s
-        request_line = "#{@heading[:method]} #{uri_str} SIP/#{@heading[:version] || "2.0"}"
+        request_line = "#{@heading[:method]} #{request_target} SIP/#{@heading[:version] || "2.0"}"
 
         body_content = nil
         if include_body
@@ -415,16 +467,65 @@ module RSIP
       # @param body [String, nil] body content
       # @return [SIPRequest]
       def self.build(method, uri, version = "2.0", headers = [], body = nil)
-        request_uri = uri.is_a?(SIPURI) ? uri.full : uri.to_s
+        request_uri = uri.is_a?(SIPURI) ? uri.wire_uri : uri.to_s
         top = "#{method} #{request_uri} SIP/#{version}"
 
         body_content = body ? body.to_s : nil
+        content_length = body_content && !body_content.empty? ? body_content.bytesize : 0
 
-        data = serialize_sip(top, headers, body_content)
+        data = serialize_sip(top, headers, body_content, content_length)
+        headers = _with_content_length(headers, content_length)
 
-        heading = Parser.parse_request_line(top) || {}.with_indifferent_access
+        heading = Parser.parse_request_line(top) || { method: method, uri: nil, version: version, raw_uri: request_uri }.with_indifferent_access
 
         new data, heading, headers
+      end
+
+      # Returns a headers array in which every Content-Length form is one header whose
+      # value is +content_length+. The surviving header is the first one found, whatever
+      # its spelling; the array is reused unchanged when it already holds exactly one
+      # correct header, and the caller's header objects are never mutated.
+      #
+      # @param headers [Array<GenericHeader>, nil] headers to normalize
+      # @param content_length [Integer] body byte count to record
+      # @return [Array<GenericHeader>] headers matching +content_length+
+      def self._with_content_length(headers, content_length)
+        current = headers || []
+        kept = nil
+        duplicates = false
+        current.each do |header|
+          next unless content_length_identity(header) == "content-length"
+
+          if kept
+            duplicates = true
+          else
+            kept = header
+          end
+        end
+
+        if kept.nil?
+          return current + [Header::ContentLengthHeader.new("Content-Length", content_length.to_s)]
+        end
+
+        key = content_length_key(kept)
+        value = content_length.to_s
+        return current if !duplicates && kept.is_a?(Header::ContentLengthHeader) && kept.key == key && kept.value == value
+
+        replacement = Header::ContentLengthHeader.new(key, value)
+        replacement.line_number = kept.line_number if kept.respond_to?(:line_number=)
+        result = []
+        placed = false
+        current.each do |header|
+          if content_length_identity(header) == "content-length"
+            next if placed
+
+            placed = true
+            result << replacement
+          else
+            result << header
+          end
+        end
+        result
       end
 
       private

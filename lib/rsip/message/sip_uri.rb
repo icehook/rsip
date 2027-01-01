@@ -21,7 +21,7 @@ module RSIP
       attr_accessor :attributes
 
       # @param attributes [Hash] URI component hash; keys: :schema, :user, :password,
-      #   :host, :port, :params, :headers, :full
+      #   :host, :port, :params, :headers, :full, :wire
       def initialize(attributes = {})
         @attributes = attributes.with_indifferent_access
       end
@@ -104,6 +104,20 @@ module RSIP
         a << "?#{h}" unless h.blank?
         a.compact!
         @attributes[:full] = !a.blank? ? a.join : ""
+        @attributes.delete(:wire)
+      end
+
+      # Returns the URI spelling to place on the wire.
+      #
+      # For a URI parsed from raw text this is the text exactly as received, with its
+      # original percent escapes intact, so re-serializing never reinterprets an
+      # escaped delimiter (RFC 3261 Section 19.1.2). Parsing and {#regenerate} replace
+      # it with {#full}, and a manually constructed URI has none, so those return
+      # {#full}.
+      #
+      # @return [String, nil] original escaped URI text, or {#full} for a built URI
+      def wire_uri
+        @attributes[:wire] || full
       end
 
       # Returns the full URI string as originally parsed or rebuilt by {#build_full!}.

@@ -1,8 +1,9 @@
 require "spec_helper"
 
 RSpec.describe RSIP::Proxy::ResponseContext do
-  def make_response(status)
-    RSIP::Message::SIPResponse.build("2.0", status, [])
+  def make_response(status, via: nil)
+    headers = via ? [RSIP::Message::Header.parse_line("Via: #{via}")] : []
+    RSIP::Message::SIPResponse.build("2.0", status, headers)
   end
 
   describe "#initialize" do
@@ -17,6 +18,36 @@ RSpec.describe RSIP::Proxy::ResponseContext do
     it "returns :forward_immediately for a 2xx response" do
       ctx = described_class.new(nil)
       expect(ctx.add_response(make_response(200))).to eq(:forward_immediately)
+    end
+
+    it "completes a successful branch without completing its pending sibling" do
+      ctx = described_class.new(nil, target_count: 2)
+      expect(ctx.add_response(make_response(200), branch: "z9hG4bK1")).to eq(:forward_immediately)
+      expect(ctx.completed_branches).to eq(["z9hG4bK1"])
+      expect(ctx.all_branches_responded?).to be(false)
+
+      ctx.add_response(make_response(487), branch: "z9hG4bK2")
+      expect(ctx.all_branches_responded?).to be(true)
+    end
+
+    it "infers provisional and final response branches from the top Via" do
+      ctx = described_class.new(nil, target_count: 2)
+      first = "SIP/2.0/UDP proxy.example.com;BRANCH=z9hG4bK1, SIP/2.0/UDP ua.example.com;branch=z9hG4bK-upstream"
+      second = "SIP/2.0/UDP proxy.example.com;branch=z9hG4bK2, SIP/2.0/UDP ua.example.com;branch=z9hG4bK-upstream"
+
+      expect(ctx.add_response(make_response(180, via: first))).to eq(:forward_immediately)
+      expect(ctx.add_response(make_response(183, via: first))).to eq(:absorb)
+      expect(ctx.add_response(make_response(180, via: second))).to eq(:forward_immediately)
+      expect(ctx.add_response(make_response(404, via: first))).to eq(:absorb)
+      expect(ctx.add_response(make_response(486, via: second))).to eq(:select_best)
+    end
+
+    it "does not infer a branch from a downstream Via entry" do
+      ctx = described_class.new(nil, target_count: 2)
+      via = "SIP/2.0/UDP proxy.example.com, SIP/2.0/UDP ua.example.com;branch=z9hG4bK-upstream"
+
+      expect(ctx.add_response(make_response(404, via: via))).to eq(:absorb)
+      expect(ctx.completed_branches).not_to include("z9hG4bK-upstream")
     end
 
     it "returns :forward_immediately for a first 1xx response" do

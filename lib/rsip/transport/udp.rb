@@ -120,15 +120,13 @@ module RSIP
 
       # Close the UDP socket and clean up resources.
       #
-      # After closing, the next send/receive will re-open the socket.
-      # Safe to call multiple times.
+      # After closing, the next send/receive re-opens the socket on the same
+      # bind address. Safe to call multiple times.
       #
       # @return [void]
       def close
-        return unless @socket
-        return if @socket.closed?
-
-        @socket.close
+        socket, @socket = @socket, nil
+        socket.close if socket && !socket.closed?
       end
 
       private

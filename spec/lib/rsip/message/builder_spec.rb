@@ -34,6 +34,30 @@ describe "SIP Message Builder and Parser Extensions" do
       req.body.should == body
     end
 
+    it "stores and serializes one authoritative byte count for a non-ASCII body" do
+      body = "caf\u00e9\r\n"
+      compact = Header::GenericHeader.new("L", "1")
+      canonical = Header::ContentLengthHeader.new("X-Length", "2")
+      standard = Header::GenericHeader.new("CONTENT-LENGTH", "3")
+      headers = [compact, canonical, standard]
+
+      req = SIPRequest.build("MESSAGE", "sip:user@example.com", "2.0", headers, body)
+      reparsed = Message.parse(req.serialize, :strict => true)
+
+      req.headers.map(&:serialize).should == ["L: #{body.bytesize}"]
+      req.headers_by_key("content-length").map(&:value).should == [body.bytesize.to_s]
+      reparsed.headers.map(&:serialize).should == ["L: #{body.bytesize}"]
+      reparsed.body.should == body
+      headers.map(&:value).should == %w[1 2 3]
+    end
+
+    it "inserts one zero Content-Length when no body or length is supplied" do
+      req = SIPRequest.build("OPTIONS", "sip:example.com")
+
+      req.headers_by_key("content-length").map(&:value).should == ["0"]
+      req.serialize.should == "OPTIONS sip:example.com SIP/2.0\r\nContent-Length: 0\r\n\r\n"
+    end
+
     it "produces serialized data that can be re-parsed" do
       to_header = Header::ToHeader.new("To", "<sip:user@example.com>")
       req = SIPRequest.build("REGISTER", "sip:example.com", "2.0", [to_header])
@@ -197,6 +221,71 @@ describe "SIP Message Builder and Parser Extensions" do
       s = req.to_sip_string
       s.should include("REGISTER sip:example.com SIP/2.0")
       s.should include("To:")
+    end
+
+    it "preserves the escaped request target while keeping the decoded URI accessor" do
+      target = "sip:sales%40desk@example.com;label=a%3Bb?subject=a%26b"
+      raw = "OPTIONS #{target} SIP/2.0\r\nContent-Length: 0\r\n\r\n"
+      req = Message.parse(raw)
+
+      req.request_uri.full.should == "sip:sales@desk@example.com;label=a;b?subject=a&b"
+      req.request_uri.user.user.should == "sales@desk"
+      req.to_sip_string.should == raw
+      SIPRequest.build(req.method, req.request_uri).serialize.should == raw
+    end
+
+    it "preserves lenient request targets that cannot be parsed as SIP URIs" do
+      ["*", "urn:example:device%2Fname", "sip:alice%@example.com"].each do |target|
+        raw = "OPTIONS #{target} SIP/2.0\r\nContent-Length: 0\r\n\r\n"
+        req = Message.parse(raw)
+
+        req.request_uri.should be_nil
+        req.request_target.should == target
+        req.to_sip_string.should == raw
+        SIPRequest.build("OPTIONS", target).to_sip_string.should == raw
+      end
+    end
+
+    it "returns the serializable request target for parsed and unparsed targets" do
+      escaped = "sip:sales%40desk@example.com;label=a%3Bb"
+      parsed = Message.parse("OPTIONS #{escaped} SIP/2.0\r\nContent-Length: 0\r\n\r\n")
+      unparsed = Message.parse("OPTIONS * SIP/2.0\r\nContent-Length: 0\r\n\r\n")
+
+      parsed.request_target.should == escaped
+      unparsed.request_target.should == "*"
+      SIPRequest.build("OPTIONS", parsed.request_target).to_sip_string.should == parsed.to_sip_string
+      SIPRequest.build("OPTIONS", unparsed.request_target).to_sip_string.should == unparsed.to_sip_string
+    end
+
+    it "raises SIPParserError in strict mode for a malformed escape" do
+      raw = "OPTIONS sip:alice%@example.com SIP/2.0\r\nContent-Length: 0\r\n\r\n"
+
+      lambda { Message.parse(raw, :strict => true) }.should raise_error(RSIP::SIPParserError)
+    end
+
+    it "replaces stale length aliases in rebuilt output without mutating the source" do
+      body = [0x00, 0xFF, 0x0D, 0x0A, 0x0D, 0x0A, 0x61, 0x62, 0x63].pack("C*")
+      raw = "MESSAGE sip:user@example.com SIP/2.0\r\n\r\n".b + body
+      heading = Parser.parse_request_line("MESSAGE sip:user@example.com SIP/2.0")
+      headers = [Header::GenericHeader.new("Content-Length", "1"), Header::GenericHeader.new("l", "2")]
+      req = SIPRequest.new(raw, heading, headers)
+
+      rebuilt = Message.parse(req.to_sip_string, :strict => true)
+      rebuilt.body.should == body
+      rebuilt.headers.map(&:serialize).should == ["Content-Length: #{body.bytesize}"]
+
+      omitted = Message.parse(req.to_sip_string(:body => false), :strict => true)
+      omitted.body.to_s.should be_empty
+      omitted.headers.map(&:serialize).should == ["Content-Length: 0"]
+      req.headers.map(&:value).should == %w[1 2]
+    end
+
+    it "inserts Content-Length when rebuilding a request that did not declare it" do
+      req = Message.parse("MESSAGE sip:user@example.com SIP/2.0\r\n\r\nhello")
+      rebuilt = Message.parse(req.to_sip_string, :strict => true)
+
+      rebuilt.headers_by_key("content-length").map(&:value).should == ["5"]
+      rebuilt.body.should == "hello"
     end
 
     it "round-trips a message with a body" do

@@ -54,6 +54,13 @@ describe RSIP::Message::SIPRequest do
     sr.should be_an_instance_of(SIPResponse)
   end
 
+  it "omits request-only Max-Forwards from built responses" do
+    sr = Message.parse(INVITE).build_sip_response(200)
+
+    sr.headers_by_key("max-forwards").should be_empty
+    %w[via from to call-id cseq].each { |key| sr.headers_by_key(key).should_not be_empty }
+  end
+
   it "can build sip_response with_additional headers" do
     key = "Additional-Header"
     header = RSIP::Message::Header::GenericHeader.new(key, "additional header")
