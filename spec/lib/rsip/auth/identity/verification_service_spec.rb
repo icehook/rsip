@@ -179,6 +179,37 @@ RSpec.describe RSIP::Auth::Identity::VerificationService do
   def request_from_raw(raw)
     RSIP::Message.parse(raw)
   end
+  describe "wire-level negative paths" do
+    it "returns dest_mismatch when the To header is swapped on the wire" do
+      tampered = signed_request.serialize.sub(
+        "To: <sip:12125551213@example.com>",
+        "To: <sip:19995550000@example.com>"
+      )
+      expect(tampered).not_to eq(signed_request.serialize)
+      swapped = request_from_raw(tampered)
+
+      result = verify(swapped)
+
+      expect(result.valid).to eq(false)
+      expect(result.code).to eq("dest_mismatch")
+      expect(result.status_code).to eq(438)
+    end
+
+    it "returns invalid_identity_header for a structurally broken Identity header" do
+      tampered = signed_request.serialize.sub(
+        /Identity: .+\r\n/,
+        "Identity: ~.~.~\r\n"
+      )
+      expect(tampered).not_to eq(signed_request.serialize)
+      broken = request_from_raw(tampered)
+
+      result = verify(broken)
+
+      expect(result.valid).to eq(false)
+      expect(result.code).to eq("invalid_identity_header")
+      expect(result.status_code).to eq(438)
+    end
+  end
   describe "forged-token callback suppression" do
     it "does not invoke the SPC authorization callback for a forged token" do
       callback_calls = []
@@ -202,5 +233,4 @@ RSpec.describe RSIP::Auth::Identity::VerificationService do
       expect(callback_calls).to be_empty
     end
   end
-
 end
