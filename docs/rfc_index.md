@@ -100,6 +100,39 @@ No RFC in this repository is implemented end to end.
 | [8588](https://www.rfc-editor.org/rfc/rfc8588) | PASSporT Extension for SHAKEN | **Substantial** | `lib/rsip/auth/identity/passport.rb` | `shaken` profile, attestation levels A/B/C, and `origid` validation. |
 | [8226](https://www.rfc-editor.org/rfc/rfc8226) | Secure Telephone Identity Credentials: Certificates | **Partial** | `lib/rsip/auth/identity/certificate_validator.rb`, `lib/rsip/agent/identity/credential_fetcher.rb` | X.509 path and extension checks, TNAuthList matching, application SPC authorization, and OCSP/CRL retrieval. Trust anchors and policy are caller-supplied. |
 
+### STIR/SHAKEN public testing references
+
+Non-RFC material used as the testing and framework context for the Identity
+implementation. The ATIS framework documents and testbed are member/paid
+publications; the links below are the publicly accessible entry points.
+
+- **ATIS-1000074.v003** (joint ATIS/SIP Forum standard, approved August 16,
+  2022): SHAKEN framework. Defines STI-AS/STI-VS/STI-PA/STI-CR/STI-CA roles,
+  A/B/C attestation levels, the `shaken` PASSporT extension claims, certificate
+  extension checks (ATIS-1000080 Clauses 6.3.5.1 and 6.4.1), and 438
+  "Invalid Identity Header" handling when extension claims are missing.
+  Public copy: [SIP Forum TWG-10 download](https://sipforum.org/download/sip-forum-twg-10-signature-based-handling-of-asserted-information-using-tokens-shaken-pdf?wpdmdl=2813).
+- **ATIS Robocalling Testbed** (hosted in the Neustar Trust Lab): multi-vendor
+  STI-AS/STI-VS interoperability against the IPNNI Task Force STI test plan
+  (IPNNI-2018-00055R000, member document). Public evidence is dated 2017-2023
+  (vendor interop notes); current testbed status was not verified. Notes are public, for
+  example [Ribbon's STI qualification note](https://publicdoc.rbbn.com/display/IOT/Ribbon+STI+qualification+on+ATIS+Testbed+%3A+Interoperability+Note),
+  which shows SBC-to-PSX HTTPS-triggered signing and verification call flows.
+- **SIPp** ([github.com/SIPp/sipp](https://github.com/SIPp/sipp)): open-source
+  SIP test tool and traffic generator with native STIR/SHAKEN signing. The
+  Sipfront-contributed `[identity x5u=... attest="B" origtn=... desttn=...
+  keypath=...]` scenario keyword generates the `Identity` header (PASSporT over
+  ES256) inside a `<send>`; numbers can be injected from CSV fields
+  (`origtn_file`/`origtn_field`, `desttn_file`/`desttn_field`). Useful for
+  wire-side negative testing of RSIP's verification paths: mismatched
+  From/To numbers, stale `iat`, wrong attestation, missing extension claims.
+  [Feature write-up](https://sipfront.com/blog/2021/04/stir-shaken-authorization).
+- **libstirshaken** ([github.com/signalwire/libstirshaken](https://github.com/signalwire/libstirshaken)):
+  SignalWire's C implementation of STI-SP/AS and STI-SP/VS (plus STI-CA/PA
+  elements) against RFC 8224 and 8588 with RFC 5280 path validation. Usable as
+  an independent second implementation (test oracle) when cross-checking RSIP's
+  Identity signing and verification.
+
 ---
 
 ## Referenced Only
