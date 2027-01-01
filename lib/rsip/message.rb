@@ -113,6 +113,7 @@ module RSIP
     # remain unparsed until {GenericHeader#parsed_value} is called.
     # Use when you need only the first line (method, status code, URI) or
     # raw header strings and do not need structured header values.
+    # RFC 3261 Section 7: message parsing entry points.
     # @param data [String] raw SIP message string
     # @param options [Hash] parsing options (same as {.parse})
     # @return [SIPRequest, SIPResponse]
@@ -129,6 +130,7 @@ module RSIP
     # already materialized. Use when you will access most or all headers, or
     # when you need a fully-populated {SIPRequest#to_h} / {SIPResponse#to_h}
     # snapshot.
+    # RFC 3261 Section 7: message parsing entry points.
     # @param data [String] raw SIP message string
     # @param options [Hash] parsing options (same as {.parse})
     # @return [SIPRequest, SIPResponse] message with all headers eagerly parsed
@@ -140,8 +142,12 @@ module RSIP
       parse(data, options).force_parse!
     end
 
-    # Reconstructs a message from a to_h export; see {FromH.from_h}.
+    # Reconstructs a message from a {SIPRequest#to_h} / {SIPResponse#to_h}
+    # export; see {FromH.from_h} for the full contract.
+    # RFC 3261 Section 7: message reconstruction mirrors the parse contract.
     # @param hash [Hash] to_h export with String keys
+    # @return [SIPRequest, SIPResponse]
+    # @raise [SIPError] if the export is missing required heading data
     def from_h(hash)
       FromH.from_h(hash)
     end
