@@ -204,6 +204,31 @@ h["status_code"]  # => 200
 h["reason"]       # => "OK"
 ```
 
+### Reconstructing with `Message.from_h`
+
+`RSIP::Message.from_h` accepts a `to_h` export (String keys, as produced directly or through
+`JSON.dump`/`JSON.parse`) and rebuilds the message. The rebuilt object serializes to the same
+wire format as the original, byte-for-byte:
+
+```ruby
+h = RSIP::Message.parse(raw).to_h
+json = JSON.dump(h)
+
+message = RSIP::Message.from_h(JSON.parse(json))
+message.serialize == RSIP::Message.parse(raw).serialize  # => true
+```
+
+Three fields carry reconstruction data:
+
+| Field | Purpose |
+| --- | --- |
+| `headers["_raw"]` | The raw header lines. Parsed plain values alone drop display names, header params, and compact forms, so headers rebuild from these lines. |
+| `"body_encoding"` | Present only when the body is not valid UTF-8; `"base64"`. UTF-8-safe bodies stay plain with no marker, so existing exports are unchanged. |
+| `"version_key"` | Always `1`. Export format version for forward migration. Named `version_key` rather than `version` to avoid colliding with the SIP `"version" => "2.0"` field. |
+
+Compact forms, repeated headers, and binary bodies round-trip intact. The export is still not
+redacted: everything `to_h` exposes, `from_h` restores.
+
 ## Body Parsing
 
 Both `SIPRequest` and `SIPResponse` expose a `parsed_body` method that returns an

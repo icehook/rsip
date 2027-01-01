@@ -29,6 +29,7 @@ start with [installation and the quick start](../README.md), then choose a path 
 | [security.md](security.md) | Explanation | Core and agent security controls, limitations, and application responsibilities |
 | [rfc_index.md](rfc_index.md) | Reference | Every RFC's implementation status, priority tier, source files, and known deviations |
 | [benchmarking.md](benchmarking.md) | How-to | Run the current benchmark, record a reproducible measurement, and interpret historical data |
+| [api_reference.md](api_reference.md#reconstructing-with-messagefrom_h) | Reference | Serialize a parsed message with `to_h` and rebuild it byte-identically with `Message.from_h` |
 
 ### Supporting Material
 

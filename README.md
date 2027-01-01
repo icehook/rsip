@@ -72,6 +72,7 @@ known deviations, and the [changelog](CHANGELOG.md) records releases.
 | Headers and bodies | [Headers](docs/api_reference.md#header-access), [bodies](docs/api_reference.md#body-parsing), [SDP](docs/api_reference.md#sdp-parsing) |
 | URIs and telecom fields | [URI handling](docs/api_reference.md#uri-handling), [telecom helpers](docs/api_reference.md#telecom-helpers) |
 | Message building | [Request helpers](docs/api_reference.md#request-helpers), [responses](docs/api_reference.md#building-responses), [extensions](docs/api_reference.md#sip-extensions) |
+| Message serialization | [to_h export](docs/api_reference.md#to-h), [reconstruction](docs/api_reference.md#reconstructing-with-messagefrom_h) |
 | SIP state | [Dialogs](docs/api_reference.md#dialog-state-machine), [registration](docs/api_reference.md#registration-and-outbound), [registrar](docs/api_reference.md#registrar), [transactions](docs/api_reference.md#transaction-state-machines) |
 | Routing | [Proxy helpers](docs/api_reference.md#proxy-helpers), [DNS resolution](docs/api_reference.md#dns-resolution) |
 | Packet and grammar utilities | [RTP and RTCP](docs/api_reference.md#rtp), [grammar validation](docs/api_reference.md#grammar-validation) |

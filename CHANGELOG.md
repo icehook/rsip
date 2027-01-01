@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+## [0.13.0] - 2027-01-01
+
+### Added
+
+* `RSIP::Message.from_h`, rebuilding a `SIPRequest` or `SIPResponse` from a `to_h` export with
+  byte-identical wire serialization (#60)
+* `to_h` exports now carry the raw header lines under `headers["_raw"]`, so headers rebuild
+  with display names, header params, and compact forms intact (#60)
+* `to_h` exports carry a `"version_key"` of 1 for forward format migration (#60)
+* Binary bodies are base64-encoded in `to_h` with a `"body_encoding"` marker and decoded by
+  `from_h`, so `JSON.dump(to_h)` works for messages with non-UTF-8 bodies (#62)
+* `SIPResponse.serialize_sip`, mirroring the request framer so the response reconstruction path
+  shares explicit Content-Length framing (#60)
+
+### Changed
+
+* `to_h` exports route the body through a shared `BodyExport` helper; UTF-8-safe bodies export
+  plain with no marker, so existing exports are unchanged (#62)
+
+### Fixed
+
+* Body framing in `SIPResponse.build` now recalculates Content-Length from the actual body and
+  replaces conflicting spellings, matching the request framer (#60)
+
 ## [0.12.0] - 2027-01-01
 
 ### Added
@@ -504,7 +528,8 @@
 * small performance updates
 * hashie updated to 2.0.5
 
-[Unreleased]: https://github.com/icehook/rsip/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/icehook/rsip/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/icehook/rsip/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/icehook/rsip/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/icehook/rsip/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/icehook/rsip/compare/v0.10.0...v0.11.0
