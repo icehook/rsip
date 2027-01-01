@@ -114,8 +114,8 @@ publications; the links below are the publicly accessible entry points.
   Public copy: [SIP Forum TWG-10 download](https://sipforum.org/download/sip-forum-twg-10-signature-based-handling-of-asserted-information-using-tokens-shaken-pdf?wpdmdl=2813).
 - **ATIS Robocalling Testbed** (hosted in the Neustar Trust Lab): multi-vendor
   STI-AS/STI-VS interoperability against the IPNNI Task Force STI test plan
-  (IPNNI-2018-00055R000, member document). Public evidence is dated 2017-2023
-  (vendor interop notes); current testbed status was not verified. Notes are public, for
+  (IPNNI-2018-00055R000, member document). Vendor interop notes are public
+  (Ribbon's is dated Sep 2023); current testbed status was not verified. For
   example [Ribbon's STI qualification note](https://publicdoc.rbbn.com/display/IOT/Ribbon+STI+qualification+on+ATIS+Testbed+%3A+Interoperability+Note),
   which shows SBC-to-PSX HTTPS-triggered signing and verification call flows.
 - **SIPp** ([github.com/SIPp/sipp](https://github.com/SIPp/sipp)): open-source
