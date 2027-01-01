@@ -136,8 +136,8 @@ Existing coverage:
 | `SIPURI` | ✅ | `SIPURI.new(attributes)` ✅ | — |
 | `SIPURI::SIPUser` | ✅ | `SIPUser.new(attributes)` ✅ | — |
 | `TelURI` | ✅ | `TelURI.new(attributes)` | — |
-| `SIPRequest` | ✅ | `SIPRequest.new(data, heading, headers)` partial | Round-trip needs testing |
-| `SIPResponse` | ✅ | `SIPResponse.new(data, heading, headers)` partial | Round-trip needs testing |
+| `SIPRequest` | ✅ | `SIPRequest.new(data, heading, headers)` partial; `Message.from_h(h)` ✅ | Binary bodies are base64-encoded in `to_h` with `"body_encoding" => "base64"` and decoded by `from_h`. Version key is `"version_key" => 1`, not `"version" => 1`, to avoid colliding with the SIP `"version" => "2.0"` field. |
+| `SIPResponse` | ✅ | `SIPResponse.new(data, heading, headers)` partial; `Message.from_h(h)` ✅ | Same as `SIPRequest`. |
 | `Dialog` | ✅ | `Dialog.from_h(h)` ✅ | — |
 | `Registration::Client` | ✅ | `Registration::Client.from_h(h)` ✅ | — |
 | `RegistrationSet` | ✅ | `RegistrationSet.from_h(h)` ✅ | — |

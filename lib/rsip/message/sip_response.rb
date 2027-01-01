@@ -181,14 +181,18 @@ module RSIP
           values = hdrs.map { |h| h.parsed_value&.to_plain }
           headers_h[key.to_s] = values.length == 1 ? values.first : values
         end
-        {
+        # Lossless reconstruction data: raw header lines alongside the parsed
+        # values, mirroring SIPRequest#to_h. See the note there.
+        headers_h["_raw"] = @headers.map(&:serialize)
+        export = {
+          "version_key" => 1,
           "type"        => "response",
           "version"     => version,
           "status_code" => status_code,
           "reason"      => reason,
-          "headers"     => headers_h,
-          "body"        => body
+          "headers"     => headers_h
         }
+        BodyExport.encode(export, body)
       end
 
       # Returns a {Body} object wrapping the raw body with MIME type interpretation.
@@ -281,15 +285,61 @@ module RSIP
 
         top = "SIP/#{heading[:version]} #{heading[:status]} #{heading[:reason]}"
 
-        lines = [top]
-
-        headers.each do |header|
-          lines << header.serialize if header
-        end
-
-        data = lines.join("\r\n") << "\r\n\r\n"
+        data = serialize_sip(top, headers, options[:body])
 
         new data, heading, headers
+      end
+
+      # Serializes a SIP response from its component parts into a raw SIP string.
+      # Mirrors {SIPRequest.serialize_sip} so reconstruction paths share one
+      # framing implementation. Emits a Content-Length matching the body
+      # bytesize, replacing any supplied Content-Length header.
+      #
+      # @param start_line [String] the Status-Line (e.g., "SIP/2.0 200 OK")
+      # @param headers [Array<GenericHeader>, nil] header objects to serialize
+      # @param body_content [String, nil] body string to append after the blank line
+      # @return [String] complete raw SIP response string with CRLF framing
+      def self.serialize_sip(start_line, headers, body_content = nil)
+        content_length = body_content && !body_content.empty? ? body_content.bytesize : 0
+        lines = [start_line]
+        content_length_written = false
+        (headers || []).each do |h|
+          next unless h
+          if content_length_identity(h) == "content-length"
+            next if content_length_written
+
+            content_length_written = true
+            lines << "#{content_length_key(h)}: #{content_length}"
+          else
+            lines << h.serialize
+          end
+        end
+        lines << "Content-Length: #{content_length}" unless content_length_written
+
+        result = lines.join("\r\n") + "\r\n\r\n"
+        if body_content && !body_content.empty?
+          if Encoding.compatible?(result, body_content)
+            result << body_content
+          else
+            result.force_encoding(Encoding::BINARY) << body_content.b
+          end
+        end
+        result
+      end
+
+      # Groups the compact alias, the standard name, and typed Content-Length
+      # headers under one identity. Delegates to {SIPRequest.content_length_identity}.
+      #
+      # @param header [GenericHeader, Object] header object
+      # @return [String] canonical lowercase name for the header class
+      def self.content_length_identity(header)
+        SIPRequest.content_length_identity(header)
+      end
+
+      # @param header [GenericHeader] a Content-Length header
+      # @return [String] original recognized field name, or the standard name
+      def self.content_length_key(header)
+        SIPRequest.content_length_key(header)
       end
     end
   end

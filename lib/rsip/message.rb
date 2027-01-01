@@ -66,6 +66,8 @@ module RSIP
       # the header registry, and a load inside the per-line loop cost a constant lookup
       # on every header line.
       require "rsip/message/reason_helper"
+      require "rsip/message/body_export"
+      require "rsip/message/from_h"
 
       options = (options.nil? || options.empty?) ? Parser::EMPTY_OPTIONS : options.with_indifferent_access
       raise SIPError.new("Bad Message Type") if data.nil? || data.empty?
@@ -141,6 +143,18 @@ module RSIP
     # @see SIPResponse#force_parse!
     def deep_parse(data, options = {})
       parse(data, options).force_parse!
+    end
+
+    # Reconstructs a message from a {SIPRequest#to_h} / {SIPResponse#to_h}
+    # export. See {FromH.from_h} for the contract.
+    #
+    # @param hash [Hash] to_h export with String keys
+    # @return [SIPRequest, SIPResponse]
+    # @raise [SIPError] if the export is missing required heading data
+    # @see SIPRequest#to_h
+    # @see SIPResponse#to_h
+    def from_h(hash)
+      FromH.from_h(hash)
     end
 
     private

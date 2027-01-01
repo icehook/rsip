@@ -314,14 +314,20 @@ module RSIP
           values = hdrs.map { |h| h.parsed_value&.to_plain }
           headers_h[key.to_s] = values.length == 1 ? values.first : values
         end
-        {
+        # Lossless reconstruction data: the raw header lines, keyed apart from
+        # the parsed values. Parsed plain values alone drop display names,
+        # header params, and compact-form spellings, so from_h rebuilds from
+        # these lines via Header.parse_line.
+        headers_h["_raw"] = @headers.map(&:serialize)
+        export = {
+          "version_key" => 1,
           "type"        => "request",
           "method"      => method,
           "request_uri" => request_uri ? request_uri.to_h : nil,
           "version"     => @heading[:version],
-          "headers"     => headers_h,
-          "body"        => body
+          "headers"     => headers_h
         }
+        BodyExport.encode(export, body)
       end
 
       # Returns a {Body} object wrapping the raw body with MIME type interpretation.
